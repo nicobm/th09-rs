@@ -75,7 +75,18 @@ pub enum EclHostEvent {
     SetTimelineSpawnsSuppressed { value: i32 },
     RemoveBulletsInRadius { position: Float3, radius: f32 },
     RemoveAllBullets { mode: i32 },
-    CallExInstruction { index: i32 },
+    SpawnExAttack {
+        kind: i32,
+        position: Float3,
+        side: i32,
+        parameter_point: Option<Float3>,
+    },
+    SetBothSideFlagBit0 { value: i32 },
+    ResetBulletsForTimeStop {
+        source_side: i32,
+        acceleration_magnitude: f32,
+    },
+    PlaySound { id: i32 },
     TriggerSideOwnerState { side_category: u32 },
 }
 
@@ -159,6 +170,7 @@ impl Default for EclChildBlock {
 #[derive(Clone, Debug, PartialEq)]
 pub struct EclRuntime {
     pub context: EclContext,
+    pub side_index: i32,
     pub call_stack: [EclContext; ECL_MAIN_CALL_STACK_CAPACITY],
     pub active_call_depth: i16,
     pub main_call_depth: i16,
@@ -258,6 +270,7 @@ impl Default for EclRuntime {
     fn default() -> Self {
         Self {
             context: EclContext::default(),
+            side_index: 0,
             call_stack: std::array::from_fn(|_| EclContext::default()),
             active_call_depth: 0,
             main_call_depth: 0,

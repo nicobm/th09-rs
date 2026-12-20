@@ -103,7 +103,9 @@ schedule runtime/timeline host, and manager-side schedule fetch/spawn drain. Ene
 `RunEcl` frame: movement-bound clamp, IntegrateMotion, world-position refresh,
 orbit/polar/interpolated movement modes, facing-script selection as
 `EclAnmEvent`s, and shoot-interval ticking with pending-shot instruction
-dispatch into `EclBulletEvent`s.
+dispatch into `EclBulletEvent`s. ECL ExInstruction callbacks (opcodes 136/137)
+are dispatched into `EclHostEvent` ex-attack/time-stop requests, including the
+repeating per-frame callback path.
 `core::front_message` owns the dialogue runtime: weighted message selection,
 text-line/portrait state, wait/skip input handling and the 24-opcode message
 script interpreter emitting `FrontMessageEvent`s for ANM text/portrait, music,

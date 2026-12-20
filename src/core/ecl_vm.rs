@@ -1561,6 +1561,94 @@ fn move_random_biased(
     }
 }
 
+fn spawn_ex_attack(runtime: &mut EclRuntime, kind: i32, position: Float3) {
+    let side = 1i32.wrapping_sub(runtime.side_index);
+    runtime.host_events.push(EclHostEvent::SpawnExAttack {
+        kind,
+        position,
+        side,
+        parameter_point: None,
+    });
+}
+
+fn execute_ex_instruction(
+    runtime: &mut EclRuntime,
+    index: i32,
+    program: &EclFile,
+    ins: &Instruction,
+) {
+    match index {
+        0 => spawn_ex_attack(runtime, 1, runtime.position),
+        1 => {
+            let value10 = wire_i32(program, ins, 4);
+            runtime
+                .host_events
+                .push(EclHostEvent::SetBothSideFlagBit0 { value: value10 });
+            if value10 != 0 {
+                runtime.host_events.push(EclHostEvent::PlaySound { id: 52 });
+            }
+        }
+        2 => {
+            let acceleration_magnitude = runtime.context.float_variables_3c[0];
+            runtime.host_events.push(EclHostEvent::ResetBulletsForTimeStop {
+                source_side: runtime.side_index,
+                acceleration_magnitude,
+            });
+            runtime.host_events.push(EclHostEvent::PlaySound { id: 52 });
+        }
+        3 => spawn_ex_attack(runtime, 7, runtime.position),
+        4 => spawn_ex_attack(runtime, 9, runtime.position),
+        5 => spawn_ex_attack(runtime, 8, runtime.position),
+        6 => {
+            let position = Float3::new(
+                runtime.context.float_variables_6c[0],
+                runtime.context.float_variables_6c[1],
+                0.0,
+            );
+            spawn_ex_attack(runtime, 10, position);
+        }
+        7 => {
+            let position = Float3::new(
+                runtime.context.float_variables_6c[0],
+                runtime.context.float_variables_6c[1],
+                runtime.context.float_variables_3c[0],
+            );
+            spawn_ex_attack(runtime, 11, position);
+        }
+        8 => {
+            let position = Float3::new(
+                runtime.context.float_variables_6c[0],
+                runtime.context.float_variables_6c[1],
+                runtime.context.float_variables_3c[0],
+            );
+            spawn_ex_attack(runtime, 12, position);
+        }
+        9 => {
+            let angles = [PI / 2.0, 1.256_637_1, 1.884_955_6];
+            let base = runtime.position;
+            let side = 1i32.wrapping_sub(runtime.side_index);
+            for angle in angles {
+                let mut parameter = Float3::new(
+                    cos_f(angle) * 64.0,
+                    sin_f(angle) * 64.0,
+                    0.0,
+                );
+                parameter += base;
+                parameter.z = angle;
+                runtime.host_events.push(EclHostEvent::SpawnExAttack {
+                    kind: 22,
+                    position: base,
+                    side,
+                    parameter_point: Some(parameter),
+                });
+            }
+        }
+        10 => spawn_ex_attack(runtime, 0x17, runtime.position),
+        11 => spawn_ex_attack(runtime, 0x18, runtime.position),
+        _ => {}
+    }
+}
+
 fn execute_state_late_opcode(
     runtime: &mut EclRuntime,
     program: &mut EclFile,
@@ -1698,9 +1786,7 @@ fn execute_state_late_opcode(
         }
         136 => {
             let index = read_int(runtime, program, ins, 0, rng, game_manager);
-            runtime
-                .host_events
-                .push(EclHostEvent::CallExInstruction { index });
+            execute_ex_instruction(runtime, index, program, ins);
         }
         137 => {
             let index = read_int(runtime, program, ins, 0, rng, game_manager);
@@ -2401,6 +2487,14 @@ impl EclRuntime {
             }
             if skip_tail {
                 continue;
+            }
+            if self.life > 0
+                && let Some(index) = self.context.per_frame_callback
+                && let Some(offset) = self.context.per_frame_instruction
+                && let Some(ins) = program.instruction(offset)
+                && let Ok(index) = i32::try_from(index)
+            {
+                execute_ex_instruction(self, index, program, &ins);
             }
             update_interpolation_slots(self, &timing, game_manager, rng);
             self.main_call_depth = self.active_call_depth;
@@ -3188,7 +3282,12 @@ mod tests {
             slot: 0,
             position: Float3::new(-999.0, -999.0, 0.0)
         }));
-        assert!(rt.host_events.contains(&EclHostEvent::CallExInstruction { index: 4 }));
+        assert!(rt.host_events.contains(&EclHostEvent::SpawnExAttack {
+            kind: 9,
+            position: Float3::new(7.0, 8.0, 0.0),
+            side: 1,
+            parameter_point: None,
+        }));
         assert!(rt.host_events.contains(&EclHostEvent::SetBackgroundScriptLabel { label: 77 }));
         assert!(rt.host_events.iter().any(|event| matches!(
             event,
@@ -3408,6 +3507,86 @@ mod tests {
         assert_eq!(descriptor.transform_flags, 0x44);
         assert_eq!(descriptor.position, Float3::new(1.0, 2.0, 0.0));
         assert_eq!(rt.shoot_interval_timer.current, 0);
+    }
+
+    #[test]
+    fn ex_instruction_table_and_per_frame_callback_events() {
+        let program_ins = vec![
+            Ins::new(0, 136, &[0]),
+            Ins::new(0, 136, &[1, 7]),
+            Ins::new(0, 136, &[2]),
+            Ins::new(0, 136, &[4]),
+            Ins::new(0, 136, &[6]),
+            Ins::new(0, 136, &[7]),
+            Ins::new(0, 136, &[9]),
+            Ins::new(0, 137, &[0]),
+            Ins::new(1, 1, &[]),
+        ];
+        let mut program = build_ecl(&[program_ins]);
+        let mut rt = EclRuntime::default();
+        rt.life = 10;
+        rt.side_index = 1;
+        rt.position = Float3::new(10.0, 20.0, 0.0);
+        rt.context.float_variables_3c[0] = 2.5;
+        rt.context.float_variables_6c[0] = 3.0;
+        rt.context.float_variables_6c[1] = 4.0;
+        init_sub(&mut rt, &program, 0);
+        let (mut gm, mut rng) = defaults();
+        assert_eq!(rt.run_ecl(&mut program, &mut gm, &mut rng, EclTiming::default()), 0);
+        // Ex0 (kind 1) ran once explicitly and once via the repeating callback.
+        let kind1_count = rt
+            .host_events
+            .iter()
+            .filter(|event| matches!(event, EclHostEvent::SpawnExAttack { kind: 1, side: 0, .. }))
+            .count();
+        assert_eq!(kind1_count, 2);
+        assert!(rt.host_events.contains(&EclHostEvent::SetBothSideFlagBit0 { value: 7 }));
+        assert!(rt.host_events.contains(&EclHostEvent::PlaySound { id: 52 }));
+        assert!(rt.host_events.contains(&EclHostEvent::ResetBulletsForTimeStop {
+            source_side: 1,
+            acceleration_magnitude: 2.5
+        }));
+        assert!(rt.host_events.contains(&EclHostEvent::SpawnExAttack {
+            kind: 9,
+            position: Float3::new(10.0, 20.0, 0.0),
+            side: 0,
+            parameter_point: None
+        }));
+        assert!(rt.host_events.contains(&EclHostEvent::SpawnExAttack {
+            kind: 10,
+            position: Float3::new(3.0, 4.0, 0.0),
+            side: 0,
+            parameter_point: None
+        }));
+        assert!(rt.host_events.contains(&EclHostEvent::SpawnExAttack {
+            kind: 11,
+            position: Float3::new(3.0, 4.0, 2.5),
+            side: 0,
+            parameter_point: None
+        }));
+        let kind22: Vec<_> = rt
+            .host_events
+            .iter()
+            .filter_map(|event| match event {
+                EclHostEvent::SpawnExAttack {
+                    kind: 22,
+                    position,
+                    side: 0,
+                    parameter_point: Some(parameter),
+                } => Some((*position, *parameter)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(kind22.len(), 3);
+        for (position, parameter) in kind22 {
+            assert_eq!(position, Float3::new(10.0, 20.0, 0.0));
+            assert!(parameter.z > 1.0 && parameter.z < 2.0);
+        }
+        assert_eq!(rt.context.per_frame_callback, Some(0));
+        // Second frame reaches TERMINATE; per-frame callback does not run on -1.
+        let before = rt.host_events.len();
+        assert_eq!(rt.run_ecl(&mut program, &mut gm, &mut rng, EclTiming::default()), -1);
+        assert_eq!(rt.host_events.len(), before);
     }
 
 }

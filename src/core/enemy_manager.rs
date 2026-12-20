@@ -278,6 +278,7 @@ impl EnemyManager {
         self.enemies[index] = template;
         let enemy = &mut self.enemies[index];
         enemy.sequence_index = index as i32;
+        enemy.runtime.side_index = self.side_index;
         if mirror_movement && spawn.mirror_movement_x != 0 {
             enemy.runtime.primary_flags |= 1 << 15;
         }

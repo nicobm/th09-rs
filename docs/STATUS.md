@@ -103,6 +103,12 @@ Milestone M0 — **translation foundation** + M1 title menus/selection slice (cu
       movement modes, facing ANM selection, and shoot-interval timer tick with
       pending 0x2C shot instruction decoding/dispatch into bullet events;
       `Enemy` movement/facing methods now delegate to the shared runtime.
+- [x] ECL ExInstruction table dispatch (opcodes 136/137): all 12 callback
+      slots translated into typed host events (ex-attack spawn types 1/7/8/9/
+      10/11/12/22/0x17/0x18 with side/position/parameter point, both-side
+      flag bit0 + time-stop sound, bullet reset-for-time-stop + sound),
+      side-index runtime field populated by EnemyManager spawns and repeating
+      per-frame callback invocation after dispatch when enemy life > 0.
 - [x] `core::ecl_runtime`: EclContext/EclInterpolationSlot/EclRuntime state,
       EclManager::InitializeSubroutine, ResolveInt/ResolveFloat over all
       operand IDs (local/enemy/call/extra/shared banks, positions, movement,
@@ -186,7 +192,7 @@ Milestone M0 — **translation foundation** + M1 title menus/selection slice (cu
 - [x] Text rasteriser updated to TH09 `TextHelper` semantics (gentle falloff
       only for the shadowless path) and CJK font fallback order prefers static
       Regular faces (WenQuanYi / Droid) over Thin-default Noto VF.
-- [x] 142 unit tests + 12 CLI integration tests = 154 passing; clippy clean.
+- [x] 143 unit tests + 12 CLI integration tests = 155 passing; clippy clean.
 - [x] Smoke-tested against a user-supplied Japanese v1.50a ZIP
       (`th09.dat` SHA-256 `73a344a2...5ea0`, `thbgm.dat` present): `verify`
       accepts it; `inspect_assets` parses all 256 archive entries — 59 ANM
