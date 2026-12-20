@@ -104,7 +104,10 @@ schedule runtime/timeline host, and manager-side schedule fetch/spawn drain. Ene
 orbit/polar/interpolated movement modes, facing-script selection as
 `EclAnmEvent`s, and shoot-interval ticking with pending-shot instruction
 dispatch into `EclBulletEvent`s.
-`core::bullet` owns bullet/laser descriptors, 18-slot transforms, laser
+`core::front_message` owns the dialogue runtime: weighted message selection,
+text-line/portrait state, wait/skip input handling and the 24-opcode message
+script interpreter emitting `FrontMessageEvent`s for ANM text/portrait, music,
+screen-fade and stage-transition requests. `core::bullet` owns bullet/laser descriptors, 18-slot transforms, laser
 runtime state and `EclBulletEvent` requests consumed by the future
 EtamaController; ECL opcodes 96–123 populate descriptors and emit spawn/clear
 events. ECL state/late opcodes update boss/life/callback/child-context/trail/
