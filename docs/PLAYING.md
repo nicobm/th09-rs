@@ -73,6 +73,9 @@ Saves, logs and `replay/` live in the resolved game data directory. There is no
 | TH09 extra keys | `Q`, `S`, `P`/`Home`, `D` | same |
 | Fullscreen | `F11` or `Alt+Enter` | — |
 
+Every launch starts in borderless fullscreen. Toggling to windowed mode (F11,
+Alt+Enter, or the Options screen) opens a 1024×768 window by default.
+
 Title menu: Up/Down moves the cursor; Z/J/Enter confirms; X/K/Esc cancels.
 Options and Key Config use Left/Right to change values/selections and write
 changes to `th09.cfg` on exit. In Options, cancel jumps to the Quit row; press

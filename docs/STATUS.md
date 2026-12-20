@@ -269,10 +269,14 @@ Milestone M0 — **translation foundation** + M1 title menus/selection slice (cu
       mode/characters/stage and returning to the title with Esc while the
       gameplay runtime is being translated.
 - [x] Scripted debug input (`TH09_INPUT`) wired to the host poll.
+- [x] Window mode: every launch starts in borderless fullscreen regardless of
+      the saved config byte; toggling windowed (F11/Alt+Enter/Options) requests
+      the 1024×768 default window size and keeps App/Running fullscreen state
+      synchronized.
 - [x] Text rasteriser updated to TH09 `TextHelper` semantics (gentle falloff
       only for the shadowless path) and CJK font fallback order prefers static
       Regular faces (WenQuanYi / Droid) over Thin-default Noto VF.
-- [x] 165 unit tests + 12 CLI integration tests = 177 passing; clippy clean.
+- [x] 166 unit tests + 12 CLI integration tests = 178 passing; clippy clean.
 - [x] Smoke-tested against a user-supplied Japanese v1.50a ZIP
       (`th09.dat` SHA-256 `73a344a2...5ea0`, `thbgm.dat` present): `verify`
       accepts it; `inspect_assets` parses all 256 archive entries — 59 ANM

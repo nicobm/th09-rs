@@ -32,10 +32,14 @@ use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{Fullscreen, Window, WindowId};
 
 pub const WINDOW_TITLE: &str = "東方花映塚 ～ Phantasmagoria of Flower View.";
+/// Default windowed-mode window size requested when leaving fullscreen.
+pub const DEFAULT_WINDOWED_WIDTH: u32 = 1024;
+pub const DEFAULT_WINDOWED_HEIGHT: u32 = 768;
 const SPIN: std::time::Duration = std::time::Duration::from_micros(1500);
 
 struct Running {
     window: Arc<Window>,
+    fullscreen: bool,
     data: GameData,
     session: Session,
     host: AppHost,
@@ -90,6 +94,9 @@ async fn load(
     if config.version != crate::formats::cfg::VERSION {
         config = GameConfig::initialize();
     }
+    // Launch is always fullscreen; windowed mode is an in-session toggle with
+    // the fixed default window size.
+    force_launch_fullscreen(&mut config);
     let score = data
         .read_save("score.dat")
         .and_then(|b| ScoreData::parse(&b).ok())
@@ -150,6 +157,7 @@ async fn load(
 
     Ok(Box::new(Running {
         window,
+        fullscreen: true,
         data,
         session,
         host: AppHost::new(Storage::new(settings.save_dir.clone())),
@@ -195,9 +203,9 @@ impl ApplicationHandler<UserEvent> for App {
     fn user_event(&mut self, el: &ActiveEventLoop, ev: UserEvent) {
         match ev {
             UserEvent::Ready(mut r) => {
-                let fullscreen = r.session.config.windowed == 0;
-                r.window
-                    .set_fullscreen(fullscreen.then_some(Fullscreen::Borderless(None)));
+                let fullscreen = true;
+                apply_window_mode(&r.window, fullscreen);
+                r.fullscreen = fullscreen;
                 self.fullscreen = fullscreen;
                 r.pacer.start(Instant::now());
                 self.window().request_redraw();
@@ -240,7 +248,11 @@ impl ApplicationHandler<UserEvent> for App {
             && is_fullscreen_key(self.alt, event.physical_key)
         {
             if !event.repeat {
-                self.set_fullscreen(!self.fullscreen);
+                let current = match &self.shell {
+                    Shell::Running(r) => r.fullscreen,
+                    Shell::Loading => self.fullscreen,
+                };
+                self.apply_fullscreen_mode(!current);
             }
             return;
         }
@@ -285,13 +297,13 @@ impl App {
         }
     }
 
-    fn set_fullscreen(&mut self, on: bool) {
+    fn apply_fullscreen_mode(&mut self, on: bool) {
         self.fullscreen = on;
-        self.window()
-            .set_fullscreen(on.then_some(Fullscreen::Borderless(None)));
+        if let Shell::Running(r) = &mut self.shell {
+            r.fullscreen = on;
+        }
+        apply_window_mode(self.window(), on);
     }
-
-
 }
 
 enum Frame {
@@ -380,8 +392,8 @@ fn frame(r: &mut Running) -> Frame {
                 },
                 TitleEvent::VolumesChanged { bgm, sfx } => r.audio.set_volumes(bgm, sfx),
                 TitleEvent::FullscreenChanged(fullscreen) => {
-                    r.window
-                        .set_fullscreen(fullscreen.then_some(Fullscreen::Borderless(None)));
+                    r.fullscreen = fullscreen;
+                    apply_window_mode(&r.window, fullscreen);
                 }
                 TitleEvent::PlayAudio(path) => {
                     let stem = path.rsplit_once('.').map_or(path.as_str(), |(s, _)| s);
@@ -618,10 +630,32 @@ fn is_fullscreen_key(alt: bool, key: PhysicalKey) -> bool {
     }
 }
 
+fn default_windowed_size() -> winit::dpi::LogicalSize<f64> {
+    winit::dpi::LogicalSize::new(
+        f64::from(DEFAULT_WINDOWED_WIDTH),
+        f64::from(DEFAULT_WINDOWED_HEIGHT),
+    )
+}
+
+/// Port policy: every launch starts in borderless fullscreen regardless of
+/// the saved `th09.cfg` window-mode byte.
+fn force_launch_fullscreen(config: &mut GameConfig) {
+    config.windowed = 0;
+}
+
+fn apply_window_mode(window: &Window, fullscreen: bool) {
+    if fullscreen {
+        window.set_fullscreen(Some(Fullscreen::Borderless(None)));
+    } else {
+        window.set_fullscreen(None);
+        let _ = window.request_inner_size(default_windowed_size());
+    }
+}
+
 fn window_attrs(fullscreen: bool) -> winit::window::WindowAttributes {
     let attrs = Window::default_attributes()
         .with_title(WINDOW_TITLE)
-        .with_inner_size(winit::dpi::LogicalSize::new(960.0, 720.0))
+        .with_inner_size(default_windowed_size())
         .with_resizable(true)
         .with_fullscreen(fullscreen.then_some(Fullscreen::Borderless(None)));
     crate::icon::attrs(attrs)
@@ -641,4 +675,22 @@ pub fn run(dir: PathBuf, settings: Settings) {
         fullscreen: true,
     };
     el.run_app(&mut app).expect("run");
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn window_defaults_start_fullscreen_and_use_1024x768_windowed_size() {
+        let size = default_windowed_size();
+        assert_eq!((size.width, size.height), (1024.0, 768.0));
+        let mut config = GameConfig::initialize();
+        config.windowed = 1;
+        force_launch_fullscreen(&mut config);
+        assert_eq!(config.windowed, 0);
+        assert_eq!(default_windowed_size().width, f64::from(DEFAULT_WINDOWED_WIDTH));
+        assert_eq!(default_windowed_size().height, f64::from(DEFAULT_WINDOWED_HEIGHT));
+    }
 }
