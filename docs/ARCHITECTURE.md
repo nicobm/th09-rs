@@ -105,7 +105,10 @@ orbit/polar/interpolated movement modes, facing-script selection as
 `EclAnmEvent`s, and shoot-interval ticking with pending-shot instruction
 dispatch into `EclBulletEvent`s. ECL ExInstruction callbacks (opcodes 136/137)
 are dispatched into `EclHostEvent` ex-attack/time-stop requests, including the
-repeating per-frame callback path.
+repeating per-frame callback path. Remote/spawn opcodes 86–95 use an
+`EclRemoteHost` bridge (`run_ecl_with_remote`) for cross-enemy operands/calls
+and emit typed `SpawnEnemyRequest`/`KillAllNonBossEnemies` host events with
+compact `EclVariableBanks` snapshots.
 `core::front_message` owns the dialogue runtime: weighted message selection,
 text-line/portrait state, wait/skip input handling and the 24-opcode message
 script interpreter emitting `FrontMessageEvent`s for ANM text/portrait, music,

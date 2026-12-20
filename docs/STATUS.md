@@ -109,6 +109,14 @@ Milestone M0 — **translation foundation** + M1 title menus/selection slice (cu
       flag bit0 + time-stop sound, bullet reset-for-time-stop + sound),
       side-index runtime field populated by EnemyManager spawns and repeating
       per-frame callback invocation after dispatch when enemy life > 0.
+- [x] ECL remote/spawn opcode family 86–95: `EclVariableBanks` compact
+      0x78-byte context-bank snapshot, `EclRemoteHost` bridge and
+      `run_ecl_with_remote`, remote int/float resolution with existence and
+      operand re-read semantics, remote CALL and pending-subroutine
+      scheduling, spawn-enemy-at-position/relative packets (position mask
+      resolution, reversed score/drop/life read order, local-position
+      relative add, opposing-ECL flag and initial-variable banks) as
+      `SpawnEnemyRequest` events, and KillAllNonBossEnemies(8000,0) event.
 - [x] `core::ecl_runtime`: EclContext/EclInterpolationSlot/EclRuntime state,
       EclManager::InitializeSubroutine, ResolveInt/ResolveFloat over all
       operand IDs (local/enemy/call/extra/shared banks, positions, movement,
@@ -192,7 +200,7 @@ Milestone M0 — **translation foundation** + M1 title menus/selection slice (cu
 - [x] Text rasteriser updated to TH09 `TextHelper` semantics (gentle falloff
       only for the shadowless path) and CJK font fallback order prefers static
       Regular faces (WenQuanYi / Droid) over Thin-default Noto VF.
-- [x] 143 unit tests + 12 CLI integration tests = 155 passing; clippy clean.
+- [x] 144 unit tests + 12 CLI integration tests = 156 passing; clippy clean.
 - [x] Smoke-tested against a user-supplied Japanese v1.50a ZIP
       (`th09.dat` SHA-256 `73a344a2...5ea0`, `thbgm.dat` present): `verify`
       accepts it; `inspect_assets` parses all 256 archive entries — 59 ANM
@@ -214,8 +222,8 @@ Milestone M0 — **translation foundation** + M1 title menus/selection slice (cu
    on top of the control/arithmetic/movement VM core; enemy spawn schedule
    timeline runtime is translated.
    Enemy pool/spawn template + timeline spawn consumer are now translated.
-   Next: remote/spawn opcodes 86–95 with manager slots, ExInstruction callbacks,
-   enemy per-frame collision update, player runtime and Front HUD/rendering of
+   Next: manager-side remote slot binding and spawn-event consumption, enemy
+   per-frame collision update, player runtime and Front HUD/rendering of
    FrontMessage events. `EnemyManager` pools (128+1 per side), timelines, spawn/schedule,
    bullets/lasers/Etama controller, collision, effects.
 3. **M3 — Player + PvP:** player movement/shots/options, SHT parser, charge

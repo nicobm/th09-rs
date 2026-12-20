@@ -5,7 +5,7 @@
 use crate::core::bullet::{EclBulletEvent, Laser};
 use crate::core::ecl_runtime::{
     angle_to_player, initialize_context_subroutine, EclAnmEvent, EclChildBlock,
-    EclFloatLvalue, EclHostEvent, EclIntLvalue, EclRuntime,
+    EclFloatLvalue, EclHostEvent, EclIntLvalue, EclRuntime, EclVariableBanks,
     ECL_INTERPOLATION_SLOT_COUNT, ECL_MAIN_CALL_STACK_CAPACITY,
     OPERAND_OPPOSING_PLAYER_INITIAL_STATE,
 };
@@ -38,6 +38,49 @@ impl Default for EclTiming {
         }
     }
 }
+
+/// Host bridge for remote-enemy opcodes 86..89. The default implementation
+/// acts as if no remote slot exists / raw operands are already resolved.
+pub trait EclRemoteHost {
+    fn remote_exists(&self, slot: i32) -> bool {
+        let _ = slot;
+        true
+    }
+
+    fn read_remote_int(
+        &mut self,
+        slot: i32,
+        raw: i32,
+        rng: &mut Rng,
+        game_manager: &GameManagerState,
+    ) -> i32 {
+        let _ = (slot, rng, game_manager);
+        raw
+    }
+
+    fn read_remote_float(
+        &mut self,
+        slot: i32,
+        raw: f32,
+        rng: &mut Rng,
+        game_manager: &GameManagerState,
+    ) -> f32 {
+        let _ = (slot, rng, game_manager);
+        raw
+    }
+
+    fn call_remote(&mut self, slot: i32, program: &EclFile, raw_subroutine_id: i32) {
+        let _ = (slot, program, raw_subroutine_id);
+    }
+
+    fn schedule_remote_pending(&mut self, slot: i32, value: i16) {
+        let _ = (slot, value);
+    }
+}
+
+pub struct NoRemoteHost;
+
+impl EclRemoteHost for NoRemoteHost {}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Step {
@@ -373,6 +416,7 @@ fn execute_control_opcode(
     rng: &mut Rng,
     game_manager: &mut GameManagerState,
     timing: EclTiming,
+    remote: &mut dyn EclRemoteHost,
 ) -> Step {
     match ins.opcode {
         1 => return Step::Terminate,
@@ -570,6 +614,9 @@ fn execute_control_opcode(
         54..=82 | 178 => {
             execute_movement_opcode(runtime, program, ins, rng, game_manager);
         }
+        86..=95 => {
+            return execute_remote_opcode(runtime, program, ins, rng, game_manager, remote);
+        }
         96..=123 | 138 | 154 | 163 | 167 | 170..=172 => {
             execute_bullet_opcode(runtime, program, ins, rng, game_manager);
         }
@@ -593,7 +640,7 @@ fn execute_control_opcode(
                 timing,
             );
         }
-        // Remote/spawn opcodes 86..95 and unhandled default slots remain.
+        // Unhandled default slots remain no-ops.
         _ => {}
     }
     Step::Advance
@@ -1571,6 +1618,99 @@ fn spawn_ex_attack(runtime: &mut EclRuntime, kind: i32, position: Float3) {
     });
 }
 
+fn execute_remote_opcode(
+    runtime: &mut EclRuntime,
+    program: &mut EclFile,
+    ins: &Instruction,
+    rng: &mut Rng,
+    game_manager: &mut GameManagerState,
+    remote: &mut dyn EclRemoteHost,
+) -> Step {
+    match ins.opcode {
+        86 => {
+            let value = if operand_mask_bit(ins, 1) {
+                let remote_index =
+                    read_int(runtime, program, ins, 2, rng, game_manager);
+                remote.read_remote_int(
+                    remote_index,
+                    program.arg_i(ins, 1),
+                    rng,
+                    game_manager,
+                )
+            } else {
+                program.arg_i(ins, 1)
+            };
+            write_int(runtime, program, ins, 0, value, game_manager);
+        }
+        87 => {
+            let remote_index = read_int(runtime, program, ins, 2, rng, game_manager);
+            if remote.remote_exists(remote_index) {
+                let value = if operand_mask_bit(ins, 1) {
+                    let remote_index =
+                        read_int(runtime, program, ins, 2, rng, game_manager);
+                    remote.read_remote_float(
+                        remote_index,
+                        program.arg_f(ins, 1),
+                        rng,
+                        game_manager,
+                    )
+                } else {
+                    program.arg_f(ins, 1)
+                };
+                write_float(runtime, program, ins, 0, value);
+            }
+        }
+        88 => {
+            let remote_index = read_int(runtime, program, ins, 0, rng, game_manager);
+            remote.call_remote(remote_index, program, program.arg_i(ins, 1));
+        }
+        89 => {
+            let remote_index = read_int(runtime, program, ins, 0, rng, game_manager);
+            if remote.remote_exists(remote_index) {
+                let value = read_int(runtime, program, ins, 1, rng, game_manager);
+                let remote_index = read_int(runtime, program, ins, 0, rng, game_manager);
+                remote.schedule_remote_pending(remote_index, value as i16);
+            }
+        }
+        93 | 94 => {
+            if runtime.life > 0 {
+                let subroutine = program.arg_i(ins, 0);
+                let x = read_float(runtime, program, ins, 1, rng, game_manager);
+                let y = read_float(runtime, program, ins, 2, rng, game_manager);
+                let z = read_float(runtime, program, ins, 3, rng, game_manager);
+                let score = read_int(runtime, program, ins, 6, rng, game_manager);
+                let defeat_token_type =
+                    read_int(runtime, program, ins, 5, rng, game_manager);
+                let life = read_int(runtime, program, ins, 4, rng, game_manager);
+                let mut position = Float3::new(x, y, z);
+                if ins.opcode == 94 {
+                    position += runtime.position;
+                }
+                let initial_variables =
+                    EclVariableBanks::from_context(&runtime.context);
+                runtime.host_events.push(EclHostEvent::SpawnEnemyRequest {
+                    subroutine,
+                    position,
+                    life,
+                    defeat_token_type,
+                    score,
+                    use_opposing_ecl_manager: 1,
+                    relative: ins.opcode == 94,
+                    initial_variables,
+                });
+            }
+        }
+        95 => {
+            runtime.host_events.push(EclHostEvent::KillAllNonBossEnemies {
+                transition_value: 8000,
+                starting_value: 0,
+            });
+        }
+        _ => {}
+    }
+    Step::Advance
+}
+
 fn execute_ex_instruction(
     runtime: &mut EclRuntime,
     index: i32,
@@ -2421,6 +2561,18 @@ impl EclRuntime {
         rng: &mut Rng,
         timing: EclTiming,
     ) -> i32 {
+        let mut remote = NoRemoteHost;
+        self.run_ecl_with_remote(program, game_manager, rng, timing, &mut remote)
+    }
+
+    pub fn run_ecl_with_remote(
+        &mut self,
+        program: &mut EclFile,
+        game_manager: &mut GameManagerState,
+        rng: &mut Rng,
+        timing: EclTiming,
+        remote: &mut dyn EclRemoteHost,
+    ) -> i32 {
         self.active_call_depth = self.main_call_depth;
         loop {
             let Some(instruction_off) = self.context.current_instruction else {
@@ -2462,8 +2614,15 @@ impl EclRuntime {
                     instruction_off = ins.next();
                     continue;
                 }
-                let step =
-                    execute_control_opcode(self, program, &ins, rng, game_manager, timing);
+                let step = execute_control_opcode(
+                    self,
+                    program,
+                    &ins,
+                    rng,
+                    game_manager,
+                    timing,
+                    remote,
+                );
                 match step {
                     Step::Advance => {
                         instruction_off = ins.next();
@@ -3587,6 +3746,204 @@ mod tests {
         let before = rt.host_events.len();
         assert_eq!(rt.run_ecl(&mut program, &mut gm, &mut rng, EclTiming::default()), -1);
         assert_eq!(rt.host_events.len(), before);
+    }
+
+    struct TestRemoteHost {
+        runtime: EclRuntime,
+        valid: [bool; 9],
+        calls: Vec<(i32, i32)>,
+        pending: [Option<i16>; 9],
+    }
+
+    impl TestRemoteHost {
+        fn new() -> Self {
+            Self {
+                runtime: EclRuntime::default(),
+                valid: [false; 9],
+                calls: Vec::new(),
+                pending: [None; 9],
+            }
+        }
+    }
+
+    impl EclRemoteHost for TestRemoteHost {
+        fn remote_exists(&self, slot: i32) -> bool {
+            usize::try_from(slot)
+                .ok()
+                .and_then(|i| self.valid.get(i))
+                .copied()
+                .unwrap_or(false)
+        }
+
+        fn read_remote_int(
+            &mut self,
+            slot: i32,
+            raw: i32,
+            rng: &mut Rng,
+            game_manager: &GameManagerState,
+        ) -> i32 {
+            if self.remote_exists(slot) {
+                self.runtime.resolve_int(raw, rng, game_manager)
+            } else {
+                raw
+            }
+        }
+
+        fn read_remote_float(
+            &mut self,
+            slot: i32,
+            raw: f32,
+            rng: &mut Rng,
+            game_manager: &GameManagerState,
+        ) -> f32 {
+            if self.remote_exists(slot) {
+                self.runtime.resolve_float(raw, rng, game_manager)
+            } else {
+                raw
+            }
+        }
+
+        fn call_remote(&mut self, slot: i32, _program: &EclFile, raw_subroutine_id: i32) {
+            self.calls.push((slot, raw_subroutine_id));
+        }
+
+        fn schedule_remote_pending(&mut self, slot: i32, value: i16) {
+            if let Ok(index) = usize::try_from(slot)
+                && let Some(slot) = self.pending.get_mut(index)
+            {
+                *slot = Some(value);
+            }
+        }
+    }
+
+    #[test]
+    fn remote_operands_call_pending_and_enemy_spawn_request_events() {
+        let program_ins = vec![
+            Ins::masked(0, 86, 0b11, &[LOCAL_INT_1 as u32, LOCAL_INT_0 as u32, 0]),
+            Ins::masked(
+                0,
+                87,
+                0b11,
+                &[
+                    fbits((LOCAL_FLOAT_0 + 1) as f32),
+                    fbits(LOCAL_FLOAT_0 as f32),
+                    0,
+                ],
+            ),
+            Ins::masked(
+                0,
+                87,
+                0b11,
+                &[
+                    fbits((LOCAL_FLOAT_0 + 2) as f32),
+                    fbits(LOCAL_FLOAT_0 as f32),
+                    1,
+                ],
+            ),
+            Ins::new(0, 88, &[0, 4]),
+            Ins::new(0, 89, &[0, 9]),
+            Ins::new(
+                0,
+                93,
+                &[
+                    2,
+                    fbits(10.0),
+                    fbits(20.0),
+                    fbits(0.0),
+                    30,
+                    1,
+                    500,
+                ],
+            ),
+            Ins::new(
+                0,
+                94,
+                &[
+                    3,
+                    fbits(5.0),
+                    fbits(6.0),
+                    fbits(7.0),
+                    40,
+                    2,
+                    600,
+                ],
+            ),
+            Ins::new(0, 95, &[]),
+            Ins::new(0, 1, &[]),
+        ];
+        let mut program = build_ecl(&[program_ins]);
+        let mut rt = EclRuntime::default();
+        rt.life = 10;
+        rt.position = Float3::new(1.0, 2.0, 0.0);
+        rt.context.float_variables_3c[2] = 7.0;
+        let mut host = TestRemoteHost::new();
+        host.runtime.context.int_variables_1c[0] = 55;
+        host.runtime.context.float_variables_3c[0] = 2.5;
+        host.valid[0] = true;
+        init_sub(&mut rt, &program, 0);
+        let (mut gm, mut rng) = defaults();
+        assert_eq!(
+            rt.run_ecl_with_remote(
+                &mut program,
+                &mut gm,
+                &mut rng,
+                EclTiming::default(),
+                &mut host
+            ),
+            -1
+        );
+        assert_eq!(rt.context.int_variables_1c[1], 55);
+        assert_eq!(rt.context.float_variables_3c[1], 2.5);
+        assert_eq!(rt.context.float_variables_3c[2], 7.0);
+        assert_eq!(host.calls, vec![(0, 4)]);
+        assert_eq!(host.pending[0], Some(9));
+
+        let spawn_events: Vec<_> = rt
+            .host_events
+            .iter()
+            .filter_map(|event| match event {
+                EclHostEvent::SpawnEnemyRequest {
+                    subroutine,
+                    position,
+                    life,
+                    defeat_token_type,
+                    score,
+                    use_opposing_ecl_manager,
+                    relative,
+                    initial_variables,
+                } => Some((
+                    *subroutine,
+                    *position,
+                    *life,
+                    *defeat_token_type,
+                    *score,
+                    *use_opposing_ecl_manager,
+                    *relative,
+                    initial_variables.clone(),
+                )),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(spawn_events.len(), 2);
+        assert_eq!(spawn_events[0].0, 2);
+        assert_eq!(spawn_events[0].1, Float3::new(10.0, 20.0, 0.0));
+        assert_eq!(spawn_events[0].2, 30);
+        assert_eq!(spawn_events[0].3, 1);
+        assert_eq!(spawn_events[0].4, 500);
+        assert_eq!(spawn_events[0].5, 1);
+        assert!(!spawn_events[0].6);
+        assert_eq!(spawn_events[0].7.int_variables_1c[1], 55);
+        assert_eq!(spawn_events[0].7.float_variables_3c[1], 2.5);
+        assert_eq!(spawn_events[1].0, 3);
+        assert_eq!(spawn_events[1].1, Float3::new(6.0, 8.0, 7.0));
+        assert_eq!(spawn_events[1].2, 40);
+        assert_eq!(spawn_events[1].3, 2);
+        assert_eq!(spawn_events[1].4, 600);
+        assert!(spawn_events[1].6);
+        assert!(rt.host_events.contains(&EclHostEvent::KillAllNonBossEnemies {
+            transition_value: 8000,
+            starting_value: 0
+        }));
     }
 
 }

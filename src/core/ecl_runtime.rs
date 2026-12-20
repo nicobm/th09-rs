@@ -87,7 +87,54 @@ pub enum EclHostEvent {
         acceleration_magnitude: f32,
     },
     PlaySound { id: i32 },
+    SpawnEnemyRequest {
+        subroutine: i32,
+        position: Float3,
+        life: i32,
+        defeat_token_type: i32,
+        score: i32,
+        use_opposing_ecl_manager: i32,
+        relative: bool,
+        initial_variables: EclVariableBanks,
+    },
+    KillAllNonBossEnemies {
+        transition_value: i32,
+        starting_value: i32,
+    },
     TriggerSideOwnerState { side_category: u32 },
+}
+
+/// Compact copy of the six contiguous ECL variable banks (0x78 bytes).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EclVariableBanks {
+    pub int_variables_1c: [i32; 8],
+    pub float_variables_3c: [f32; 8],
+    pub int_variables_5c: [i32; 4],
+    pub float_variables_6c: [f32; 2],
+    pub int_variables_74: [i32; 4],
+    pub float_variables_84: [f32; 4],
+}
+
+impl EclVariableBanks {
+    pub fn from_context(context: &EclContext) -> Self {
+        Self {
+            int_variables_1c: context.int_variables_1c,
+            float_variables_3c: context.float_variables_3c,
+            int_variables_5c: context.int_variables_5c,
+            float_variables_6c: context.float_variables_6c,
+            int_variables_74: context.int_variables_74,
+            float_variables_84: context.float_variables_84,
+        }
+    }
+
+    pub fn copy_to_context(&self, context: &mut EclContext) {
+        context.int_variables_1c = self.int_variables_1c;
+        context.float_variables_3c = self.float_variables_3c;
+        context.int_variables_5c = self.int_variables_5c;
+        context.float_variables_6c = self.float_variables_6c;
+        context.int_variables_74 = self.int_variables_74;
+        context.float_variables_84 = self.float_variables_84;
+    }
 }
 
 /// `EclContext`: 0x22C-byte ECL execution context.
