@@ -93,6 +93,11 @@ Milestone M0 — **translation foundation** + M1 title menus/selection slice (cu
       phase starting life, extra ANM fixed offset, side category and owner
       trigger event, secondary flag 4000, and move-random-biased (178);
       EclHostEvent/EclAnmEvent requests and runtime fields for all of these.
+- [x] `EnemyManager` schedule integration: 256-entry subroutine/timeline
+      schedule table generation from ECL timeline count (side 0), initial
+      timeline selection with 200-frame delay and special-attack threshold,
+      active-timeline execution with spawn consumption into the real 128-slot
+      pool, and next-schedule fetch with high-bit mirror flag/timer reset.
 - [x] `core::ecl_runtime`: EclContext/EclInterpolationSlot/EclRuntime state,
       EclManager::InitializeSubroutine, ResolveInt/ResolveFloat over all
       operand IDs (local/enemy/call/extra/shared banks, positions, movement,
@@ -169,7 +174,7 @@ Milestone M0 — **translation foundation** + M1 title menus/selection slice (cu
 - [x] Text rasteriser updated to TH09 `TextHelper` semantics (gentle falloff
       only for the shadowless path) and CJK font fallback order prefers static
       Regular faces (WenQuanYi / Droid) over Thin-default Noto VF.
-- [x] 135 unit tests + 12 CLI integration tests = 147 passing; clippy clean.
+- [x] 137 unit tests + 12 CLI integration tests = 149 passing; clippy clean.
 - [x] Smoke-tested against a user-supplied Japanese v1.50a ZIP
       (`th09.dat` SHA-256 `73a344a2...5ea0`, `thbgm.dat` present): `verify`
       accepts it; `inspect_assets` parses all 256 archive entries — 59 ANM
@@ -192,7 +197,7 @@ Milestone M0 — **translation foundation** + M1 title menus/selection slice (cu
    timeline runtime is translated.
    Enemy pool/spawn template + timeline spawn consumer are now translated.
    Next: remote/spawn opcodes 86–95 with manager slots, ExInstruction callbacks,
-   enemy per-frame collision update, player runtime and Front HUD, `EnemyManager` pools (128+1 per side), timelines, spawn/schedule,
+   enemy per-frame collision update, player runtime and Front HUD. `EnemyManager` pools (128+1 per side), timelines, spawn/schedule,
    bullets/lasers/Etama controller, collision, effects.
 3. **M3 — Player + PvP:** player movement/shots/options, SHT parser, charge
    attack, 27 ExAttack families, CardAttack, items, round/HUD state, rewards,

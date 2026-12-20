@@ -4,7 +4,10 @@
 use crate::core::ecl_runtime::{EclAnmEvent, EclContext, EclRuntime};
 use crate::core::ecl_vm::{add_normalize_angle, EclTiming};
 use crate::core::fmath::{atan2_f, cos_f, sin_f};
-use crate::core::enemy_timeline::{EnemyTimelineHost, EnemyTimelineSpawn};
+use crate::core::enemy_timeline::{
+    EnemyScheduleRuntime, EnemyTimelineHost, EnemyTimelineSpawn,
+    ENEMY_TIMELINE_INITIAL_DELAY,
+};
 use crate::core::game_manager::GameManagerState;
 use crate::core::rng::Rng;
 use crate::core::timer::ZunTimer;
@@ -315,6 +318,17 @@ pub struct EnemyManager {
     pub spawn_template: Enemy,
     pub enemies: Vec<Enemy>,
     pub spawn_failure: bool,
+    pub remote_slots: [Option<usize>; 9],
+    pub active_enemy_count: i32,
+    pub normal_enemy_count: i32,
+    pub special_enemy_count: i32,
+    pub reward_enemy_count: i32,
+    pub side_timer: i32,
+    pub enemy_subroutine_schedule: [u8; 256],
+    pub schedule_index: u8,
+    pub schedule_runtime: EnemyScheduleRuntime,
+    pub timeline_host: EnemyTimelineHost,
+    pub special_attack_threshold: i32,
 }
 
 impl EnemyManager {
@@ -324,6 +338,86 @@ impl EnemyManager {
             spawn_template: Enemy::spawn_template(),
             enemies: (0..ENEMY_ACTIVE_SLOTS).map(|_| Enemy::default()).collect(),
             spawn_failure: false,
+            remote_slots: [None; 9],
+            active_enemy_count: 0,
+            normal_enemy_count: 0,
+            special_enemy_count: 0,
+            reward_enemy_count: 0,
+            side_timer: 0,
+            enemy_subroutine_schedule: [0; 256],
+            schedule_index: 0,
+            schedule_runtime: EnemyScheduleRuntime::default(),
+            timeline_host: EnemyTimelineHost::default(),
+            special_attack_threshold: 0,
+        }
+    }
+
+    /// `EnemyManager::AddedCallback` schedule-table generation and initial
+    /// timeline selection from the loaded ECL file's timeline table.
+    pub fn setup_schedule(
+        &mut self,
+        program: &EclFile,
+        rng: &mut Rng,
+        side_character_id: i32,
+    ) {
+        if self.side_index == 0 {
+            let timeline_count = program.timelines.len();
+            for entry in &mut self.enemy_subroutine_schedule {
+                let base = if timeline_count > 0 {
+                    rng.u32_mod(timeline_count as u32) as u8
+                } else {
+                    0
+                };
+                let high = (rng.u32_mod(2) as u8) << 7;
+                *entry = base | high;
+            }
+        }
+        self.schedule_index = 0;
+        let entry = self.enemy_subroutine_schedule[0];
+        self.schedule_index = self.schedule_index.wrapping_add(1);
+        let timeline_index = usize::from(entry & 0x7f);
+        let offset = program.timelines.get(timeline_index).copied();
+        self.schedule_runtime = EnemyScheduleRuntime::default();
+        self.schedule_runtime
+            .timer00
+            .set_current(0);
+        self.schedule_runtime
+            .delay_timer0c
+            .set_current(ENEMY_TIMELINE_INITIAL_DELAY);
+        self.schedule_runtime.instruction_offset = offset;
+        self.special_attack_threshold = if side_character_id == 5 { 200 } else { 160 };
+    }
+
+    /// Manager-side schedule update: run the active timeline and consume its
+    /// spawn requests, then fetch the next schedule entry once the timeline
+    /// completes and no normal enemy is active (or the side timer is running).
+    pub fn update_schedule(
+        &mut self,
+        program: &mut EclFile,
+        game_manager: &mut GameManagerState,
+        rng: &mut Rng,
+        timing: EclTiming,
+    ) {
+        if self.schedule_runtime.instruction_offset.is_some() {
+            let _ = self.schedule_runtime.run(
+                program,
+                game_manager,
+                rng,
+                timing,
+                &mut self.timeline_host,
+            );
+            let spawns = std::mem::take(&mut self.timeline_host.spawns);
+            for spawn in &spawns {
+                let _ = self.spawn_enemy_record(program, game_manager, rng, timing, spawn);
+            }
+        } else if self.normal_enemy_count == 0 || self.side_timer > 0 {
+            let entry = self.enemy_subroutine_schedule[usize::from(self.schedule_index)];
+            self.schedule_index = self.schedule_index.wrapping_add(1);
+            self.schedule_runtime.mirror_movement_x18 = i32::from(entry >> 7);
+            let timeline_index = usize::from(entry & 0x7f);
+            self.schedule_runtime.instruction_offset =
+                program.timelines.get(timeline_index).copied();
+            self.schedule_runtime.timer00.set_current(0);
         }
     }
 
@@ -870,6 +964,137 @@ mod tests {
                 script: 4
             })
         );
+    }
+
+    fn build_schedule_program(timeline_blobs: &[Vec<u8>], sub_blob: Vec<u8>) -> EclFile {
+        let mut data = Vec::new();
+        data.extend_from_slice(&crate::formats::ecl::VERSION.to_le_bytes());
+        data.extend_from_slice(&1i16.to_le_bytes()); // subroutine count
+        data.extend_from_slice(&(timeline_blobs.len() as i16).to_le_bytes());
+        let table_len = 8 + 4 * (1 + timeline_blobs.len());
+        let mut cursor = table_len;
+        let mut timeline_offsets = Vec::new();
+        for blob in timeline_blobs {
+            timeline_offsets.push(cursor);
+            cursor += blob.len();
+        }
+        let sub_offset = cursor;
+        for off in timeline_offsets {
+            data.extend_from_slice(&(off as u32).to_le_bytes());
+        }
+        data.extend_from_slice(&(sub_offset as u32).to_le_bytes());
+        for blob in timeline_blobs {
+            data.extend_from_slice(blob);
+        }
+        data.extend_from_slice(&sub_blob);
+        EclFile::parse(data).expect("schedule ecl")
+    }
+
+    fn sentinel_timeline() -> Vec<u8> {
+        let mut blob = Vec::new();
+        blob.extend_from_slice(&(-1i32).to_le_bytes());
+        blob.extend_from_slice(&(-1i16).to_le_bytes());
+        blob.push(8);
+        blob.push(0);
+        blob
+    }
+
+    #[test]
+    fn schedule_setup_generates_table_and_selects_initial_timeline() {
+        let program = build_schedule_program(
+            &[sentinel_timeline(), sentinel_timeline()],
+            vec![
+                0, 0, 0, 0, 1, 0, 12, 0, 0, 0xff, 0, 0,
+            ],
+        );
+        let mut manager = EnemyManager::new(0);
+        let mut rng = Rng::new(7);
+        let mut expected_rng = Rng::new(7);
+        let mut expected_entries = [0u8; 256];
+        for entry in &mut expected_entries {
+            let base = expected_rng.u32_mod(2) as u8;
+            let high = (expected_rng.u32_mod(2) as u8) << 7;
+            *entry = base | high;
+        }
+        manager.setup_schedule(&program, &mut rng, 5);
+        assert_eq!(manager.enemy_subroutine_schedule, expected_entries);
+        assert_eq!(manager.schedule_index, 1);
+        let entry = manager.enemy_subroutine_schedule[0];
+        let expected_index = usize::from(entry & 0x7f);
+        assert_eq!(
+            manager.schedule_runtime.instruction_offset,
+            program.timelines.get(expected_index).copied()
+        );
+        assert_eq!(manager.schedule_runtime.timer00.current, 0);
+        assert_eq!(manager.schedule_runtime.delay_timer0c.current, 200);
+        assert_eq!(manager.schedule_runtime.mirror_movement_x18, 0);
+        assert_eq!(manager.special_attack_threshold, 200);
+
+        let mut manager2 = EnemyManager::new(0);
+        let mut rng2 = Rng::new(9);
+        manager2.setup_schedule(&program, &mut rng2, 0);
+        assert_eq!(manager2.special_attack_threshold, 160);
+    }
+
+    #[test]
+    fn schedule_update_runs_timeline_and_consumes_spawn_into_pool() {
+        let mut timeline = Vec::new();
+        // Spawn opcode 0: sub=0, x=-64, y=-16, life=20, defeat=1, score=500.
+        timeline.extend_from_slice(&0i32.to_le_bytes());
+        timeline.extend_from_slice(&0i16.to_le_bytes());
+        timeline.push(0x20);
+        timeline.push(0xff);
+        timeline.extend_from_slice(&0u32.to_le_bytes());
+        timeline.extend_from_slice(&(-64.0f32).to_bits().to_le_bytes());
+        timeline.extend_from_slice(&(-16.0f32).to_bits().to_le_bytes());
+        timeline.extend_from_slice(&20u32.to_le_bytes());
+        timeline.extend_from_slice(&1u32.to_le_bytes());
+        timeline.extend_from_slice(&500u32.to_le_bytes());
+        timeline.extend_from_slice(&sentinel_timeline());
+        // Code subroutine: time 0 SET_INT local0=5; time 1 TERMINATE.
+        let mut sub = Vec::new();
+        sub.extend_from_slice(&0i32.to_le_bytes());
+        sub.extend_from_slice(&6i16.to_le_bytes());
+        sub.extend_from_slice(&20u16.to_le_bytes());
+        sub.push(0);
+        sub.push(0xff);
+        sub.extend_from_slice(&1u16.to_le_bytes());
+        sub.extend_from_slice(&(crate::formats::ecl::operand::LOCAL_INT_0 as u32).to_le_bytes());
+        sub.extend_from_slice(&5u32.to_le_bytes());
+        sub.extend_from_slice(&1i32.to_le_bytes());
+        sub.extend_from_slice(&1i16.to_le_bytes());
+        sub.extend_from_slice(&12u16.to_le_bytes());
+        sub.push(0);
+        sub.push(0xff);
+        sub.extend_from_slice(&0u16.to_le_bytes());
+        let mut program = build_schedule_program(&[timeline], sub);
+        let mut manager = EnemyManager::new(0);
+        let (mut gm, mut rng, timing) = defaults();
+        let mut setup_rng = Rng::new(3);
+        manager.setup_schedule(&program, &mut setup_rng, 0);
+        manager.schedule_runtime.delay_timer0c.set_current(0);
+        manager.update_schedule(&mut program, &mut gm, &mut rng, timing);
+        assert_eq!(manager.enemies[0].runtime.position, Float3::new(-64.0, -16.0, 0.0));
+        assert_eq!(manager.enemies[0].runtime.life, 20);
+        assert_eq!(manager.enemies[0].runtime.score, 500);
+        assert_eq!(manager.enemies[0].runtime.context.int_variables_1c[0], 5);
+        assert!(manager.enemies[0].is_active());
+        assert!(manager.timeline_host.spawns.is_empty());
+        assert_eq!(manager.schedule_runtime.instruction_offset, None);
+        assert_eq!(manager.schedule_runtime.timer00.current, 0);
+
+        // Fetching the next schedule entry sets scheduleHighBit/mirror from
+        // the entry's top bit and resets timer00.
+        let next_entry = manager.enemy_subroutine_schedule[1];
+        let expected_offset = program
+            .timelines
+            .get(usize::from(next_entry & 0x7f))
+            .copied();
+        manager.update_schedule(&mut program, &mut gm, &mut rng, timing);
+        assert_eq!(manager.schedule_index, 2);
+        assert_eq!(manager.schedule_runtime.instruction_offset, expected_offset);
+        assert_eq!(manager.schedule_runtime.mirror_movement_x18, i32::from(next_entry >> 7));
+        assert_eq!(manager.schedule_runtime.timer00.current, 0);
     }
 
 }

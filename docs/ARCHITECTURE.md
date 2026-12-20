@@ -98,7 +98,8 @@ handles delay/timer/mask gating, remote-slot waits, event slots and emits typed
 spawn requests for the EnemyManager pool. `core::enemy_manager` owns the
 128-slot enemy pool, spawn-template defaults, timeline/ECL spawn allocation,
 initial-context bank copy, initial ECL frame execution/failure, reward fields
-and gameplay-cleanup reset. Enemy motion helpers translate `IntegrateMotion`,
+and gameplay-cleanup reset. It also owns the 256-entry schedule table,
+schedule runtime/timeline host, and manager-side schedule fetch/spawn drain. Enemy motion helpers translate `IntegrateMotion`,
 movement-bound clamping, world-position refresh, the post-ECL orbit/polar/
 interpolated movement modes and facing-script selection as `EclAnmEvent`s.
 `core::bullet` owns bullet/laser descriptors, 18-slot transforms, laser
