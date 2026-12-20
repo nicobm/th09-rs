@@ -62,6 +62,7 @@ pub struct GameManagerState {
     pub flags: u32,
     // GameMode: 0 Story, 1 Extra, 2 Match.
     pub game_mode: i32,
+    pub transition_bits: u32,
     // Match submode: 0 story-vs-CPU, 1 P1-vs-P2, 2 P1-vs-CPU, 3 CPU-vs-CPU, 4 Extra.
     pub replay_mode: i32,
     pub difficulty: i32,

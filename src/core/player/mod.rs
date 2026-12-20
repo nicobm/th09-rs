@@ -4,12 +4,14 @@
 //! The module is platform-free: every GPU/audio/manager side effect is emitted
 //! as a typed [`PlayerEvent`] while pure gameplay state is updated in place.
 
+mod callbacks;
 mod collision;
 mod lifecycle;
 mod owner;
 mod pattern;
 mod shots;
 
+pub use callbacks::{PlayerEnemyCallbackState, PlayerRangeSource};
 pub use collision::{
     rotate_player_collision_vector, BulletCancelPayload, BulletCollisionInfo,
     CollisionQueryRecord, CollisionRegion, CollisionRegionId,

@@ -129,7 +129,11 @@ translated; `PlayerPatternConfig`/`ResolvePatternOffset` carry the 71-row
 pattern table and `update_selector_state` translates the CPU/auto-play input
 synthesizer (opening/secondary timers, 12×10 pattern grid search with
 collision probes, alternates/cooldowns, target/direction flag synthesis and
-Extra timing HUD events). All host effects are typed `PlayerEvent`s.
+Extra timing HUD events). Position predicate callbacks and enemy special-attack
+callbacks are exposed with explicit range-source/enemy-state structures. All
+host effects are typed `PlayerEvent`s. `core::card_attack` translates the
+per-side CardAttack callback rows, spawn/presentation requests, header
+counters, duration/category-3 completion and text/VM draw preparation.
 `core::front_message` owns the dialogue runtime: weighted message selection,
 text-line/portrait state, wait/skip input handling and the 24-opcode message
 script interpreter emitting `FrontMessageEvent`s for ANM text/portrait, music,

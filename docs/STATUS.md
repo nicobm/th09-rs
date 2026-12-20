@@ -133,6 +133,18 @@ Milestone M0 — **translation foundation** + M1 title menus/selection slice (cu
       descriptor offsets and 0x38-byte descriptors including the real 4-byte
       `fireInterval = -1` terminator, callback indices and bounds checks.
       Real v1.50a archive verifies 16 files / 35 power levels / 501 descriptors.
+- [x] Player callback tables: `PlayerPositionCallback*` (within-range, types
+      1/2/10 cone, 4/8 side-circle capsule, 6/7/14/15 predicates, 9 ring lobes
+      and 11 pentagon orientation) with explicit `PlayerRangeSource`; enemy
+      special-attack callbacks 30408 (default/2/4 random + timer ramp, 120
+      cutoff and timer tick).
+- [x] `core::card_attack`: per-side CardAttack state with 9-row callback
+      table, primary/secondary StartAttack dispatch (500 ex-gauge drain,
+      category-3 gates/force kill, header counters 7C/80/8C/90/94, store'
+      0x2B8 spawn packets, presentation scripts/sprites/digits, transition
+      bits/background transitions and front aux script events), OnUpdate
+      presentation text/cadence, 192-frame/category-3 expiry, end callbacks,
+      destroy cleanup and draw VM transforms.
 - [x] `core::player` foundation:
       - `PlayerState` initialization (AddedCallback tables/life settings/
         difficulty phase, AddedState position/collision pool/shots/movement
@@ -276,7 +288,7 @@ Milestone M0 — **translation foundation** + M1 title menus/selection slice (cu
 - [x] Text rasteriser updated to TH09 `TextHelper` semantics (gentle falloff
       only for the shadowless path) and CJK font fallback order prefers static
       Regular faces (WenQuanYi / Droid) over Thin-default Noto VF.
-- [x] 166 unit tests + 12 CLI integration tests = 178 passing; clippy clean.
+- [x] 172 unit tests + 12 CLI integration tests = 184 passing; clippy clean.
 - [x] Smoke-tested against a user-supplied Japanese v1.50a ZIP
       (`th09.dat` SHA-256 `73a344a2...5ea0`, `thbgm.dat` present): `verify`
       accepts it; `inspect_assets` parses all 256 archive entries — 59 ANM
@@ -304,9 +316,9 @@ Milestone M0 — **translation foundation** + M1 title menus/selection slice (cu
    bullets/lasers/Etama controller, collision, effects.
 3. **M3 — Player + PvP:** SHT, movement/shots/options, charge, collision
    queries/damage, owner rewards/tails, death/bomb/state transitions, OnUpdate
-   orchestration and pattern selector AI are translated. Next: position/enemy
-   callback tables, CardAttack, 27 ExAttack families, bullet/laser controller,
-   items, round/HUD state and pause/retry menus.
+   orchestration, pattern selector AI, position/enemy callbacks and CardAttack
+   are translated. Next: 27 ExAttack families, bullet/laser controller, items,
+   round/HUD state and pause/retry menus.
 4. **M4 — Front HUD, dialogue, endings:** FrontSide/FrontManager rendering,
    24-opcode FrontMessage interpreter, spell cut-ins, result screens, endings,
    staff roll.
