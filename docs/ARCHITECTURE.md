@@ -13,7 +13,7 @@ formats ──► core ──► app (winit Wayland + wgpu + oxisound-pulse)
 
 | Module | Owns | Does not touch |
 | :--- | :--- | :--- |
-| `src/formats` | Pure parsers/writers: PBGZ archive, cipher table, LZSS, `th09.cfg`, replay `T9RP`, `score.dat`, `thbgm.fmt`, ANM, ECL, STD, FrontMessage, Shift-JIS, PNG/JPEG header dims | filesystem, GPU, audio, `unsafe` |
+| `src/formats` | Pure parsers/writers: PBGZ archive, cipher table, LZSS, `th09.cfg`, replay `T9RP`, `score.dat`, `thbgm.fmt`, ANM, ECL (corrected timeline/subroutine table order), STD, FrontMessage, Shift-JIS, PNG/JPEG header dims | filesystem, GPU, audio, `unsafe` |
 | `src/core` | Platform-free logic: input/replay state, RNG, ZunTimer, priority chain, vectors/colors/angles, pinned math, `.std` background script/camera/fog, ANM VM, `AnmManager` draw/text runtime, `AsciiManager` screen text, `TitleScreen` state machine, `GameManagerState` (runtime fields, coordinate bounds, opponent-selection tables/logic), session state | window, GPU, audio device, filesystem |
 | `src/out` | `Recorder`, `DrawCmd`, `ResCmd` command lists and texture handles | game state |
 | `src/render` | `Gfx` (wgpu Vulkan only, 640×480 frame, scaled blit, device-loss reupload) and CPU text rasterizer | game state |
@@ -84,7 +84,10 @@ interpreter:
 
 ## Background `.std` script
 
-`formats::std` parses the 0x490-byte header, object pointer table, variable
+`core::ecl_runtime` translates the ECL execution state: `EclContext` banks,
+interpolation slots, `InitializeSubroutine`, the complete `ResolveInt` /
+`ResolveFloat` / int and float lvalue resolver families, and the Linear/Hermite
+interpolation callbacks. `formats::std` parses the 0x490-byte header, object pointer table, variable
 quad chains (type 0/1), instances and 0x14-byte script records.
 `core::background` runs the 35-opcode stage script: camera position/look-at/up/
 FOV interpolations (easing modes 0–6 + cubic Hermite mode 7), fog color/planes

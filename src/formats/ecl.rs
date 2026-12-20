@@ -1,8 +1,9 @@
 //! TH09 ECL container (`enemy.ecl`, `plXX.ecl`) and instruction wire layout.
 //!
-//! Raw header: `version: u32` (must be 0x900), `secondary_table_count: i16`,
-//! `subroutine_count: i16`, followed by the primary offset table and then the
-//! secondary offset table. Each instruction starts with a 0x0C-byte prefix:
+//! Raw header: `version: u32` (must be 0x900), `subroutine_count: i16`,
+//! `timeline_count: i16`, followed by `timeline_count` timeline-data offsets
+//! and then `subroutine_count` code subroutine offsets. Each instruction starts
+//! with a 0x0C-byte prefix:
 //! `time: i32`, `opcode: i16`, `next_offset: u16` (the stride in bytes),
 //! `unknown08: u8`, `difficulty_mask: u8`, `parameter_mask: u16`, followed by
 //! 32-bit operands (`Th09EclWireArgument`).
@@ -55,7 +56,7 @@ impl Instruction {
 pub struct EclFile {
     data: Vec<u8>,
     pub subroutines: Vec<usize>,
-    pub secondary: Vec<usize>,
+    pub timelines: Vec<usize>,
 }
 
 fn read_i16_table(data: &[u8], mut r: Reader<'_>, count: usize) -> Result<Vec<usize>> {
@@ -80,15 +81,15 @@ impl EclFile {
         if version != VERSION {
             return Err(EclError::Version(version));
         }
-        let secondary_count = i32::from(r.i16()?).max(0) as usize;
         let subroutine_count = i32::from(r.i16()?).max(0) as usize;
-        let subroutines = read_i16_table(&data, r, subroutine_count)?;
-        let r2 = Reader::at(&data, HEADER_BYTES + 4 * subroutine_count);
-        let secondary = read_i16_table(&data, r2, secondary_count)?;
+        let timeline_count = i32::from(r.i16()?).max(0) as usize;
+        let timelines = read_i16_table(&data, r, timeline_count)?;
+        let r2 = Reader::at(&data, HEADER_BYTES + 4 * timeline_count);
+        let subroutines = read_i16_table(&data, r2, subroutine_count)?;
         Ok(Self {
             data,
             subroutines,
-            secondary,
+            timelines,
         })
     }
 
@@ -420,14 +421,16 @@ mod tests {
     fn parse_header_and_instructions() {
         let mut d = Vec::new();
         d.extend_from_slice(&VERSION.to_le_bytes());
-        d.extend_from_slice(&1i16.to_le_bytes()); // secondary count
         d.extend_from_slice(&2i16.to_le_bytes()); // subroutine count
-        let sub0_off = 8 + 4 * 3;
+        d.extend_from_slice(&1i16.to_le_bytes()); // timeline count
+        let timeline_off = 8 + 4 * 3;
+        let sub0_off = timeline_off + 4;
         let sub1_off = sub0_off + 0x0C + 4;
-        let sec_off = sub1_off + 0x0C;
+        d.extend_from_slice(&(timeline_off as u32).to_le_bytes());
         d.extend_from_slice(&(sub0_off as u32).to_le_bytes());
         d.extend_from_slice(&(sub1_off as u32).to_le_bytes());
-        d.extend_from_slice(&(sec_off as u32).to_le_bytes());
+        // timeline data entry (not executable code)
+        d.extend_from_slice(&0u32.to_le_bytes());
         // sub0: time 5, opcode 6 (SET_INT), stride 0x10
         d.extend_from_slice(&5i32.to_le_bytes());
         d.extend_from_slice(&6i16.to_le_bytes());
@@ -449,8 +452,10 @@ mod tests {
         d.extend_from_slice(&0u16.to_le_bytes());
 
         let ecl = EclFile::parse(d).expect("ecl");
+        assert_eq!(ecl.timelines, [timeline_off]);
         assert_eq!(ecl.subroutines, [sub0_off, sub1_off]);
-        assert_eq!(ecl.secondary, [sec_off]);
+        assert_eq!(ecl.subroutine_count(), 2);
+        assert_eq!(ecl.subroutine_offset(1), Some(sub1_off));
         let ins = ecl.instruction(sub0_off).expect("ins");
         assert_eq!((ins.time, ins.opcode, ins.stride), (5, 6, 0x10));
         assert_eq!(ins.next(), sub1_off);

@@ -28,8 +28,16 @@ Milestone M0 — **translation foundation** + M1 title menus/selection slice (cu
 - [x] ANM v3 parser (entries, sprites, scripts, THTX formats 1–5) and
       `core::anmvm` 90-opcode VM with ZunTimer clocks, interpolation slots,
       interrupts, variable/RNG IDs 10010–10012, literal destination writes.
-- [x] ECL container parser (`enemy.ecl`/`plXX.ecl`), instruction prefix,
-      opcode-name table 1–187 and operand IDs.
+- [x] ECL container parser (`enemy.ecl`/`plXX.ecl`) with corrected on-disk
+      layout (subroutine count then timeline count; timeline data offsets
+      precede code subroutine offsets), instruction prefix, opcode-name table
+      1–187 and operand IDs.
+- [x] `core::ecl_runtime`: EclContext/EclInterpolationSlot/EclRuntime state,
+      EclManager::InitializeSubroutine, ResolveInt/ResolveFloat over all
+      operand IDs (local/enemy/call/extra/shared banks, positions, movement,
+      callbacks, random operands, angle/distance to player, opposing player
+      state, difficulty/rank), int/float lvalue resolvers with mask gate,
+      Linear/Hermite interpolation callbacks and the 8-entry callback table.
 - [x] STD parser + `core::background` 35-opcode script interpreter: camera
       vectors/FOV interpolation (linear, 6 easings, cubic Hermite), fog
       interpolation, clear color, labels/jumps, 5 camera motion modes, VM
@@ -100,7 +108,7 @@ Milestone M0 — **translation foundation** + M1 title menus/selection slice (cu
 - [x] Text rasteriser updated to TH09 `TextHelper` semantics (gentle falloff
       only for the shadowless path) and CJK font fallback order prefers static
       Regular faces (WenQuanYi / Droid) over Thin-default Noto VF.
-- [x] 102 unit tests + 12 CLI integration tests = 114 passing; clippy clean.
+- [x] 107 unit tests + 12 CLI integration tests = 119 passing; clippy clean.
 - [x] Smoke-tested against a user-supplied Japanese v1.50a ZIP
       (`th09.dat` SHA-256 `73a344a2...5ea0`, `thbgm.dat` present): `verify`
       accepts it; `inspect_assets` parses all 256 archive entries — 59 ANM
@@ -118,7 +126,7 @@ Milestone M0 — **translation foundation** + M1 title menus/selection slice (cu
    `Supervisor` state machine and replay manager (`RecordInputAndFps`,
    `PlaybackInputAndFps`, including wiring the Replay save event to it).
 2. **M2 — ECL VM + stage/enemy runtime:** full 187-opcode `EclManager::RunEcl`
-   dispatch, `EnemyManager` pools (128+1 per side), timelines, spawn/schedule,
+   dispatch on top of the translated context/operand/interpolation runtime, `EnemyManager` pools (128+1 per side), timelines, spawn/schedule,
    bullets/lasers/Etama controller, collision, effects.
 3. **M3 — Player + PvP:** player movement/shots/options, SHT parser, charge
    attack, 27 ExAttack families, CardAttack, items, round/HUD state, rewards,
