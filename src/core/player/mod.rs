@@ -339,6 +339,7 @@ pub struct PlayerFrameInputs {
     pub opponent_active_frame_counter: i32,
     pub opponent_selected_parameter: i32,
     pub side_active_enemy_count: i32,
+    pub side_reward_enemy_count: i32,
     pub priority_enemy_position: Option<Float3>,
     pub priority_enemy_secondary_flags: u32,
     pub side_priority_enemy_is_category3_or_indicator: bool,
@@ -360,6 +361,7 @@ impl Default for PlayerFrameInputs {
             opponent_active_frame_counter: 0,
             opponent_selected_parameter: 0,
             side_active_enemy_count: 0,
+            side_reward_enemy_count: 0,
             priority_enemy_position: None,
             priority_enemy_secondary_flags: 0,
             side_priority_enemy_is_category3_or_indicator: false,
@@ -380,6 +382,7 @@ pub struct PlayerState {
     pub selector: i32,
     pub header: PlayerHeaderState,
     pub pattern: PlayerGameplayPatternState,
+    pub pattern_grid: [[i32; 10]; 12],
     pub main_vm: AnmVm,
     pub focus_effect_active: bool,
     pub secondary_effect_active: bool,
@@ -451,6 +454,7 @@ impl PlayerState {
                 distance_threshold: 400.0,
                 ..PlayerGameplayPatternState::default()
             },
+            pattern_grid: pattern::PLAYER_PATTERN_GRID,
             main_vm: AnmVm::default(),
             focus_effect_active: false,
             secondary_effect_active: false,
@@ -2305,6 +2309,87 @@ mod tests {
         assert_eq!(player.main_vm.scale.y, 1.0);
         assert_eq!(player.main_vm.color1, [0xFF, 0xFF, 0xFF, 0xFF]);
         assert_eq!(player.main_vm.flags & 0x30, 0);
+    }
+
+    #[test]
+    fn selector_clears_input_updates_opening_timers_and_tracks_target_enemy() {
+        let (mut player, _sht, mut gm, mut rng, _cfg) = setup_player();
+        player.selector = 1;
+        player.set_update_state(0);
+        player.header.state84 = 1;
+        player.position = Float3::new(0.0, 200.0, 0.49);
+        player.target_override.x = -1000.0;
+        gm.sides[0].selected_parameter = 5;
+        let mut input = ReplayInputState::new();
+        input.history_current = 0xFFFF;
+        input.history_pressed = 0xFFFF;
+        input.history_released = 0xFFFF;
+        input.current_input = 0xFFFF;
+        input.auxiliary_2a = 99;
+        let input_key_codes = input.key_codes58;
+        let mut inputs = PlayerFrameInputs::default();
+        player.header.timer5c.set_current(599);
+        player.update_selector_state(&mut input, &mut gm, &mut rng, &inputs);
+        assert_eq!(input.key_codes58, input_key_codes);
+        assert_eq!(input.auxiliary_2a, 0);
+        assert_eq!(player.header.timer5c.current, 600);
+        assert_eq!(player.header.flags & 1, 1);
+        assert_eq!(gm.value_bc, PLAYER_PATTERN_CONFIGS[5].protocol_value);
+        // secondary timer requires another 10 seconds in phase 1
+        player.header.timer68.set_current(599);
+        player.update_selector_state(&mut input, &mut gm, &mut rng, &inputs);
+        assert_eq!(player.header.timer68.current, 600);
+        assert_eq!(player.header.flags & 2, 2);
+
+        // With flags bit 1 set and a priority enemy, the target branch
+        // requests pattern 6 (0x90) when the enemy is to the right.
+        player.pattern.recent_pattern_flags = [1, 2, 3, 4, 5, 6, 7, 8];
+        inputs.priority_enemy_position = Some(Float3::new(100.0, 50.0, 0.0));
+        inputs.priority_enemy_secondary_flags = 0;
+        inputs.side_active_enemy_count = 1;
+        player.update_selector_state(&mut input, &mut gm, &mut rng, &inputs);
+        assert_eq!(input.history_current & 0x90, 0x90);
+        assert_eq!(player.header.timer00.current, 3);
+        // Target to the left requests pattern 5 (0x50) with same height.
+        player.header.timer00.set_current(10);
+        inputs.priority_enemy_position = Some(Float3::new(-100.0, 50.0, 0.0));
+        player.update_selector_state(&mut input, &mut gm, &mut rng, &inputs);
+        assert_eq!(input.history_current & 0x50, 0x50);
+
+        // Reward-enemy pressure sets the alternate bit and alternate speed.
+        inputs.priority_enemy_position = None;
+        inputs.side_reward_enemy_count = 4;
+        player.header.flags = 0;
+        player.header.timer5c.set_current(0);
+        player.update_selector_state(&mut input, &mut gm, &mut rng, &inputs);
+        assert_eq!(input.history_current & 4, 4);
+
+        // Collision query at the current cell rejects patterns 0/0 and picks
+        // grid pattern 3 (0x40) from row 6.
+        let (mut player, _sht, mut gm, mut rng, _cfg) = setup_player();
+        player.selector = 1;
+        player.set_update_state(0);
+        player.header.state84 = 1;
+        player.header.flags = 1;
+        player.header.timer5c.set_current(600);
+        player.position = Float3::new(0.0, 200.0, 0.49);
+        player.target_override.x = -1000.0;
+        player.movement.speed_multiplier0 = 1.0;
+        player.movement.speed_multiplier1 = 1.0;
+        player.movement.speed_multiplier2 = 1.0;
+        player.movement.speed_multiplier3 = 1.0;
+        player.pattern.recent_pattern_flags = [1, 2, 3, 4, 5, 6, 7, 8];
+        gm.sides[0].selected_parameter = 5;
+        let mut input = ReplayInputState::new();
+        let inputs = PlayerFrameInputs::default();
+        if let Some(sht) = player.primary_sht.as_mut() {
+            sht.hurtbox_size = 0.0;
+        }
+        player.append_circle_record(Float3::new(0.0, 200.0, 0.0), 0.5, 0);
+        player.update_selector_state(&mut input, &mut gm, &mut rng, &inputs);
+        assert_eq!(player.pattern.current_pattern, 3);
+        assert_eq!(input.history_current & 0x40, 0x40);
+        assert_eq!(player.pattern.recent_pattern_flags[0], 0x40);
     }
 
 }

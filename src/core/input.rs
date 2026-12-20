@@ -206,6 +206,17 @@ impl ReplayInputState {
         self.history_released = (self.history_current ^ self.history_previous) & !self.history_current;
     }
 
+    /// `memset(&g_ReplayInputStates[side], 0, 0x58)` used at the start of
+    /// `PlayerUpdateSelectorState`: clears live and history sets while keeping
+    /// the 0x58-byte key mapping tail.
+    pub fn clear_gameplay_fields(&mut self) {
+        let key_codes = self.key_codes58;
+        *self = Self {
+            key_codes58: key_codes,
+            ..Self::new()
+        };
+    }
+
     /// Gameplay/menu `IsHeld` over the history word.
     pub fn is_held(&self, mask: u16) -> u16 {
         self.history_current & mask

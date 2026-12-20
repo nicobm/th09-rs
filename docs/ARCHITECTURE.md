@@ -126,7 +126,10 @@ card-attack thresholds, reward-effect loops and all 16 ex-attack callback
 tables; reward tail states collect/emit burst effects; death/bomb/state 3/4
 transitions, bullet-cancel/graze rewards and the `OnUpdate` orchestration are
 translated; `PlayerPatternConfig`/`ResolvePatternOffset` carry the 71-row
-pattern table. All host effects are typed `PlayerEvent`s.
+pattern table and `update_selector_state` translates the CPU/auto-play input
+synthesizer (opening/secondary timers, 12×10 pattern grid search with
+collision probes, alternates/cooldowns, target/direction flag synthesis and
+Extra timing HUD events). All host effects are typed `PlayerEvent`s.
 `core::front_message` owns the dialogue runtime: weighted message selection,
 text-line/portrait state, wait/skip input handling and the 24-opcode message
 script interpreter emitting `FrontMessageEvent`s for ANM text/portrait, music,

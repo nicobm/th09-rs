@@ -177,7 +177,18 @@ Milestone M0 — **translation foundation** + M1 title menus/selection slice (cu
         reset; player pattern config table + ResolvePatternOffset and OnUpdate
         orchestration (schedule gate, bomb, movement, main script event, shots,
         owner frame counter, front-clear timing, charge, stage C/D, owner timer
-        update, query clear). Pattern selector AI update is next.
+        update, query clear).
+      - Pattern selector AI (`PlayerUpdateSelectorState`): gameplay input
+        clearing (keeping key map), opening/secondary timer thresholds and
+        Extra-mode timing digits events, protocol value, distance threshold
+        crossing/release, cell grid (12 rows) with per-player mutable grid,
+        retry cooldown/3 collision probes, full-row search, alternate bit
+        retry, pressure press/release synthesis, 71-pattern flags/alternates
+        table, recent pattern flag/pattern histories, target selection from
+        targetOverride/priority enemy/first active enemy with mirrored flip and
+        right/left/vertical direction synthesis (including the original
+        selected-pattern probe asymmetry), category-3/active-region attack
+        pulses and timer00 tick. OnUpdate now invokes it for selector > 0.
 - [x] `core::ecl_runtime`: EclContext/EclInterpolationSlot/EclRuntime state,
       EclManager::InitializeSubroutine, ResolveInt/ResolveFloat over all
       operand IDs (local/enemy/call/extra/shared banks, positions, movement,
@@ -261,7 +272,7 @@ Milestone M0 — **translation foundation** + M1 title menus/selection slice (cu
 - [x] Text rasteriser updated to TH09 `TextHelper` semantics (gentle falloff
       only for the shadowless path) and CJK font fallback order prefers static
       Regular faces (WenQuanYi / Droid) over Thin-default Noto VF.
-- [x] 164 unit tests + 12 CLI integration tests = 176 passing; clippy clean.
+- [x] 165 unit tests + 12 CLI integration tests = 177 passing; clippy clean.
 - [x] Smoke-tested against a user-supplied Japanese v1.50a ZIP
       (`th09.dat` SHA-256 `73a344a2...5ea0`, `thbgm.dat` present): `verify`
       accepts it; `inspect_assets` parses all 256 archive entries — 59 ANM
@@ -288,10 +299,10 @@ Milestone M0 — **translation foundation** + M1 title menus/selection slice (cu
    Front HUD/rendering of FrontMessage events. `EnemyManager` pools (128+1 per side), timelines, spawn/schedule,
    bullets/lasers/Etama controller, collision, effects.
 3. **M3 — Player + PvP:** SHT, movement/shots/options, charge, collision
-   queries/damage, owner rewards/tails, death/bomb/state transitions and
-   OnUpdate orchestration are translated. Next: pattern selector AI update
-   (grid/alternates/input synthesis), CardAttack, 27 ExAttack families, items,
-   round/HUD state and pause/retry menus.
+   queries/damage, owner rewards/tails, death/bomb/state transitions, OnUpdate
+   orchestration and pattern selector AI are translated. Next: position/enemy
+   callback tables, CardAttack, 27 ExAttack families, bullet/laser controller,
+   items, round/HUD state and pause/retry menus.
 4. **M4 — Front HUD, dialogue, endings:** FrontSide/FrontManager rendering,
    24-opcode FrontMessage interpreter, spell cut-ins, result screens, endings,
    staff roll.
