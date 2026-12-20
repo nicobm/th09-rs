@@ -1,9 +1,9 @@
 # Playing th09-rs (initial milestone)
 
 This repository contains **no game data**. You need your own legal Japanese
-copy of **東方花映塚 ～ Phantasmagoria of Flower View v1.50a** and its
-`th09.dat` archive. `thbgm.dat` is optional; without it the port runs without
-BGM. The original `th09.exe` is never required.
+copy of **東方花映塚 ～ Phantasmagoria of Flower View v1.50a** with both
+required archives: `th09.dat` and `thbgm.dat`. The original `th09.exe` is never
+required.
 
 > **Status:** the full game loop is still being translated. Today the binary
 > boots the complete native pipeline, loads your assets/config/score/BGM/SFX,
@@ -21,9 +21,9 @@ cargo build --release --bin th09
 then writes:
 
 - `~/.local/bin/th09` (or `$XDG_BIN_HOME/th09`)
-- `~/.local/share/th09-rs/` (or `$XDG_DATA_HOME/th09-rs/`) with `th09.dat`,
-  optional `thbgm.dat`, optional `th09.cfg` / `score.dat` (existing saves are
-  never overwritten), and `replay/`
+- `~/.local/share/th09-rs/` (or `$XDG_DATA_HOME/th09-rs/`) with required
+  `th09.dat` and `thbgm.dat`, optional `th09.cfg` / `score.dat` (existing
+  saves are never overwritten), and `replay/`
 - `~/.local/share/icons/hicolor/scalable/apps/th09-rs.svg`
 - `~/.local/share/applications/th09-rs.desktop`
 
@@ -36,7 +36,7 @@ entries and oversized files are rejected.
 | File | Required | Description |
 | :--- | :--- | :--- |
 | `th09.dat` | yes | PBGZ archive with ANM/ECL/STD/MSG/SHT, sprites, SE WAVs, MIDI, `bgm/thbgm.fmt` and version data |
-| `thbgm.dat` | no | ZWAV PCM BGM archive |
+| `thbgm.dat` | yes | ZWAV PCM BGM archive (19 tracks) |
 | `th09.cfg` | no | 0xCC-byte original configuration; created/updated on exit |
 | `score.dat` | no | Original score data; parsed but not yet rewritten by gameplay |
 

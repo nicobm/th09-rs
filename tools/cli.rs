@@ -131,7 +131,7 @@ fn stderr(output: &Output) -> String {
 fn write_fake_assets(dir: &Path) {
     fs::create_dir_all(dir).expect("create fake asset directory");
     fs::write(dir.join("th09.dat"), b"fake main content").expect("write fake th09.dat");
-    fs::write(dir.join("thbgm.dat"), b"fake optional bgm").expect("write fake thbgm.dat");
+    fs::write(dir.join("thbgm.dat"), b"fake bgm").expect("write fake thbgm.dat");
 }
 
 fn write_zip(path: &Path, entries: &[(&str, &[u8])]) {
@@ -372,7 +372,7 @@ fn nested_zip_with_extra_files_installs_only_game_assets() {
         &zip,
         &[
             ("TH09 ~ Phantasmagoria of Flower View/bbs1/TH09.DAT", b"fake main content"),
-            ("TH09 ~ Phantasmagoria of Flower View/bbs1/thbgm.dat", b"fake optional bgm"),
+            ("TH09 ~ Phantasmagoria of Flower View/bbs1/thbgm.dat", b"fake bgm"),
             ("TH09 ~ Phantasmagoria of Flower View/bbs1/th09.exe", b"ignored exe"),
             ("TH09 ~ Phantasmagoria of Flower View/bbs1/custom.exe", b"ignored custom"),
         ],

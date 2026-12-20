@@ -7,9 +7,10 @@ pub fn version_line() -> String {
     env!("CARGO_PKG_VERSION").to_owned()
 }
 
-// A game folder holds th09.dat (any letter case).
+// A game folder holds both th09.dat and thbgm.dat (any letter case).
 pub fn is_game_dir(dir: &Path) -> bool {
     crate::sources::find_file(dir, "th09.dat").is_file()
+        && crate::sources::find_file(dir, "thbgm.dat").is_file()
 }
 
 // Standard system SoundFont search directories (MIDI music mode).
@@ -33,7 +34,7 @@ pub fn soundfont_dirs() -> Vec<PathBuf> {
 fn canonical_game_dir(path: &Path, label: &str) -> Result<PathBuf, String> {
     if !is_game_dir(path) {
         return Err(format!(
-            "{label} {}: no th09.dat in this folder",
+            "{label} {}: no th09.dat/thbgm.dat in this folder",
             path.display()
         ));
     }
@@ -60,7 +61,7 @@ pub fn resolve_game_dir(explicit: Option<&Path>) -> Result<PathBuf, String> {
         return canonical_game_dir(&cwd, "current directory");
     }
     Err(
-        "no game assets found (need th09.dat; thbgm.dat is optional)"
+        "no game assets found (need both th09.dat and thbgm.dat)"
             .to_owned(),
     )
 }

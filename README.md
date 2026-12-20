@@ -10,7 +10,7 @@ A **100% pure safe-Rust 2024** translation of **東方花映塚 ～ Phantasmagor
 
 The port is **100% safe Rust** (`#![forbid(unsafe_code)]`, `#![deny(clippy::unwrap_used, clippy::panic)]`), verified clean under `cargo clippy --all-targets -- -D warnings`, and links **no C/C++ libraries**: Wayland-only windowing via `winit`, Vulkan rendering via `wgpu`, audio through pure-Rust `oxisound-core` + `oxisound-pulse` speaking PulseAudio/PipeWire over Unix sockets, pure-Rust image/text/archive codecs and no SDL/X11/native toolchain.
 
-> **Important:** This repository contains **no game data or copyrighted assets**. You must legally own a copy of *東方花映塚 ～ Phantasmagoria of Flower View* v1.50a (original Japanese edition) and supply `th09.dat` (and optional `thbgm.dat`). The original `th09.exe` is never required, checked, or executed.
+> **Important:** This repository contains **no game data or copyrighted assets**. You must legally own a copy of *東方花映塚 ～ Phantasmagoria of Flower View* v1.50a (original Japanese edition) and supply both required archives: `th09.dat` and `thbgm.dat`. The original `th09.exe` is never required, checked, or executed.
 
 ## How to build and install
 
@@ -35,11 +35,11 @@ See [docs/PLAYING.md](docs/PLAYING.md) for installation layout, saves, controls 
 | File | Role | Notes |
 | :--- | :--- | :--- |
 | `th09.dat` | Main PBGZ archive (**required**): ANM, ECL, STD, MSG, SHT, sprites, scripts, SE WAVs, MIDI tracks, `bgm/thbgm.fmt`, `th09_0150a.ver` | Official SHA-256 `73a344a2cb7b1113831058010758f03d6d20e7710d889a95f249046fb8fa5ea0` |
-| `thbgm.dat` | Stereo PCM soundtrack (**optional**) | Game runs without BGM if absent |
+| `thbgm.dat` | Stereo PCM soundtrack (**required**): 19 BGM tracks streamed with `thbgm.fmt` loop points | Official SHA-256 `78fb7021e6128a81d908af3a850a45c0cfd23fcfca305fd7e94f16aafc5fca0e` |
 | `th09.cfg` | Original settings (optional; created in-game) | 0xCC-byte `GameConfiguration` |
 | `score.dat` | High scores, last name, play stats (optional; created in-game) | Pure-Rust codec implemented |
 
-`verify` prints SHA-256 values informationally (no hash baseline is enforced, matching the sibling ports). File names are matched case-insensitively; `.zip` archives are scanned safely (no path traversal, symlinks, duplicates, encrypted or oversized entries).
+Both `th09.dat` and `thbgm.dat` are required; `verify`/`install` reject a source missing either one. `verify` prints SHA-256 values informationally (no hash baseline is enforced, matching the sibling ports). File names are matched case-insensitively; `.zip` archives are scanned safely (no path traversal, symlinks, duplicates, encrypted or oversized entries).
 
 ## What is implemented in this milestone
 

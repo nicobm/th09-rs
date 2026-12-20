@@ -13,12 +13,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use sha2::{Digest, Sha256};
 
-/// Files an archive may contain.  A strict ZIP may contain any subset that still has main
-/// content; BGM is optional.
+/// Files an archive may contain. Both the game archive and the BGM archive are
+/// required; settings and scores are optional user saves.
 const ASSET_NAMES: [&str; 4] = ["th09.dat", "thbgm.dat", "th09.cfg", "score.dat"];
 const SAVE_NAMES: [&str; 2] = ["th09.cfg", "score.dat"];
-const CONTENT_NAMES: [&str; 1] = ["th09.dat"];
-const BGM_NAMES: [&str; 1] = ["thbgm.dat"];
+const CONTENT_NAMES: [&str; 2] = ["th09.dat", "thbgm.dat"];
 const MAX_FILE_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 const MAX_TOTAL_BYTES: u64 = 4 * 1024 * 1024 * 1024;
 const MAX_DIR_DEPTH: usize = 4;
@@ -227,21 +226,9 @@ fn validate_zip_name(name: &str) -> Result<(), String> {
 }
 
 fn has_main_content(names: &[String]) -> bool {
-    names.iter().any(|n| CONTENT_NAMES.contains(&n.as_str()))
-}
-
-fn has_bgm(names: &[String]) -> bool {
-    names.iter().any(|n| BGM_NAMES.contains(&n.as_str()))
-}
-
-fn warnings_for(names: &[String]) -> Vec<String> {
-    let mut warnings = Vec::new();
-    if !has_bgm(names) {
-        warnings.push(
-            "no background-music archive (thbgm.dat); the game will run without BGM".into(),
-        );
-    }
-    warnings
+    CONTENT_NAMES
+        .iter()
+        .all(|required| names.iter().any(|n| n == required))
 }
 
 fn classify_source(source: &Path) -> Result<SourceKind, String> {
@@ -572,7 +559,7 @@ fn read_source(source: &Path, stage: Option<&Path>) -> Result<VerifyReport, Stri
     let names: Vec<String> = candidates.iter().map(|c| c.name.clone()).collect();
     if !has_main_content(&names) {
         return Err(format!(
-            "{}: no main content archive (th09.dat) found",
+            "{}: missing required game archives (need th09.dat and thbgm.dat)",
             source.display()
         ));
     }
@@ -586,7 +573,7 @@ fn read_source(source: &Path, stage: Option<&Path>) -> Result<VerifyReport, Stri
         source: source.to_path_buf(),
         from_zip,
         files,
-        warnings: warnings_for(&names),
+        warnings: Vec::new(),
     })
 }
 
@@ -809,7 +796,7 @@ pub fn print_missing_assets_help() {
         "東方花映塚 ～ Phantasmagoria of Flower View (v1.50a) assets were not found.\n\
          \n\
          This repository contains NO game data. Provide your own legal Japanese copy\n\
-         (a folder containing th09.dat, plus optional thbgm.dat).\n\
+         (a folder containing both th09.dat and thbgm.dat).\n\
          \n\
          How to install or run:\n\
          1. Install assets + desktop shortcut to ~/.local (no sudo required):\n\
@@ -997,14 +984,11 @@ mod tests {
     }
 
     #[test]
-    fn optional_bgm_is_a_warning_not_a_failure() {
-        let root = TestDir::new("optional-bgm");
+    fn missing_bgm_is_rejected() {
+        let root = TestDir::new("missing-bgm");
         let source = make_source(root.path(), &[("th09.dat", b"main")]);
-        let report = verify_source(&source).unwrap();
-        assert_eq!(report.files.len(), 1);
-        assert_eq!(report.files[0].name, "th09.dat");
-        assert_eq!(report.warnings.len(), 1);
-        assert!(report.warnings[0].contains("without BGM"));
+        let err = verify_source(&source).unwrap_err();
+        assert!(err.contains("th09.dat and thbgm.dat"), "{err}");
     }
 
     #[test]
@@ -1068,7 +1052,10 @@ mod tests {
     #[test]
     fn installing_the_running_binary_does_not_overwrite_it() {
         let root = TestDir::new("same-binary");
-        let source = make_source(root.path(), &[("th09.dat", b"main")]);
+        let source = make_source(
+            root.path(),
+            &[("th09.dat", b"main"), ("thbgm.dat", b"bgm")],
+        );
         let binary = root.path().join("th09");
         write(&binary, b"running-binary");
         #[cfg(unix)]
@@ -1323,7 +1310,10 @@ mod tests {
     #[test]
     fn verify_never_touches_the_install_destination() {
         let root = TestDir::new("verify-readonly");
-        let source = make_source(root.path(), &[("th09.dat", b"main")]);
+        let source = make_source(
+            root.path(),
+            &[("th09.dat", b"main"), ("thbgm.dat", b"bgm")],
+        );
         let paths = install_paths(&root.path().join("home"));
         let report = verify_source(&source).unwrap();
         assert_eq!(report.files[0].name, "th09.dat");

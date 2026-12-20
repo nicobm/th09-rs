@@ -18,7 +18,7 @@ pub fn find_file(dir: &Path, name: &str) -> PathBuf {
         .map_or(exact, |e| e.path())
 }
 
-/// Assets loaded for a launch: the PBGZ archive plus optional BGM file.
+/// Assets loaded for a launch: the PBGZ archive and required BGM archive.
 pub struct GameData {
     pub dir: PathBuf,
     pub archive: Archive,
@@ -33,7 +33,10 @@ impl GameData {
         let archive = Archive::from_bytes(bytes)
             .map_err(|e: ArchiveError| format!("{}: {e}", dat.display()))?;
         let bgm = find_file(dir, "thbgm.dat");
-        let bgm_path = bgm.is_file().then_some(bgm);
+        if !bgm.is_file() {
+            return Err(format!("missing required BGM archive {}", bgm.display()));
+        }
+        let bgm_path = Some(bgm);
         Ok(Self {
             dir: dir.to_path_buf(),
             archive,
