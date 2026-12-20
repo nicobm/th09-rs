@@ -138,15 +138,18 @@ Milestone M0 — **translation foundation** + M1 title menus/selection slice (cu
       and 11 pentagon orientation) with explicit `PlayerRangeSource`; enemy
       special-attack callbacks 30408 (default/2/4 random + timer ramp, 120
       cutoff and timer tick).
-- [x] `core::ex_attack` (first slice): ExAttackController pool of 256+1
-      records, per-character base-limit/difficulty scale tables, Spawn slot/limit
-      checks + sound, update slot scan/draw lists/active counters, release/
-      reset callbacks, typed events for bullet patterns/enemy opposing-ECL/effects/
-      ANM scripts/sounds/draw fans; ExAttackInterpolate2D; init/update/draw
-      callbacks for types 0–14 (common pod/Bezier/explosion types 0/1/2/13,
-      type3/4 trail + nested type-4 spawn, type5/10 vector trails, rotating
-      type6/7/8/9/11/12 bullet-pattern emitters, type14 fan update/draw with
-      vertex/diffuse generation). Types 15–26 are next.
+- [x] `core::ex_attack`: ExAttackController pool of 256+1 records,
+      per-character base-limit/difficulty scale tables, Spawn/parameterized
+      spawn slot/limit checks + sound, update slot scan/draw lists/active
+      counters, release/reset callbacks, typed events for bullet patterns,
+      opposing-ECL enemy/effect/ANM/sound/draw/conversion requests;
+      ExAttackInterpolate2D; init/update/draw callbacks for all 27 templates:
+      common/Bezier/explosion types 0/1/2/13/15/25/26, trail types 3/4 with
+      nested type-4 spawn, vector trails 5/10, rotating bullet emitters
+      6/7/8/9/11/12, fan type 14/22 with vertex/diffuse draw, scalar16/23,
+      type17 variants, type18/24 reflected trails, ring types 19/21 with UV/
+      history updates + textured-fan draw and bullet-conversion request
+      boundaries, and type20 spawner.
 - [x] `core::card_attack`: per-side CardAttack state with 9-row callback
       table, primary/secondary StartAttack dispatch (500 ex-gauge drain,
       category-3 gates/force kill, header counters 7C/80/8C/90/94, store'
@@ -297,7 +300,7 @@ Milestone M0 — **translation foundation** + M1 title menus/selection slice (cu
 - [x] Text rasteriser updated to TH09 `TextHelper` semantics (gentle falloff
       only for the shadowless path) and CJK font fallback order prefers static
       Regular faces (WenQuanYi / Droid) over Thin-default Noto VF.
-- [x] 178 unit tests + 12 CLI integration tests = 190 passing; clippy clean.
+- [x] 180 unit tests + 12 CLI integration tests = 192 passing; clippy clean.
 - [x] Smoke-tested against a user-supplied Japanese v1.50a ZIP
       (`th09.dat` SHA-256 `73a344a2...5ea0`, `thbgm.dat` present): `verify`
       accepts it; `inspect_assets` parses all 256 archive entries — 59 ANM
@@ -326,9 +329,9 @@ Milestone M0 — **translation foundation** + M1 title menus/selection slice (cu
 3. **M3 — Player + PvP:** SHT, movement/shots/options, charge, collision
    queries/damage, owner rewards/tails, death/bomb/state transitions, OnUpdate
    orchestration, pattern selector AI, position/enemy callbacks and CardAttack
-   and CardAttack are translated, and ExAttack controller/types 0–14 are in
-   place. Next: ExAttack types 15–26, bullet/laser controller, items, round/HUD
-   state and pause/retry menus.
+   CardAttack and the complete ExAttack controller + 27 callback families are
+   translated. Next: EtamaController bullet/laser runtime, EffectManager,
+   EnemyManager player-damage/collision integration and round/HUD state.
 4. **M4 — Front HUD, dialogue, endings:** FrontSide/FrontManager rendering,
    24-opcode FrontMessage interpreter, spell cut-ins, result screens, endings,
    staff roll.
