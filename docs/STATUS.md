@@ -48,6 +48,14 @@ Milestone M0 — **translation foundation** + M1 title menus/selection slice (cu
       movement, orbit setup, movement bounds, hitboxes, interaction flag
       set/disable/enable masks and minimum player distance; EclRuntime movement
       fields/radius/timer/bounds/hitboxes/ANM fields and queued EclAnmEvent.
+- [x] `core::enemy_timeline`: `EnemyScheduleRuntime::Run` timeline runtime with
+      file-backed 8-byte instruction headers, time/instruction-mask gating,
+      200-frame/arbitrary delay timer, timeline advance by live size byte,
+      completion sentinel reset, spawn opcodes 0/1/2/3/4/5/11/12/15/17
+      (fixed/random-range/playfield positions, mirrored flag, drop counts,
+      movement flag), remote pending-subroutine/active-wait opcodes 8/10,
+      event wait/signal opcodes 13/14 and mode0-done flag 16; spawn requests
+      emitted through `EnemyTimelineHost` with remote/event slots.
 - [x] `core::ecl_runtime`: EclContext/EclInterpolationSlot/EclRuntime state,
       EclManager::InitializeSubroutine, ResolveInt/ResolveFloat over all
       operand IDs (local/enemy/call/extra/shared banks, positions, movement,
@@ -124,7 +132,7 @@ Milestone M0 — **translation foundation** + M1 title menus/selection slice (cu
 - [x] Text rasteriser updated to TH09 `TextHelper` semantics (gentle falloff
       only for the shadowless path) and CJK font fallback order prefers static
       Regular faces (WenQuanYi / Droid) over Thin-default Noto VF.
-- [x] 115 unit tests + 12 CLI integration tests = 127 passing; clippy clean.
+- [x] 118 unit tests + 12 CLI integration tests = 130 passing; clippy clean.
 - [x] Smoke-tested against a user-supplied Japanese v1.50a ZIP
       (`th09.dat` SHA-256 `73a344a2...5ea0`, `thbgm.dat` present): `verify`
       accepts it; `inspect_assets` parses all 256 archive entries — 59 ANM
@@ -143,7 +151,10 @@ Milestone M0 — **translation foundation** + M1 title menus/selection slice (cu
    `PlaybackInputAndFps`, including wiring the Replay save event to it).
 2. **M2 — ECL VM + stage/enemy runtime:** remaining `EclManager::RunEcl`
    families (remote/spawn 86–95, bullet/laser 96–123, state/effects 124–187)
-   on top of the control/arithmetic/movement VM core, `EnemyManager` pools (128+1 per side), timelines, spawn/schedule,
+   on top of the control/arithmetic/movement VM core; enemy spawn schedule
+   timeline runtime is translated.
+   Next: EnemyManager pool/lifecycle, timeline spawn consumer, player/enemy
+   collision and Front HUD, `EnemyManager` pools (128+1 per side), timelines, spawn/schedule,
    bullets/lasers/Etama controller, collision, effects.
 3. **M3 — Player + PvP:** player movement/shots/options, SHT parser, charge
    attack, 27 ExAttack families, CardAttack, items, round/HUD state, rewards,
