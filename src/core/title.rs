@@ -66,6 +66,7 @@ const TITLE_OPTIONS_ITEM_QUIT: i32 = 8;
 pub const SOUND_SELECT: usize = 10;
 pub const SOUND_BACK: usize = 11;
 pub const SOUND_MOVE_MENU: usize = 12;
+pub const SOUND_EXTEND: usize = 28;
 pub const SOUND_SFX_TEST: usize = 29;
 pub const SOUND_INVALID_ACTION: usize = 39;
 
@@ -227,6 +228,10 @@ pub struct TitleScreen {
     pub replay_paths: Vec<Option<String>>,
     pub selected_replay: i32,
     pub replay_slot_count: i32,
+    pub name_bank_index: i32,
+    pub name_slot_index: i32,
+    pub replay_name_cursor: i32,
+    pub title_result_unlock_step: i32,
 }
 
 impl TitleScreen {
@@ -279,6 +284,10 @@ impl TitleScreen {
             replay_paths: vec![None; 50],
             selected_replay: 0,
             replay_slot_count: 50,
+            name_bank_index: 0,
+            name_slot_index: 0,
+            replay_name_cursor: 0,
+            title_result_unlock_step: 0,
         };
         title.current_screen = TITLE_SCREEN_START_MENU;
         title.previous_screen = 0;
@@ -464,7 +473,7 @@ impl TitleScreen {
         manager: &mut AnmManager,
         inputs: &crate::core::input::InputStates,
         config: &mut GameConfig,
-        score: &ScoreData,
+        score: &mut ScoreData,
         rng: &mut Rng,
         rec: &mut Recorder,
         pad_buttons: [u32; 2],
@@ -478,7 +487,7 @@ impl TitleScreen {
                 manager,
                 inputs.shared(),
                 config,
-                score,
+                &*score,
                 rng,
                 rec,
                 events,
@@ -489,7 +498,7 @@ impl TitleScreen {
                 manager,
                 inputs,
                 config,
-                score,
+                &*score,
                 rng,
                 rec,
                 events,
@@ -498,7 +507,7 @@ impl TitleScreen {
                 manager,
                 inputs.shared(),
                 config,
-                score,
+                &*score,
                 rng,
                 rec,
                 events,
@@ -508,7 +517,7 @@ impl TitleScreen {
                     manager,
                     inputs.shared(),
                     config,
-                    score,
+                    &*score,
                     rng,
                     rec,
                     events,
@@ -522,7 +531,7 @@ impl TitleScreen {
                         manager,
                         inputs,
                         config,
-                        score,
+                        &*score,
                         rng,
                         events,
                     )
@@ -531,6 +540,13 @@ impl TitleScreen {
             TITLE_SCREEN_NETWORK_LOBBY => {
                 self.update_screen16(manager, inputs, config, score, rng, events)
             }
+            TITLE_SCREEN_RESULT_VIEW => self.on_update_result(
+                manager,
+                inputs.shared(),
+                score,
+                rng,
+                events,
+            ),
             TITLE_SCREEN_REPLAY_MENU => self.on_update_replay_menu(
                 manager,
                 inputs.shared(),
@@ -540,7 +556,7 @@ impl TitleScreen {
             TITLE_SCREEN_MUSIC_ROOM => self.on_update_music_room(
                 manager,
                 inputs.shared(),
-                score,
+                &*score,
                 rng,
                 rec,
                 events,
@@ -549,7 +565,7 @@ impl TitleScreen {
                 manager,
                 inputs.shared(),
                 config,
-                score,
+                &*score,
                 rng,
                 rec,
                 pad_buttons,
@@ -559,7 +575,7 @@ impl TitleScreen {
                 manager,
                 inputs.shared(),
                 config,
-                score,
+                &*score,
                 rng,
                 rec,
                 events,
@@ -607,6 +623,18 @@ impl TitleScreen {
             rec,
             events,
         )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn on_update_result(
+        &mut self,
+        manager: &mut AnmManager,
+        input: &crate::core::input::ReplayInputState,
+        score: &mut ScoreData,
+        rng: &mut Rng,
+        events: &mut Vec<TitleEvent>,
+    ) -> i32 {
+        switch_result_view(self, manager, input, score, rng, events)
     }
 
     fn on_update_replay_menu(
@@ -672,7 +700,7 @@ impl TitleScreen {
     }
 
     /// `TitleDrawCallback` for the start menu and options screens.
-    pub fn draw(&mut self, manager: &AnmManager, rec: &mut Recorder) {
+    pub fn draw(&mut self, manager: &AnmManager, score: &ScoreData, rec: &mut Recorder) {
         if self.chain_state != 0 {
             return;
         }
@@ -707,6 +735,13 @@ impl TitleScreen {
         }
         if self.current_screen == TITLE_SCREEN_REPLAY_MENU {
             draw_replay_menu(self);
+        }
+        if self.current_screen == TITLE_SCREEN_RESULT_VIEW
+            || self.current_screen == TITLE_SCREEN_RESULT_NAME_ENTRY
+        {
+            draw_result(self, score);
+        }
+        if !self.ascii.strings.is_empty() {
             self.ascii.draw(manager, rec);
         }
     }
@@ -1292,6 +1327,8 @@ const TITLE_CHARACTER_ORDER: [i32; 16] = [0, 1, 2, 3, 4, 5, 6, 14, 15, 7, 8, 10,
 const TITLE_CHARACTER_ORDER14: [i32; 16] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 9, 12, 13, 0, 0];
 const TITLE_CHARACTER_ORDER_MODE123: [i32; 16] = TITLE_CHARACTER_ORDER;
 const TITLE_SCREEN16_ORDER: [i32; 16] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 9, 12, 13, 14, 15];
+const TITLE_RESULT_CHARACTER_ORDER: [i32; 16] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 9, 12, 13, 0, 0];
+const TITLE_RANK_LABELS: [&str; 5] = ["1st", "2nd", "3rd", "4th", "5th"];
 
 impl TitleScreen {
     #[allow(clippy::too_many_arguments)]
@@ -4297,6 +4334,190 @@ fn switch_replay_menu(
     1
 }
 
+fn move_cursor_horizontal_keys(
+    title: &mut TitleScreen,
+    input: &crate::core::input::ReplayInputState,
+    count: i32,
+    events: &mut Vec<TitleEvent>,
+) -> i32 {
+    if count == 0 {
+        return 0;
+    }
+    if input.is_pressed_scrolling(LEFT) {
+        title.keyboard_selection = title.keyboard_selection.wrapping_sub(1);
+        if title.keyboard_selection < 0 {
+            title.keyboard_selection += count;
+        }
+        title.play_se(events, SOUND_MOVE_MENU, 0);
+        -1
+    } else if input.is_pressed_scrolling(RIGHT) {
+        title.keyboard_selection = title.keyboard_selection.wrapping_add(1);
+        if title.keyboard_selection >= count {
+            title.keyboard_selection -= count;
+        }
+        title.play_se(events, SOUND_MOVE_MENU, 0);
+        1
+    } else {
+        0
+    }
+}
+
+fn switch_result_view(
+    title: &mut TitleScreen,
+    manager: &mut AnmManager,
+    input: &crate::core::input::ReplayInputState,
+    score: &mut ScoreData,
+    rng: &mut Rng,
+    events: &mut Vec<TitleEvent>,
+) -> i32 {
+    match title.current_screen_state {
+        TITLE_SUBSCREEN_STATE_INIT => {
+            if title.state_timer2 == 0 {
+                title.ensure_surface("title/result00.png", events);
+                manager.set_interrupt_array(&mut title.vms, 16);
+                manager.execute_script_array(&mut title.vms, rng);
+                title.keyboard_selection = 0;
+                title.name_bank_index = 0;
+                set_character_cursor_reverse(
+                    title,
+                    manager,
+                    TITLE_RESULT_CHARACTER_ORDER[0],
+                    60,
+                    16,
+                    2,
+                    false,
+                );
+                title.current_screen_state = TITLE_SUBSCREEN_STATE_INIT;
+                title.state_timer = 0;
+                title.current_help_text_vm = None;
+                title.name_slot_index = 0;
+            }
+            if title.state_timer2 == 8 {
+                title.current_screen_state = TITLE_SUBSCREEN_STATE_ACTIVE;
+            }
+        }
+        TITLE_SUBSCREEN_STATE_ACTIVE => {
+            let word = input.word_06;
+            let mut step = title.title_result_unlock_step;
+            if step < 3 {
+                if word & 0x2000 != 0 {
+                    step += 1;
+                } else if word != 0 {
+                    step = 0;
+                }
+            } else if step < 7 {
+                if word & 0x0400 != 0 {
+                    step += 1;
+                } else if word != 0 {
+                    step = 0;
+                }
+            } else if step < 8 {
+                if word & 0x0200 != 0 {
+                    step += 1;
+                } else if word != 0 {
+                    step = 0;
+                }
+            } else if step < 10 {
+                if word & 0x4000 != 0 {
+                    step += 1;
+                } else if word != 0 {
+                    step = 0;
+                }
+            }
+            if step >= 10 {
+                score.play_stats.character_unlocked[0].fill(1);
+                for i in 0..=13 {
+                    score.play_stats.character_unlocked[1][i] = 1;
+                    score.play_stats.character_unlocked[2][i] = 1;
+                }
+                title.play_se(events, SOUND_EXTEND, 0);
+                step = 0;
+            }
+            title.title_result_unlock_step = step;
+
+            let direction = move_cursor_horizontal_keys(title, input, 14, events);
+            if direction != 0 {
+                let mut guard = 0;
+                loop {
+                    let idx = title.keyboard_selection.clamp(0, 15) as usize;
+                    if score.play_stats.character_unlocked[1][idx] != 0
+                        || score.play_stats.character_unlocked[2][idx] != 0
+                    {
+                        break;
+                    }
+                    title.keyboard_selection =
+                        wrapped_cursor(title.keyboard_selection + direction, 16);
+                    guard += 1;
+                    if guard >= 32 {
+                        break;
+                    }
+                }
+                let idx = title.keyboard_selection.clamp(0, 15) as usize;
+                let character = TITLE_RESULT_CHARACTER_ORDER[idx];
+                set_character_cursor_reverse(title, manager, character, 60, 16, 2, false);
+                title.name_bank_index = character;
+            }
+
+            if word & 0x000A != 0 {
+                title.play_se(events, SOUND_BACK, 0);
+                title.state_timer = 0;
+                title.change_current_screen(TITLE_SCREEN_START_MENU);
+                title.keyboard_selection = 4;
+                return 1;
+            }
+        }
+        _ => {}
+    }
+    title.state_timer = title.state_timer.wrapping_add(1);
+    title.screen_frame_counter = title.screen_frame_counter.wrapping_add(1);
+    title.state_timer2 = title.state_timer2.wrapping_add(1);
+    1
+}
+
+fn draw_result(title: &mut TitleScreen, score: &ScoreData) {
+    if title.current_screen != TITLE_SCREEN_RESULT_VIEW {
+        return;
+    }
+    let alpha: u32 = if title.state_timer2 < 30 {
+        (title.state_timer2.max(0) as u32 * 255) / 30
+    } else {
+        255
+    };
+    let sections: [(usize, f32, f32, &str, u32); 5] = [
+        (0, 102.0, 80.0, "Easy Ranking", 0xD0_FF_D0),
+        (1, 358.0, 80.0, "Normal Ranking", 0xD0_FF_D0),
+        (2, 102.0, 192.0, "Hard Ranking", 0xFF_F0_D0),
+        (3, 358.0, 192.0, "Lunatic Ranking", 0xFF_C0_C0),
+        (4, 102.0, 304.0, "Extra Ranking", 0xFF_C0_F0),
+    ];
+    let bank = title.name_bank_index.clamp(0, 15) as usize;
+    for (difficulty, x, y, heading, heading_rgb) in sections {
+        let mut pos = Float3::new(x, y, 0.0);
+        title.ascii.color = (alpha << 24) | heading_rgb;
+        title.ascii.add_string(pos, heading);
+        pos.y += 16.0;
+        for (rank, rank_label) in TITLE_RANK_LABELS.iter().enumerate() {
+            title.ascii.color = (alpha << 24) | 0xC0_F0_FF;
+            if let Some(record) = score.record(bank, difficulty, rank) {
+                let raw_name = replay_c_bytes(&record.name);
+                let name = &raw_name[..raw_name.len().min(8)];
+                let mut line = Vec::new();
+                line.extend_from_slice(rank_label.as_bytes());
+                line.push(b' ');
+                line.extend_from_slice(name);
+                line.push(b' ');
+                line.extend_from_slice(format!("{:09}", record.score).as_bytes());
+                line.extend_from_slice(record.score_digit.to_string().as_bytes());
+                title.ascii.add_bytes(pos, &line);
+            }
+            pos.y += 16.0;
+        }
+    }
+    title.ascii.color = 0xFFFF_FFFF;
+    title.ascii.scale_x = 1.0;
+    title.ascii.scale_y = 1.0;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -4337,7 +4558,7 @@ mod tests {
                 &mut self.mgr,
                 &self.inputs,
                 &mut self.config,
-                &self.score,
+                &mut self.score,
                 &mut self.rng,
                 &mut self.rec,
                 self.pad_buttons,
@@ -4389,7 +4610,7 @@ mod tests {
         assert_eq!(h.title.current_screen, TITLE_SCREEN_START_MENU);
         assert_eq!(h.title.keyboard_selection, TITLE_START_MENU_OPTIONS);
         assert!(h.events.contains(&TitleEvent::FullscreenChanged(true)));
-        h.title.draw(&h.mgr, &mut h.rec);
+        h.title.draw(&h.mgr, &h.score, &mut h.rec);
     }
 
     #[test]
@@ -4571,7 +4792,7 @@ mod tests {
         h.title.vms = vec![AnmVm::default(); 223];
         h.run(12);
         assert_eq!(h.title.current_screen_state, 1);
-        h.title.draw(&h.mgr, &mut h.rec);
+        h.title.draw(&h.mgr, &h.score, &mut h.rec);
         assert_eq!(h.title.ascii.strings.len(), 50);
         assert!(h.title.ascii.strings[0].text.starts_with(b"No.01"));
         assert!(h.title.ascii.strings[0].text.windows(6).any(|w| w == b"TESTER"));
@@ -4584,7 +4805,7 @@ mod tests {
         assert_eq!(h.title.current_screen_state, 2);
         assert_eq!(h.title.keyboard_selection, 0);
         h.run(12);
-        h.title.draw(&h.mgr, &mut h.rec);
+        h.title.draw(&h.mgr, &h.score, &mut h.rec);
         assert!(h.title.ascii.strings.iter().any(|s| {
             String::from_utf8_lossy(&s.text).contains("Story Mode  -Hard   -")
         }));
@@ -4602,6 +4823,32 @@ mod tests {
         assert_eq!(start.game_mode, 0);
         assert_eq!(start.stage_number, 0);
         assert_eq!(start.selected_replay_path, "./replay/th9_01.rpy");
+    }
+
+    #[test]
+    fn result_view_draws_scores_switches_character_bank_and_cancels() {
+        let mut h = Harness::new();
+        if let Some(record) = h.score.record_mut(0, 0, 0) {
+            record.name = *b"ABCDEFG\0\0";
+            record.score = 123456;
+            record.score_digit = 7;
+        }
+        h.title.current_screen = TITLE_SCREEN_RESULT_VIEW;
+        h.title.previous_screen = TITLE_SCREEN_START_MENU;
+        h.title.vms = vec![AnmVm::default(); 223];
+        h.run(12);
+        assert_eq!(h.title.current_screen_state, TITLE_SUBSCREEN_STATE_ACTIVE);
+        h.title.draw(&h.mgr, &h.score, &mut h.rec);
+        assert!(h.title.ascii.strings.iter().any(|s| s.text == b"Easy Ranking"));
+        assert!(h.title.ascii.strings.iter().any(|s| {
+            String::from_utf8_lossy(&s.text).contains("1st ABCDEFG 0001234567")
+        }));
+        h.tap(RIGHT);
+        assert_eq!(h.title.keyboard_selection, 1);
+        assert_eq!(h.title.name_bank_index, 1);
+        h.tap(PAUSE);
+        assert_eq!(h.title.current_screen, TITLE_SCREEN_START_MENU);
+        assert_eq!(h.title.keyboard_selection, 4);
     }
 
 }

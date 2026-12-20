@@ -134,7 +134,13 @@ characters/stage/life settings to the pending-game screen until the stage
 runtime is ported. The Music Room parses `sprt/musiccmt.txt`, renders track
 rows into title01's `@` 512×512 blank entry strips, draws timed comment lines
 through `text.anm` VMs 49..56 and streams selected tracks by basename through
-the BGM mixer (pause/reset/fade included).
+the BGM mixer (pause/reset/fade included). The Replay browser uses
+`AsciiManager` glyphs from `ascii.anm` slot 1 to draw the 2×25 replay list and
+selected replay/stage details over `replay00.png`; app preloads the 25 fixed
+and 25 user replay files with the pure-Rust T9RP parser and hands parsed
+replays to the title selector. Player Data Result rankings reuse the same
+ASCII queue with per-difficulty score tables from `ScoreData`, an inactive
+cursor over result-specific character order, and the 10-step unlock sequence.
 
 ## Current milestone behaviour
 

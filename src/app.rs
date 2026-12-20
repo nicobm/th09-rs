@@ -408,7 +408,7 @@ fn frame(r: &mut Running) -> Frame {
     if let Some(info) = r.pending_game.clone() {
         draw_pending_game(r, &info);
     } else {
-        r.title.draw(&r.manager, &mut r.rec);
+        r.title.draw(&r.manager, &r.session.score, &mut r.rec);
     }
     if capture {
         let image = r.gfx.capture(&mut r.rec, None);

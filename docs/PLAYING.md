@@ -11,7 +11,8 @@ required.
 > select, Match character/stage select, with BGM/SFX and menu VM animations.
 > Confirming a game reaches a pending-game summary screen for now (the
 > GameManager/ECL gameplay runtime is the next translation step). The Music
-> Room and Replay browser are playable; Player Data/Result is still pending.
+> Room, Replay browser and Player Data Result rankings are playable; post-game
+> name entry/replay save are still pending.
 
 ## Install
 
@@ -81,8 +82,10 @@ In the Music Room, Up/Down selects a track, Z/J/Enter plays it, Q pauses,
 R restarts the selected track, Focus fades the music and cancel returns to the
 title. In the Replay browser, arrows/directions move among 50 slots (Left/Right
 jump columns), confirm opens the stage list for that replay, confirm again
-starts replay handoff, and cancel steps back. The pending-game screen returns
-to the title with Esc (or Bomb).
+starts replay handoff, and cancel steps back. Player Data (Result view) shows
+the five difficulty rankings for the selected character; Left/Right cycles
+unlocked characters and cancel returns to the title. The pending-game screen
+returns to the title with Esc (or Bomb).
 Main-menu Quit exits the application.
 
 Gamepads: two Linux `/dev/input/js*` controllers are supported with an Xbox
