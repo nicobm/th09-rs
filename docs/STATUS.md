@@ -1,6 +1,6 @@
 # Status
 
-Milestone M0 — **translation foundation** + M1 title start/options slice (current tree).
+Milestone M0 — **translation foundation** + M1 title menus/selection slice (current tree).
 
 ## Complete and tested
 
@@ -50,11 +50,22 @@ Milestone M0 — **translation foundation** + M1 title start/options slice (curr
       lives, color depth, BGM mode, BGM/SFX volume with live mixer gain,
       fullscreen/windowed, reset defaults, key-config navigation stub, back/quit,
       `configSnapshot` change detection).
+- [x] `TitleScreen` selection flow: difficulty select (Story/Extra/Match),
+      match-mode select, Story/Extra character select, Match mode-0 and
+      mode-1/2/3 dual character select, and stage select (screen 16), with
+      unlock-row gating, action/position/color interpolation, life-setting
+      selectors and `GameManagerState` handoff on start.
+- [x] Key Config subscreen: P1/P2 side toggle, device assignment with conflict
+      rules, Slow/Charge focus mode, pad-button capture with duplicate swap,
+      reset defaults, `th09.cfg` commit and return to Options.
+- [x] Pending-game summary screen (own framebuffer text) showing the selected
+      mode/characters/stage and returning to the title with Esc while the
+      gameplay runtime is being translated.
 - [x] Scripted debug input (`TH09_INPUT`) wired to the host poll.
 - [x] Text rasteriser updated to TH09 `TextHelper` semantics (gentle falloff
       only for the shadowless path) and CJK font fallback order prefers static
       Regular faces (WenQuanYi / Droid) over Thin-default Noto VF.
-- [x] 89 unit tests + 12 CLI integration tests = 101 passing; clippy clean.
+- [x] 92 unit tests + 12 CLI integration tests = 104 passing; clippy clean.
 - [x] Smoke-tested against a user-supplied Japanese v1.50a ZIP
       (`th09.dat` SHA-256 `73a344a2...5ea0`, `thbgm.dat` present): `verify`
       accepts it; `inspect_assets` parses all 256 archive entries — 59 ANM
@@ -67,11 +78,11 @@ Milestone M0 — **translation foundation** + M1 title start/options slice (curr
 
 ## Next milestones
 
-1. **M1 — Title/menu + game manager setup (in progress):** finish title
-   subscreens (difficulty/mode/character select, key config, replay menu,
-   music room, result view/name entry), `GameManager` dual-side states, stage
-   setup/threads, `Supervisor` state machine, replay manager
-   (`RecordInputAndFps`, `PlaybackInputAndFps`), score.dat save flow.
+1. **M1 — Title/menu + game manager setup (in progress):** finish remaining
+   title subscreens (Music Room, Replay menu/save, Result view/name entry),
+   `GameManager` dual-side states, stage setup/threads, `Supervisor` state
+   machine, replay manager (`RecordInputAndFps`, `PlaybackInputAndFps`),
+   score.dat save flow.
 2. **M2 — ECL VM + stage/enemy runtime:** full 187-opcode `EclManager::RunEcl`
    dispatch, `EnemyManager` pools (128+1 per side), timelines, spawn/schedule,
    bullets/lasers/Etama controller, collision, effects.

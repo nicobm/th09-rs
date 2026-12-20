@@ -7,12 +7,14 @@
 use crate::audio::audio::{Audio, AudioConfig};
 use crate::core::anm_manager::AnmManager;
 use crate::core::game::Session;
+use crate::core::game_manager::GameManagerState;
 use crate::core::title::{
     RESULT_TEXT_ANM_SLOT, TEXT_ANM_SLOT, TITLE_ANM_SLOT, TitleEvent, TitleScreen,
 };
 use crate::formats::cfg::GameConfig;
 use crate::formats::score::ScoreData;
-use crate::out::drawlist::{Recorder, Renderer as _};
+use crate::formats::sjis;
+use crate::out::drawlist::{Recorder, Renderer as _, SCREEN_H, SCREEN_W, TexId, TextCmd};
 use crate::pacer::{Pacer, Tick};
 use crate::platform::{AppHost, Storage};
 use crate::render::gfx::Gfx;
@@ -44,6 +46,8 @@ struct Running {
     manager: AnmManager,
     title: TitleScreen,
     input_script: Option<InputScript>,
+    pending_game: Option<GameManagerState>,
+    pending_tex: Option<TexId>,
 }
 
 enum Shell {
@@ -147,6 +151,8 @@ async fn load(
         manager,
         title,
         input_script,
+        pending_game: None,
+        pending_tex: None,
     }))
 }
 
@@ -314,6 +320,14 @@ fn frame(r: &mut Running) -> Frame {
             raw.keys |= script.keys_at(r.session.frame);
         }
         r.session.tick(&raw);
+        if r.pending_game.is_some() {
+            if r.session.shared_was_pressed(crate::core::input::PAUSE)
+                || r.session.shared_was_pressed(crate::core::input::BOMB)
+            {
+                reset_to_title(r);
+            }
+            continue;
+        }
         let mut events = Vec::new();
         {
             let Session {
@@ -325,11 +339,12 @@ fn frame(r: &mut Running) -> Frame {
             } = &mut r.session;
             r.title.update(
                 &mut r.manager,
-                inputs.shared(),
+                inputs,
                 config,
                 score,
                 rng,
                 &mut r.rec,
+                [raw.pads[0].buttons, raw.pads[1].buttons],
                 &mut events,
             );
         }
@@ -357,6 +372,10 @@ fn frame(r: &mut Running) -> Frame {
                     r.window
                         .set_fullscreen(fullscreen.then_some(Fullscreen::Borderless(None)));
                 }
+                TitleEvent::StartGame(info) => {
+                    log::info!("title requested game start: {info:?}");
+                    r.pending_game = Some(info);
+                }
                 TitleEvent::Quit => return Frame::Exit,
             }
         }
@@ -367,7 +386,11 @@ fn frame(r: &mut Running) -> Frame {
         .settings
         .shot
         .is_some_and(|frame| r.session.frame >= frame);
-    r.title.draw(&r.manager, &mut r.rec);
+    if let Some(info) = r.pending_game.clone() {
+        draw_pending_game(r, &info);
+    } else {
+        r.title.draw(&r.manager, &mut r.rec);
+    }
     if capture {
         let image = r.gfx.capture(&mut r.rec, None);
         let path = r
@@ -422,6 +445,99 @@ fn game_event(el: &ActiveEventLoop, r: &mut Running, window: &Arc<Window>, ev: &
         },
         _ => {}
     }
+}
+
+fn reset_to_title(r: &mut Running) {
+    r.pending_game = None;
+    r.pending_tex = None;
+    r.title = TitleScreen::new();
+    r.title.setup_after_anm(&mut r.manager, &mut r.session.rng);
+    match r.data.read("title/title00.png") {
+        Ok(bytes) => {
+            if let Err(e) = r
+                .manager
+                .load_surface(0, "title/title00.png", &bytes, &mut r.rec)
+            {
+                log::warn!("title surface: {e:#}");
+            } else {
+                r.title.loaded_surface = Some("title/title00.png");
+            }
+        }
+        Err(e) => log::warn!("title surface: {e}"),
+    }
+    if r.session.config.music_mode == 1 {
+        r.audio.play_music_id(0);
+    }
+}
+
+fn draw_pending_game(r: &mut Running, info: &GameManagerState) {
+    let tex = match r.pending_tex {
+        Some(t) => t,
+        None => {
+            let zeros = vec![0u8; (SCREEN_W as usize) * (SCREEN_H as usize) * 4];
+            let t = r.rec.create_texture(SCREEN_W as u32, SCREEN_H as u32, &zeros);
+            r.pending_tex = Some(t);
+            t
+        }
+    };
+    r.rec.rect(0.0, 0.0, SCREEN_W, SCREEN_H, [9, 22, 28, 255]);
+    r.rec.rect(24.0, 20.0, SCREEN_W - 48.0, 4.0, [90, 200, 150, 255]);
+    let lines = [
+        ("Game runtime translation pending".to_owned(), 22u32, [255, 235, 180]),
+        (
+            format!(
+                "mode {} / match submode {} / difficulty {}",
+                info.game_mode, info.replay_mode, info.difficulty
+            ),
+            16,
+            [220, 245, 235],
+        ),
+        (
+            format!(
+                "P1 character {} (selector {}, aux {})",
+                info.sides[0].character_id, info.sides[0].selector, info.sides[0].aux_path_index
+            ),
+            16,
+            [220, 245, 235],
+        ),
+        (
+            format!(
+                "P2 character {} (selector {}, aux {})",
+                info.sides[1].character_id, info.sides[1].selector, info.sides[1].aux_path_index
+            ),
+            16,
+            [220, 245, 235],
+        ),
+        (
+            format!(
+                "stage {} / life settings {}/{}",
+                info.selected_stage, info.side0_life_setting, info.side1_life_setting
+            ),
+            16,
+            [220, 245, 235],
+        ),
+        (
+            "Press Esc to return to the title screen.".to_owned(),
+            16,
+            [190, 220, 210],
+        ),
+    ];
+    let mut y = 54u32;
+    for (line, size, color) in lines {
+        r.rec.text(TextCmd {
+            dst: tex,
+            y,
+            w: SCREEN_W as u32,
+            size,
+            text: sjis::encode(&line),
+            color,
+            x: 32.0,
+            edge: SCREEN_W,
+            outline: 0,
+        });
+        y += size + 14;
+    }
+    r.rec.image(tex, 0.0, 0.0);
 }
 
 fn is_fullscreen_key(alt: bool, key: PhysicalKey) -> bool {

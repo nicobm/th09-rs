@@ -6,10 +6,12 @@ required archives: `th09.dat` and `thbgm.dat`. The original `th09.exe` is never
 required.
 
 > **Status:** the full game loop is still being translated. Today the binary
-> loads your assets/config/score/BGM/SFX and runs the real-asset title screen
-> (start menu + Options subscreen, with BGM/SFX and menu VM animations). Menu
-> entries whose subscreens are not translated yet do not progress; it is not yet
-> possible to play a match.
+> loads your assets/config/score/BGM/SFX and runs the real-asset title screen:
+> start menu, Options, Key Config, difficulty/mode select, Story/Extra character
+> select, Match character/stage select, with BGM/SFX and menu VM animations.
+> Confirming a game reaches a pending-game summary screen for now (the
+> GameManager/ECL gameplay runtime is the next translation step). Music Room,
+> Replay and Player Data title subscreens are also still pending.
 
 ## Install
 
@@ -70,9 +72,13 @@ Saves, logs and `replay/` live in the resolved game data directory. There is no
 | Fullscreen | `F11` or `Alt+Enter` | — |
 
 Title menu: Up/Down moves the cursor; Z/J/Enter confirms; X/K/Esc cancels.
-Options uses Left/Right to change values and writes changes to `th09.cfg` on
-exit. In Options, cancel jumps to the Quit row; press cancel again to return to
-the main menu. Main-menu Quit exits the application.
+Options and Key Config use Left/Right to change values/selections and write
+changes to `th09.cfg` on exit. In Options, cancel jumps to the Quit row; press
+cancel again to return to the main menu. Character select uses Left/Right
+(or Up/Down) to change characters, hold Focus (L/Shift) with Left/Right to
+change life settings, confirm with Z/J/Enter, and cancel to step back.
+The pending-game screen returns to the title with Esc (or Bomb). Main-menu Quit
+exits the application.
 
 Gamepads: two Linux `/dev/input/js*` controllers are supported with an Xbox
 layout (left stick + D-pad move, A shoot, B bomb, RB focus, X skip, Start

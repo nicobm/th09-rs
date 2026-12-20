@@ -1,6 +1,6 @@
 # th09-rs
 
-**Translation in progress — engine, formats, input, ANM VM, real-asset ANM rendering and the title start/options menus working; remaining title screens and gameplay pending.**
+**Translation in progress — engine, formats, input, ANM VM, real-asset title menus/select flow (Story, Extra, Match stage select) and key config working; gameplay runtime and remaining title screens pending.**
 
 A **100% pure safe-Rust 2024** translation of **東方花映塚 ～ Phantasmagoria of Flower View.** (Touhou 9, version 1.50a) for **64-bit Linux**, built on the same architecture as [th06-rs](https://github.com/nicobm/th06-rs), [th07-rs](https://github.com/nicobm/th07-rs) and [th08-rs](https://github.com/nicobm/th08-rs).
 
@@ -60,10 +60,10 @@ Both `th09.dat` and `thbgm.dat` are required; `verify`/`install` reject a source
 | STD background script | Parser + camera/fog/sway interpreter, tested | 0x490 header, object/quad/instance/0x14 script records, all 35 opcodes, cubic Hermite + easing, fog interpolation, 5 camera motion modes, stage label jumps |
 | FrontMessage `.msg` | Format parser complete, tested | Table entries + variable-length instruction chain + XOR-0x77/step+0x10 Shift-JIS strings |
 | Game core | Base implemented | RNG, ZunTimer, priority calc/draw chain, dual live/history input pipeline, vectors/angles/D3DCOLOR, pinned `libm` math, camera/stage script state, session skeleton |
-| Title screen (start menu + options) | Working with real assets | `AnmManager` ANM slots + textures, `DrawNoRotation`/`Draw2D` quads, `DrawTextCentered` text strips, `title01.anm`/`text.anm`/`resulttext.anm`, `title/title00.png`, menu VM scripts, lock-aware Extra gating, live BGM/SE events, options screen (starting lives, color depth, BGM mode, BGM/SFX volumes, window/fullscreen mode, reset defaults, back/quit) and `th09.cfg` persistence |
-| Full gameplay | **Pending** | Remaining title subscreens (difficulty/mode/character select, key config, replay, music room, result), GameManager dual-side setup, ECL VM execution, players/shots/charge/ExAttack, enemies/bullets/lasers/items, effects, HUD/dialogue `FrontMessage` update, replay recording/playback manager, result/music room/endings, netplay |
+| Title screen (start/options/select/key config) | Working with real assets | `AnmManager` ANM slots + textures, `DrawNoRotation`/`Draw2D` quads, `DrawTextCentered` text strips, `title01.anm`/`text.anm`/`resulttext.anm`, `title/title00.png`/`select00.png`, start menu, Options (lives/color depth/BGM mode/volumes/window/reset), Key Config (P1/P2 device/focus/button remapping/reset), difficulty + match-mode select, Story/Extra character select, Match P1/P2 & CPU character select, stage select, lock-aware character lists, live BGM/SE events and `th09.cfg` persistence |
+| Full gameplay | **Pending** | GameManager stage setup/runtime, ECL VM execution, players/shots/charge/ExAttack, enemies/bullets/lasers/items, effects, HUD/dialogue `FrontMessage` update, replay recording/playback manager, Music Room/Replay/Result title screens, endings, netplay |
 
-**Verification:** `cargo test` passes **89 unit tests + 12 CLI integration tests = 101 tests**; `cargo clippy --all-targets -- -D warnings` is warning-free. No game data is needed for any test (synthetic fixtures are built in-memory). Also smoke-tested against a real Japanese v1.50a ZIP: `tools/inspect_assets` parses all 256 archive members cleanly (59 ANM, 17 ECL, 15 STD, 30 MSG, 19 thbgm tracks, 3 demo replays); `TH09_SHOT` captures the app's own 640×480 RGBA title/menu frames with real assets, and scripted `TH09_INPUT` drives the menu into the Options screen.
+**Verification:** `cargo test` passes **92 unit tests + 12 CLI integration tests = 104 tests**; `cargo clippy --all-targets -- -D warnings` is warning-free. No game data is needed for any test (synthetic fixtures are built in-memory). Also smoke-tested against a real Japanese v1.50a ZIP: `tools/inspect_assets` parses all 256 archive members cleanly (59 ANM, 17 ECL, 15 STD, 30 MSG, 19 thbgm tracks, 3 demo replays); `TH09_SHOT` captures the app's own 640×480 RGBA frames for the title menu, Options, Key Config, difficulty select, mode select, Story character select, Match P1/P2 character select, stage select and the pending-game screen, driven by scripted `TH09_INPUT`.
 
 ## Usage and controls
 
@@ -75,7 +75,10 @@ On the translated title screen and Options subscreen:
 - **Left / Right** — change option values (starting lives, color depth, BGM mode, BGM/SFX volume, window mode)
 - **F11 / Alt+Enter** — toggle borderless fullscreen
 - **Options → Quit** — returns to the main menu; main menu **Quit** exits and writes `th09.cfg`
-- Extra and the remaining main-menu entries are visible but their subscreens are the next translation step (Extra is locked on a fresh `score.dat`)
+- **Story / Extra** — choose difficulty, then a character and life setting; confirming reaches the pending-game screen (Esc returns to title)
+- **Match** — choose a match submode, difficulty, both characters and a stage
+- **Options → Key Config** — switch side, device assignment, charge-button mode, capture pad button bindings, reset defaults or quit back to Options
+- Extra is locked on a fresh `score.dat`; Music Room, Replay and Player Data entries are still pending subscreens
 
 Bindings wired for the gameplay translation (`InputStates` live/history pipeline):
 
@@ -127,7 +130,7 @@ th09-rs/
 │   ├── render/{gfx,text}.rs  # wgpu renderer + text rasterizer
 │   ├── out/drawlist.rs       # draw/resource command recorder
 │   ├── formats/              # archive, crypt, lzss, cfg, replay, score, thbgm, anm, ecl, std, frontmsg, sjis, img
-│   └── core/                 # input, rng, timer, chain, types, fmath, background, anmvm, anm_manager, title, game
+│   └── core/                 # input, rng, timer, chain, types, fmath, background, anmvm, anm_manager, game_manager, title, game
 ├── tools/cli.rs              # end-to-end CLI/installer tests
 └── tools/inspect_assets.rs   # parses all ANM/ECL/STD/MSG/fmt/replay members of a real th09.dat
 ```

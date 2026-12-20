@@ -6,11 +6,12 @@
 //! incrementally on top of this owner.
 
 use crate::core::anm_manager::AnmManager;
-use crate::core::anmvm::{AnmVm, F_DRAW_ENABLED};
-use crate::core::input::{DOWN, LEFT, RIGHT, UP};
+use crate::core::anmvm::{AnmVm, B, F_DRAW_ENABLED, G, R, SLOT_POS, SLOT_RGB1};
+use crate::core::game_manager::GameManagerState;
+use crate::core::input::{DOWN, FOCUS, LEFT, RIGHT, UP};
 use crate::core::rng::Rng;
 use crate::core::types::Float3;
-use crate::formats::cfg::GameConfig;
+use crate::formats::cfg::{ControllerBinding, GameConfig};
 use crate::formats::score::ScoreData;
 use crate::formats::sjis;
 use crate::out::drawlist::Recorder;
@@ -77,6 +78,19 @@ const TITLE_HELP: [&str; 8] = [
     "いろいろと終了します",
 ];
 
+const TITLE_KEY_CONFIG_HELP: [&str; 10] = [
+    "１Ｐ、２Ｐを選択します",
+    "PAD1,2:パッド使用、Full,Left,Right:キーボード使用",
+    "チャージボタンの動作、Slow:低速移動、Charge:チャージ",
+    "ショットボタンを設定します",
+    "ボムボタンを設定します",
+    "低速、及びチャージボタンを設定します",
+    "メッセージスキップボタンを設定します",
+    "ポーズボタンを設定します",
+    "初期設定に戻します",
+    "おおよそ終了します",
+];
+
 const TITLE_OPTIONS_HELP: [&str; 9] = [
     "プレイヤーの初期数を変更します。（初期設定　３）",
     "画面の色数を変更します。３２ＢＩＴだと最も綺麗に表示されます。",
@@ -98,6 +112,7 @@ pub enum TitleEvent {
     LoadSurface(&'static str),
     VolumesChanged { bgm: u8, sfx: u8 },
     FullscreenChanged(bool),
+    StartGame(GameManagerState),
     Quit,
 }
 
@@ -126,6 +141,20 @@ pub struct TitleScreen {
     pub current_help_text_vm: Option<usize>,
     pub surface_name: &'static str,
     pub loaded_surface: Option<&'static str>,
+    pub gm: GameManagerState,
+    pub side0_character_cursor: i32,
+    pub side1_character_cursor: i32,
+    pub side0_character_confirmed: i32,
+    pub side1_character_confirmed: i32,
+    pub side0_character_setting: i32,
+    pub side1_character_setting: i32,
+    pub character_setting_input_active: i32,
+    pub screen16_entries: [i8; 16],
+    pub finished: bool,
+    pub key_config_side: i32,
+    pub key_config_ui_ready: i32,
+    pub key_config_mapping: [ControllerBinding; 6],
+    pub last_controller_button: i16,
 }
 
 impl TitleScreen {
@@ -155,6 +184,20 @@ impl TitleScreen {
             current_help_text_vm: None,
             surface_name: "title/title00.png",
             loaded_surface: None,
+            gm: GameManagerState::default(),
+            side0_character_cursor: 0,
+            side1_character_cursor: 0,
+            side0_character_confirmed: 0,
+            side1_character_confirmed: 0,
+            side0_character_setting: 10,
+            side1_character_setting: 10,
+            character_setting_input_active: 0,
+            screen16_entries: [-1; 16],
+            finished: false,
+            key_config_side: 0,
+            key_config_ui_ready: 0,
+            key_config_mapping: GameConfig::initialize().bindings,
+            last_controller_button: 32,
         };
         title.current_screen = TITLE_SCREEN_START_MENU;
         title.previous_screen = 0;
@@ -283,23 +326,94 @@ impl TitleScreen {
     pub fn update(
         &mut self,
         manager: &mut AnmManager,
-        input: &crate::core::input::ReplayInputState,
+        inputs: &crate::core::input::InputStates,
         config: &mut GameConfig,
         score: &ScoreData,
         rng: &mut Rng,
         rec: &mut Recorder,
+        pad_buttons: [u32; 2],
         events: &mut Vec<TitleEvent>,
     ) -> i32 {
         if self.chain_state != 0 {
             return if self.chain_state == 2 { 4 } else { 1 };
         }
         let result = match self.current_screen {
-            TITLE_SCREEN_START_MENU => {
-                self.on_update_start_menu(manager, input, config, score, rng, rec, events)
+            TITLE_SCREEN_START_MENU => self.on_update_start_menu(
+                manager,
+                inputs.shared(),
+                config,
+                score,
+                rng,
+                rec,
+                events,
+            ),
+            TITLE_SCREEN_DIFFICULTY_STORY
+            | TITLE_SCREEN_DIFFICULTY_EXTRA
+            | TITLE_SCREEN_DIFFICULTY_MATCH => self.on_update_difficulty_select(
+                manager,
+                inputs,
+                config,
+                score,
+                rng,
+                rec,
+                events,
+            ),
+            TITLE_SCREEN_MODE_SELECT => self.on_update_mode_select(
+                manager,
+                inputs.shared(),
+                config,
+                score,
+                rng,
+                rec,
+                events,
+            ),
+            TITLE_SCREEN_CHARACTER_STORY | TITLE_SCREEN_CHARACTER_EXTRA => {
+                self.on_update_character_select(
+                    manager,
+                    inputs.shared(),
+                    config,
+                    score,
+                    rng,
+                    rec,
+                    events,
+                )
             }
-            TITLE_SCREEN_OPTIONS => {
-                self.on_update_options(manager, input, config, score, rng, rec, events)
+            TITLE_SCREEN_MATCH_CHARACTER_SELECT => {
+                if self.gm.replay_mode == 4 || self.gm.replay_mode == 0 {
+                    self.update_screen8_mode0(manager, inputs, config, score, rng, events)
+                } else {
+                    self.update_screen8_mode123(
+                        manager,
+                        inputs,
+                        config,
+                        score,
+                        rng,
+                        events,
+                    )
+                }
             }
+            TITLE_SCREEN_NETWORK_LOBBY => {
+                self.update_screen16(manager, inputs, config, score, rng, events)
+            }
+            TITLE_SCREEN_KEY_CONFIG => self.on_update_key_config(
+                manager,
+                inputs.shared(),
+                config,
+                score,
+                rng,
+                rec,
+                pad_buttons,
+                events,
+            ),
+            TITLE_SCREEN_OPTIONS => self.on_update_options(
+                manager,
+                inputs.shared(),
+                config,
+                score,
+                rng,
+                rec,
+                events,
+            ),
             other => {
                 log::warn!("title screen {other} not yet translated");
                 1
@@ -341,6 +455,31 @@ impl TitleScreen {
             score,
             rng,
             rec,
+            events,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn on_update_key_config(
+        &mut self,
+        manager: &mut AnmManager,
+        input: &crate::core::input::ReplayInputState,
+        config: &mut GameConfig,
+        score: &ScoreData,
+        rng: &mut Rng,
+        rec: &mut Recorder,
+        pad_buttons: [u32; 2],
+        events: &mut Vec<TitleEvent>,
+    ) -> i32 {
+        switch_key_config(
+            self,
+            manager,
+            input,
+            config,
+            score,
+            rng,
+            rec,
+            pad_buttons,
             events,
         )
     }
@@ -423,7 +562,7 @@ fn switch_start_menu(
                     vm.color1 = [0x40, 0x80, 0x90, 0x30];
                 }
                 if title.resume_state != 0 {
-                    title.keyboard_selection = 0;
+                    title.keyboard_selection = title.gm.replay_mode;
                     title.change_current_screen(TITLE_SCREEN_MODE_SELECT);
                     manager.set_interrupt_array(&mut title.vms, 5);
                     return 1;
@@ -446,7 +585,7 @@ fn switch_start_menu(
             title.current_screen_state = TITLE_SUBSCREEN_STATE_ACTIVE;
             title.idle_frames = 0;
             // fall through to active
-            switch_start_menu_active(
+            if let Some(result) = switch_start_menu_active(
                 title,
                 manager,
                 input,
@@ -456,10 +595,12 @@ fn switch_start_menu(
                 rng,
                 rec,
                 events,
-            );
+            ) {
+                return result;
+            }
         }
         TITLE_SUBSCREEN_STATE_ACTIVE => {
-            switch_start_menu_active(
+            if let Some(result) = switch_start_menu_active(
                 title,
                 manager,
                 input,
@@ -469,7 +610,9 @@ fn switch_start_menu(
                 rng,
                 rec,
                 events,
-            );
+            ) {
+                return result;
+            }
         }
         TITLE_SUBSCREEN_STATE_EXIT_QUIT => {
             if title.state_timer >= 60 {
@@ -504,7 +647,7 @@ fn switch_start_menu_active(
     rng: &mut Rng,
     rec: &mut Recorder,
     events: &mut Vec<TitleEvent>,
-) -> i32 {
+) -> Option<i32> {
     let moved = title.move_cursor_vertical(input, 8, events);
     if moved != 0 {
         if !extra_unlocked && title.keyboard_selection == 1 {
@@ -544,7 +687,9 @@ fn switch_start_menu_active(
                     }
                     title.change_current_screen(TITLE_SCREEN_DIFFICULTY_STORY);
                     manager.set_interrupt_array(&mut title.vms, 5);
-                    return 1;
+                    title.gm.side0_life_setting = 10;
+                    title.gm.side1_life_setting = 10;
+                    return Some(1);
                 }
                 TITLE_START_MENU_EXTRA => {
                     if extra_unlocked {
@@ -554,17 +699,21 @@ fn switch_start_menu_active(
                         }
                         title.change_current_screen(TITLE_SCREEN_DIFFICULTY_EXTRA);
                         manager.set_interrupt_array(&mut title.vms, 5);
-                        return 1;
+                        title.gm.side0_life_setting = 10;
+                        title.gm.side1_life_setting = 10;
+                        return Some(1);
                     }
                     title.play_se(events, SOUND_INVALID_ACTION, 0);
-                    return 1;
+                    return Some(1);
                 }
                 TITLE_START_MENU_MATCH => {
                     title.play_se(events, SOUND_SELECT, 0);
-                    title.keyboard_selection = 0;
+                    title.keyboard_selection = title.gm.replay_mode;
                     title.change_current_screen(TITLE_SCREEN_MODE_SELECT);
                     manager.set_interrupt_array(&mut title.vms, 5);
-                    return 1;
+                    title.gm.side0_life_setting = 10;
+                    title.gm.side1_life_setting = 10;
+                    return Some(1);
                 }
                 TITLE_START_MENU_REPLAY => {
                     title.play_se(events, SOUND_SELECT, 0);
@@ -576,7 +725,7 @@ fn switch_start_menu_active(
                     {
                         vm.pending_interrupt = 2;
                     }
-                    return 1;
+                    return Some(1);
                 }
                 TITLE_START_MENU_MUSIC_ROOM => {
                     title.play_se(events, SOUND_SELECT, 0);
@@ -588,13 +737,13 @@ fn switch_start_menu_active(
                     {
                         vm.pending_interrupt = 2;
                     }
-                    return 1;
+                    return Some(1);
                 }
                 TITLE_START_MENU_PLAYER_DATA => {
                     title.play_se(events, SOUND_SELECT, 0);
                     title.change_current_screen(TITLE_SCREEN_RESULT_VIEW);
                     manager.set_interrupt_array(&mut title.vms, 5);
-                    return 1;
+                    return Some(1);
                 }
                 TITLE_START_MENU_OPTIONS => {
                     title.play_se(events, SOUND_SELECT, 0);
@@ -637,10 +786,7 @@ fn switch_start_menu_active(
             title.play_se(events, SOUND_BACK, 0);
         }
     }
-    title.screen_frame_counter = title.screen_frame_counter.wrapping_add(1);
-    title.state_timer = title.state_timer.wrapping_add(1);
-    title.state_timer2 = title.state_timer2.wrapping_add(1);
-    1
+    None
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -947,6 +1093,2417 @@ fn adjust_option_volumes(
     }
 }
 
+const TITLE_CHARACTER_ORDER: [i32; 16] = [0, 1, 2, 3, 4, 5, 6, 14, 15, 7, 8, 10, 11, 9, 12, 13];
+const TITLE_CHARACTER_ORDER14: [i32; 16] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 9, 12, 13, 0, 0];
+const TITLE_CHARACTER_ORDER_MODE123: [i32; 16] = TITLE_CHARACTER_ORDER;
+const TITLE_SCREEN16_ORDER: [i32; 16] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 9, 12, 13, 14, 15];
+
+impl TitleScreen {
+    #[allow(clippy::too_many_arguments)]
+    fn on_update_difficulty_select(
+        &mut self,
+        manager: &mut AnmManager,
+        inputs: &crate::core::input::InputStates,
+        config: &mut GameConfig,
+        score: &ScoreData,
+        rng: &mut Rng,
+        rec: &mut Recorder,
+        events: &mut Vec<TitleEvent>,
+    ) -> i32 {
+        let shared = inputs.shared();
+        switch_difficulty_select(self, manager, inputs, shared, config, score, rng, rec, events)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn on_update_mode_select(
+        &mut self,
+        manager: &mut AnmManager,
+        input: &crate::core::input::ReplayInputState,
+        config: &mut GameConfig,
+        score: &ScoreData,
+        rng: &mut Rng,
+        rec: &mut Recorder,
+        events: &mut Vec<TitleEvent>,
+    ) -> i32 {
+        switch_mode_select(self, manager, input, config, score, rng, rec, events)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn on_update_character_select(
+        &mut self,
+        manager: &mut AnmManager,
+        input: &crate::core::input::ReplayInputState,
+        config: &mut GameConfig,
+        score: &ScoreData,
+        rng: &mut Rng,
+        rec: &mut Recorder,
+        events: &mut Vec<TitleEvent>,
+    ) -> i32 {
+        switch_character_select(self, manager, input, config, score, rng, rec, events)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn update_screen8_mode0(
+        &mut self,
+        manager: &mut AnmManager,
+        inputs: &crate::core::input::InputStates,
+        config: &mut GameConfig,
+        score: &ScoreData,
+        rng: &mut Rng,
+        events: &mut Vec<TitleEvent>,
+    ) -> i32 {
+        switch_screen8_mode0(self, manager, inputs, config, score, rng, events)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn update_screen8_mode123(
+        &mut self,
+        manager: &mut AnmManager,
+        inputs: &crate::core::input::InputStates,
+        config: &mut GameConfig,
+        score: &ScoreData,
+        rng: &mut Rng,
+        events: &mut Vec<TitleEvent>,
+    ) -> i32 {
+        switch_screen8_mode123(self, manager, inputs, config, score, rng, events)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn update_screen16(
+        &mut self,
+        manager: &mut AnmManager,
+        inputs: &crate::core::input::InputStates,
+        config: &mut GameConfig,
+        score: &ScoreData,
+        rng: &mut Rng,
+        events: &mut Vec<TitleEvent>,
+    ) -> i32 {
+        switch_screen16(self, manager, inputs, config, score, rng, events)
+    }
+}
+
+fn unlocked(score: &ScoreData, row: usize, character: i32) -> bool {
+    if !(0..16).contains(&character) {
+        return false;
+    }
+    score
+        .play_stats
+        .character_unlocked
+        .get(row)
+        .and_then(|r| r.get(character as usize))
+        .is_some_and(|&v| v != 0)
+}
+
+fn wrapped_cursor(cursor: i32, count: i32) -> i32 {
+    if count == 0 {
+        return 0;
+    }
+    let mut c = cursor % count;
+    if c < 0 {
+        c += count;
+    }
+    c
+}
+
+fn move_cursor_unlocked(
+    cursor: &mut i32,
+    direction: i32,
+    order: &[i32; 16],
+    count: i32,
+    score: &ScoreData,
+    row: usize,
+) {
+    if count <= 0 {
+        return;
+    }
+    let mut guard = 0;
+    while !unlocked(score, row, order[wrapped_cursor(*cursor, count) as usize]) && guard < count * 2 {
+        *cursor = wrapped_cursor(*cursor + direction, count);
+        guard += 1;
+    }
+    *cursor = wrapped_cursor(*cursor, count);
+}
+
+fn character_at(order: &[i32; 16], cursor: i32) -> i32 {
+    order[wrapped_cursor(cursor, 16) as usize]
+}
+
+fn move_cursor_horizontal_shared(
+    title: &mut TitleScreen,
+    input: &crate::core::input::ReplayInputState,
+    cursor_side: i32,
+    count: i32,
+    events: &mut Vec<TitleEvent>,
+) -> i32 {
+    if count == 0 {
+        return 0;
+    }
+    let direction = if input.is_pressed_scrolling(LEFT) {
+        -1
+    } else if input.is_pressed_scrolling(RIGHT) {
+        1
+    } else if input.is_pressed_scrolling(UP) {
+        -1
+    } else if input.is_pressed_scrolling(DOWN) {
+        1
+    } else {
+        return 0;
+    };
+    let cursor = if cursor_side == 0 {
+        &mut title.side0_character_cursor
+    } else {
+        &mut title.side1_character_cursor
+    };
+    *cursor = wrapped_cursor(*cursor + direction, count);
+    title.play_se(events, SOUND_MOVE_MENU, 0);
+    direction
+}
+
+fn assign_timer(timer: &mut crate::core::timer::ZunTimer, current: i32) {
+    timer.current = current;
+    timer.sub_frame = current as f32;
+    timer.previous = -999_999;
+}
+
+fn configure_pos_interp(vm: &mut AnmVm, duration: i32, mode: u8, start: Float3, end: Float3) {
+    assign_timer(&mut vm.interp_current[SLOT_POS], 0);
+    assign_timer(&mut vm.interp_end[SLOT_POS], duration);
+    vm.interp_mode[SLOT_POS] = mode;
+    vm.pos_initial = start;
+    vm.pos_final = end;
+}
+
+fn configure_color_interp(vm: &mut AnmVm, duration: i32, mode: u8, start: u32, end: u32) {
+    assign_timer(&mut vm.interp_current[SLOT_RGB1], 0);
+    assign_timer(&mut vm.interp_end[SLOT_RGB1], duration);
+    vm.interp_mode[SLOT_RGB1] = mode;
+    let get = |c: u32, shift: u32| ((c >> shift) & 0xFF) as u8;
+    vm.color1_initial[R] = get(start, 16);
+    vm.color1_initial[G] = get(start, 8);
+    vm.color1_initial[B] = get(start, 0);
+    vm.color1_final[R] = get(end, 16);
+    vm.color1_final[G] = get(end, 8);
+    vm.color1_final[B] = get(end, 0);
+}
+
+fn set_vm_rgb(vm: &mut AnmVm, v: u8) {
+    vm.color1[R] = v;
+    vm.color1[G] = v;
+    vm.color1[B] = v;
+}
+
+fn set_character_cursor_active(
+    title: &mut TitleScreen,
+    manager: &mut AnmManager,
+    rng: &mut Rng,
+    selected: i32,
+    start: i32,
+    count: i32,
+    stride: i32,
+) {
+    let end = start + count * stride;
+    let mut i = start;
+    while i < end {
+        if let Some(vm) = title.vms.get_mut(i as usize) {
+            let base = i32::from(vm.base_sprite_index);
+            manager.set_sprite(TITLE_ANM_SLOT, vm, base + 1);
+            vm.pending_interrupt = 8;
+            manager.execute_script(vm, rng);
+        }
+        i += stride.max(1);
+    }
+    let index = selected * stride + start;
+    if let Some(vm) = title.vms.get_mut(index as usize) {
+        let base = i32::from(vm.base_sprite_index);
+        manager.set_sprite(TITLE_ANM_SLOT, vm, base);
+        vm.pending_interrupt = 7;
+        manager.execute_script(vm, rng);
+    }
+}
+
+fn set_character_cursor_reverse(
+    title: &mut TitleScreen,
+    manager: &mut AnmManager,
+    selected: i32,
+    start: i32,
+    count: i32,
+    stride: i32,
+    reverse: bool,
+) {
+    let (unselected, selected_id) = if reverse { (15, 14) } else { (18, 17) };
+    let end = start + count * stride;
+    let mut i = start;
+    while i < end {
+        if let Some(vm) = title.vms.get_mut(i as usize) {
+            let base = i32::from(vm.base_sprite_index);
+            manager.set_sprite(TITLE_ANM_SLOT, vm, base + 1);
+            vm.pending_interrupt = unselected;
+        }
+        i += stride.max(1);
+    }
+    let index = selected * stride + start;
+    if let Some(vm) = title.vms.get_mut(index as usize) {
+        let base = i32::from(vm.base_sprite_index);
+        manager.set_sprite(TITLE_ANM_SLOT, vm, base);
+        vm.pending_interrupt = selected_id;
+    }
+}
+
+fn setting_choice_sprite(value: i32, first: bool) -> i32 {
+    if first {
+        if value == 0 {
+            197
+        } else if value == 1 {
+            196
+        } else {
+            195
+        }
+    } else if value <= 0 {
+        197
+    } else if value == 1 {
+        196
+    } else {
+        195
+    }
+}
+
+fn set_character_setting_sprites(
+    title: &mut TitleScreen,
+    manager: &mut AnmManager,
+    side0_setting: i32,
+    side1_setting: i32,
+) {
+    let mut s = side0_setting;
+    if let Some(vm) = title.vms.get_mut(142) {
+        manager.set_sprite(TITLE_ANM_SLOT, vm, setting_choice_sprite(s, true));
+    }
+    s -= 2;
+    for index in 143..=146 {
+        if let Some(vm) = title.vms.get_mut(index) {
+            manager.set_sprite(TITLE_ANM_SLOT, vm, setting_choice_sprite(s, false));
+        }
+        s -= 2;
+    }
+    let mut s = side1_setting;
+    if let Some(vm) = title.vms.get_mut(148) {
+        manager.set_sprite(TITLE_ANM_SLOT, vm, setting_choice_sprite(s, true));
+    }
+    s -= 2;
+    for index in 149..=152 {
+        if let Some(vm) = title.vms.get_mut(index) {
+            manager.set_sprite(TITLE_ANM_SLOT, vm, setting_choice_sprite(s, false));
+        }
+        s -= 2;
+    }
+}
+
+fn update_character_settings(
+    title: &mut TitleScreen,
+    manager: &mut AnmManager,
+    side0_setting: i32,
+    side1_setting: i32,
+) {
+    for index in [141, 147] {
+        if let Some(vm) = title.vms.get_mut(index) {
+            vm.pending_interrupt = 9;
+        }
+    }
+    for index in (142..=146).chain(148..=152) {
+        if let Some(vm) = title.vms.get_mut(index) {
+            vm.pending_interrupt = 9;
+        }
+    }
+    set_character_setting_sprites(title, manager, side0_setting, side1_setting);
+}
+
+fn set_character_setting_indicator(title: &mut TitleScreen, side: usize, value: i32) -> i32 {
+    let id: i16 = if value != 0 { 9 } else { 10 };
+    if let Some(vm) = title.vms.get_mut(153 + side) {
+        vm.pending_interrupt = id;
+    }
+    i32::from(id)
+}
+
+fn update_character_selection_visuals(
+    title: &mut TitleScreen,
+    score: &ScoreData,
+    side: usize,
+    selected_character: i32,
+    other_character: i32,
+    order: &[i32; 16],
+) {
+    let side_count = |want: i32| -> i32 {
+        let mut visible = 0;
+        for &character in order.iter().take(16) {
+            if want != character {
+                let row = if title.current_screen == TITLE_SCREEN_MATCH_CHARACTER_SELECT {
+                    0
+                } else if title.current_screen == TITLE_SCREEN_CHARACTER_STORY {
+                    1
+                } else {
+                    2
+                };
+                if unlocked(score, row, character) {
+                    visible += 1;
+                }
+            } else {
+                break;
+            }
+        }
+        visible
+    };
+    let selected_visible = side_count(selected_character);
+    let other_visible = side_count(other_character);
+    let marker = 189 + side;
+    if let Some(vm) = title.vms.get_mut(marker) {
+        let start = vm.pos;
+        let target = Float3::new(start.x, selected_visible as f32 * 16.0 + 128.0, 0.0);
+        configure_pos_interp(vm, 8, 4, start, target);
+    }
+    let mut visible: i32 = 0;
+    for &character in order.iter().take(16) {
+        if unlocked(score, 0, character) {
+            let index = 191 + visible;
+            if let Some(vm) = title.vms.get_mut(index as usize) {
+                let start = u32::from_le_bytes(vm.color1);
+                let end = if selected_visible == visible || other_visible == visible {
+                    0xFFFF_FFFF
+                } else {
+                    0xFFA0_A0A0
+                };
+                configure_color_interp(vm, 8, 4, start, end);
+            }
+            visible += 1;
+        }
+    }
+}
+
+fn update_screen16_selection_visuals(
+    title: &mut TitleScreen,
+    score: &ScoreData,
+    selected_character: i32,
+    order: &[i32; 16],
+) {
+    let mut selected_visible = 0;
+    for (order_index, &character) in order.iter().enumerate() {
+        if selected_character != character {
+            if order_index > 13 || unlocked(score, 0, character) {
+                selected_visible += 1;
+            }
+        } else {
+            break;
+        }
+    }
+    let target_y = selected_visible as f32 * 16.0 + 128.0;
+    if let Some(marker) = title.vms.get_mut(189) {
+        let start = marker.pos;
+        let target = Float3::new(start.x, target_y, 0.0);
+        configure_pos_interp(marker, 8, 4, start, target);
+    }
+    if let Some(marker) = title.vms.get_mut(190) {
+        let start = marker.pos;
+        let target = Float3::new(start.x, target_y, 0.0);
+        configure_pos_interp(marker, 8, 4, start, target);
+    }
+    let mut visible = 0;
+    for (order_index, &character) in order.iter().enumerate() {
+        if unlocked(score, 0, character) || order_index > 13 {
+            if let Some(vm) = title.vms.get_mut(207 + visible) {
+                let start = u32::from_le_bytes(vm.color1);
+                let end = if selected_visible == visible as i32 {
+                    0xFFFF_FFFF
+                } else {
+                    0xFFA0_A0A0
+                };
+                configure_color_interp(vm, 8, 4, start, end);
+            }
+            visible += 1;
+        }
+    }
+}
+
+fn setting_indicator_value(score: &ScoreData, character: i32, difficulty: u8) -> i32 {
+    score
+        .play_stats
+        .character_stats
+        .get(character.max(0) as usize)
+        .and_then(|row| row.get(difficulty as usize))
+        .copied()
+        .unwrap_or(0)
+}
+
+fn start_game(title: &mut TitleScreen, events: &mut Vec<TitleEvent>, extra: bool) {
+    title.gm.difficulty = title.gm.difficulty.max(0);
+    let _ = extra;
+    events.push(TitleEvent::StartGame(title.gm.clone()));
+}
+
+#[allow(clippy::too_many_arguments)]
+fn switch_difficulty_select(
+    title: &mut TitleScreen,
+    manager: &mut AnmManager,
+    inputs: &crate::core::input::InputStates,
+    input: &crate::core::input::ReplayInputState,
+    config: &mut GameConfig,
+    score: &ScoreData,
+    rng: &mut Rng,
+    rec: &mut Recorder,
+    events: &mut Vec<TitleEvent>,
+) -> i32 {
+    match title.current_screen_state {
+        TITLE_SUBSCREEN_STATE_INIT => {
+            if title.state_timer2 == 0 {
+                title.ensure_surface("title/select00.png", events);
+                if title.current_screen == TITLE_SCREEN_DIFFICULTY_EXTRA {
+                    manager.set_interrupt_array(&mut title.vms, 25);
+                } else {
+                    manager.set_interrupt_array(&mut title.vms, 12);
+                }
+                manager.execute_script_array(&mut title.vms, rng);
+                if title.current_screen == TITLE_SCREEN_DIFFICULTY_MATCH {
+                    let index = 131 + title.gm.replay_mode.clamp(0, 4);
+                    if let Some(vm) = title.vms.get_mut(index as usize) {
+                        vm.pending_interrupt = 9;
+                    }
+                    if title.resume_state == 1 {
+                        title.change_current_screen(TITLE_SCREEN_MATCH_CHARACTER_SELECT);
+                        if title.gm.replay_mode == 0 {
+                            title.update_screen8_mode0(manager, inputs, config, score, rng, events);
+                        } else if (1..=3).contains(&title.gm.replay_mode) {
+                            title.update_screen8_mode123(
+                                manager,
+                                inputs,
+                                config,
+                                score,
+                                rng,
+                                events,
+                            );
+                        }
+                        let index = 136 + i32::from(config.difficulty);
+                        if let Some(vm) = title.vms.get_mut(index as usize) {
+                            vm.pending_interrupt = 10;
+                        }
+                        title.resume_state = 0;
+                        return 1;
+                    }
+                    if title.resume_state == 2 {
+                        title.update_screen8_mode0(manager, inputs, config, score, rng, events);
+                        let index = 136 + i32::from(config.difficulty);
+                        if let Some(vm) = title.vms.get_mut(index as usize) {
+                            vm.pending_interrupt = 10;
+                        }
+                        title.resume_state = 0;
+                        title.change_current_screen(TITLE_SCREEN_MATCH_CHARACTER_SELECT);
+                        return 1;
+                    }
+                }
+                title.keyboard_selection = i32::from(config.difficulty);
+                if title.current_screen == TITLE_SCREEN_DIFFICULTY_EXTRA {
+                    title.keyboard_selection = 4;
+                } else if title.keyboard_selection >= 4 {
+                    title.keyboard_selection = 1;
+                }
+                title.menu_vm_start = 136;
+                title.menu_item_count = 4;
+                title.update_menu_selection(manager);
+                title.current_screen_state = TITLE_SUBSCREEN_STATE_INIT;
+                title.state_timer = 0;
+                title.current_help_text_vm = None;
+            }
+            if title.state_timer2 == 8 {
+                title.current_screen_state = TITLE_SUBSCREEN_STATE_ACTIVE;
+            }
+        }
+        TITLE_SUBSCREEN_STATE_ACTIVE => {
+            if title.current_screen != TITLE_SCREEN_DIFFICULTY_EXTRA {
+                if title.move_cursor_vertical(input, 4, events) != 0 {
+                    title.update_menu_selection(manager);
+                }
+            } else if input.word_06 & 0x0030 != 0 {
+                title.play_se(events, SOUND_MOVE_MENU, 0);
+            }
+            if input.word_06 & 0x1001 != 0 {
+                config.difficulty = title.keyboard_selection as u8;
+                title.play_se(events, SOUND_SELECT, 0);
+                if title.current_screen == TITLE_SCREEN_DIFFICULTY_MATCH {
+                    title.change_current_screen(TITLE_SCREEN_MATCH_CHARACTER_SELECT);
+                    if title.gm.replay_mode == 0 || title.gm.replay_mode == 4 {
+                        title.update_screen8_mode0(manager, inputs, config, score, rng, events);
+                    } else if (1..=3).contains(&title.gm.replay_mode) {
+                        title.update_screen8_mode123(
+                            manager,
+                            inputs,
+                            config,
+                            score,
+                            rng,
+                            events,
+                        );
+                    }
+                    let index = 136 + i32::from(config.difficulty);
+                    if let Some(vm) = title.vms.get_mut(index as usize) {
+                        vm.pending_interrupt = 10;
+                    }
+                    return 1;
+                }
+                if title.current_screen == TITLE_SCREEN_DIFFICULTY_STORY {
+                    title.change_current_screen(TITLE_SCREEN_CHARACTER_STORY);
+                } else {
+                    title.change_current_screen(TITLE_SCREEN_CHARACTER_EXTRA);
+                }
+                title.on_update_character_select(
+                    manager,
+                    input,
+                    config,
+                    score,
+                    rng,
+                    rec,
+                    events,
+                );
+                let index = 136 + i32::from(config.difficulty);
+                if let Some(vm) = title.vms.get_mut(index as usize) {
+                    vm.pending_interrupt = 9;
+                }
+                return 1;
+            }
+            if title.gm.replay_mode == 4 {
+                title.play_se(events, SOUND_BACK, 0);
+                title.state_timer = 0;
+                if title.current_screen == TITLE_SCREEN_DIFFICULTY_MATCH {
+                    title.change_current_screen(TITLE_SCREEN_MODE_SELECT);
+                    return 1;
+                }
+                manager.set_interrupt_array(&mut title.vms, 6);
+                title.current_screen_state = TITLE_SUBSCREEN_STATE_EXIT_TRANSITION;
+            }
+            if input.word_06 & 0x000A != 0 {
+                config.difficulty = title.keyboard_selection as u8;
+                title.play_se(events, SOUND_BACK, 0);
+                title.state_timer = 0;
+                if title.current_screen == TITLE_SCREEN_DIFFICULTY_MATCH {
+                    title.change_current_screen(TITLE_SCREEN_MODE_SELECT);
+                    return 1;
+                }
+                manager.set_interrupt_array(&mut title.vms, 6);
+                title.current_screen_state = TITLE_SUBSCREEN_STATE_EXIT_TRANSITION;
+            }
+        }
+        TITLE_SUBSCREEN_STATE_EXIT_TRANSITION if title.state_timer >= 20 => {
+            let old_screen = title.current_screen;
+            title.change_current_screen(TITLE_SCREEN_START_MENU);
+            title.keyboard_selection = if old_screen != TITLE_SCREEN_DIFFICULTY_STORY { 1 } else { 0 };
+            return 1;
+        }
+        _ => {}
+    }
+    title.state_timer = title.state_timer.wrapping_add(1);
+    title.screen_frame_counter = title.screen_frame_counter.wrapping_add(1);
+    title.state_timer2 = title.state_timer2.wrapping_add(1);
+    1
+}
+
+#[allow(clippy::too_many_arguments)]
+fn switch_mode_select(
+    title: &mut TitleScreen,
+    manager: &mut AnmManager,
+    input: &crate::core::input::ReplayInputState,
+    config: &mut GameConfig,
+    score: &ScoreData,
+    rng: &mut Rng,
+    rec: &mut Recorder,
+    events: &mut Vec<TitleEvent>,
+) -> i32 {
+    match title.current_screen_state {
+        TITLE_SUBSCREEN_STATE_INIT => {
+            if title.state_timer2 == 0 {
+                if title.previous_screen != TITLE_SCREEN_DIFFICULTY_MATCH {
+                    title.ensure_surface("title/select00.png", events);
+                }
+                manager.set_interrupt_array(&mut title.vms, 11);
+                manager.execute_script_array(&mut title.vms, rng);
+                if title.resume_state != 0 {
+                    title.change_current_screen(TITLE_SCREEN_DIFFICULTY_MATCH);
+                    title.on_update_difficulty_select(
+                        manager,
+                        &crate::core::input::InputStates::default(),
+                        config,
+                        score,
+                        rng,
+                        rec,
+                        events,
+                    );
+                    let index = 131 + title.gm.replay_mode;
+                    if let Some(vm) = title.vms.get_mut(index as usize) {
+                        vm.pending_interrupt = 9;
+                    }
+                    return 1;
+                }
+                title.keyboard_selection = title.gm.replay_mode;
+                title.menu_vm_start = 131;
+                title.menu_item_count = 5;
+                title.update_menu_selection(manager);
+                title.current_screen_state = TITLE_SUBSCREEN_STATE_INIT;
+                title.state_timer = 0;
+                title.current_help_text_vm = None;
+            }
+            if title.state_timer2 == 8 {
+                title.current_screen_state = TITLE_SUBSCREEN_STATE_ACTIVE;
+            }
+        }
+        TITLE_SUBSCREEN_STATE_ACTIVE => {
+            if title.move_cursor_vertical(input, 5, events) != 0 {
+                title.update_menu_selection(manager);
+            }
+            if input.word_06 & 0x1001 != 0 {
+                title.gm.replay_mode = title.keyboard_selection;
+                if title.gm.replay_mode == 4 {
+                    config.difficulty = 1;
+                    title.gm.sides[0].character_id = 0;
+                    title.gm.sides[1].character_id = 1;
+                }
+                title.play_se(events, SOUND_SELECT, 0);
+                title.change_current_screen(TITLE_SCREEN_DIFFICULTY_MATCH);
+                title.on_update_difficulty_select(
+                    manager,
+                    &crate::core::input::InputStates::default(),
+                    config,
+                    score,
+                    rng,
+                    rec,
+                    events,
+                );
+                let index = 131 + title.gm.replay_mode;
+                if let Some(vm) = title.vms.get_mut(index as usize) {
+                    vm.pending_interrupt = 9;
+                }
+                return 1;
+            }
+            if input.word_06 & 0x000A != 0 {
+                title.gm.replay_mode = title.keyboard_selection;
+                title.play_se(events, SOUND_BACK, 0);
+                title.current_screen_state = TITLE_SUBSCREEN_STATE_EXIT_TRANSITION;
+                title.state_timer = 0;
+                manager.set_interrupt_array(&mut title.vms, 6);
+            }
+        }
+        TITLE_SUBSCREEN_STATE_EXIT_TRANSITION if title.state_timer >= 20 => {
+            title.change_current_screen(TITLE_SCREEN_START_MENU);
+            title.keyboard_selection = 2;
+            return 1;
+        }
+        _ => {}
+    }
+    title.state_timer = title.state_timer.wrapping_add(1);
+    title.screen_frame_counter = title.screen_frame_counter.wrapping_add(1);
+    title.state_timer2 = title.state_timer2.wrapping_add(1);
+    1
+}
+
+#[allow(clippy::too_many_arguments)]
+fn switch_character_select(
+    title: &mut TitleScreen,
+    manager: &mut AnmManager,
+    input: &crate::core::input::ReplayInputState,
+    config: &mut GameConfig,
+    score: &ScoreData,
+    rng: &mut Rng,
+    rec: &mut Recorder,
+    events: &mut Vec<TitleEvent>,
+) -> i32 {
+    let _ = rec;
+    match title.current_screen_state {
+        TITLE_SUBSCREEN_STATE_INIT => {
+            if title.state_timer2 == 0 {
+                manager.set_interrupt_array(&mut title.vms, 13);
+                manager.execute_script_array(&mut title.vms, rng);
+                let row = if config.difficulty == 4 { 2 } else { 1 };
+                let mut visible = 0;
+                for &character in TITLE_CHARACTER_ORDER14.iter().take(14) {
+                    if unlocked(score, row, character) {
+                        let index = 191 + visible;
+                        if let Some(vm) = title.vms.get_mut(index) {
+                            manager.set_sprite(TITLE_ANM_SLOT, vm, character + 235);
+                            vm.flags |= F_DRAW_ENABLED;
+                        }
+                        visible += 1;
+                    }
+                }
+                for value in visible..16 {
+                    if let Some(vm) = title.vms.get_mut(191 + value) {
+                        vm.flags &= !F_DRAW_ENABLED;
+                    }
+                }
+                if let Some(vm) = title.vms.get_mut(189) {
+                    vm.flags |= F_DRAW_ENABLED;
+                }
+                if let Some(vm) = title.vms.get_mut(190) {
+                    vm.flags &= !F_DRAW_ENABLED;
+                }
+                title.side0_character_cursor = 0;
+                while title.side0_character_cursor < 16
+                    && TITLE_CHARACTER_ORDER14[title.side0_character_cursor as usize]
+                        != title.gm.sides[0].character_id
+                {
+                    title.side0_character_cursor += 1;
+                }
+                title.side0_character_cursor %= 16;
+                if config.difficulty == 4 {
+                    move_cursor_unlocked(
+                        &mut title.side0_character_cursor,
+                        1,
+                        &TITLE_CHARACTER_ORDER14,
+                        14,
+                        score,
+                        2,
+                    );
+                } else {
+                    move_cursor_unlocked(
+                        &mut title.side0_character_cursor,
+                        1,
+                        &TITLE_CHARACTER_ORDER14,
+                        14,
+                        score,
+                        1,
+                    );
+                }
+                let characters = [
+                    character_at(&TITLE_CHARACTER_ORDER14, title.side0_character_cursor),
+                    character_at(&TITLE_CHARACTER_ORDER14, title.side1_character_cursor),
+                ];
+                for &character in &characters {
+                    for index in [93 + character * 2, 61 + character * 2] {
+                        if let Some(vm) = title.vms.get_mut(index as usize) {
+                            set_vm_rgb(vm, 0xFF);
+                        }
+                    }
+                }
+                set_character_cursor_active(title, manager, rng, characters[0], 92, 14, 2);
+                set_character_cursor_active(title, manager, rng, characters[0], 60, 14, 2);
+                title.side0_character_confirmed = 0;
+                title.current_screen_state = TITLE_SUBSCREEN_STATE_INIT;
+                title.state_timer = 0;
+                title.side1_character_confirmed = 1;
+                update_character_selection_visuals(
+                    title,
+                    score,
+                    0,
+                    characters[0],
+                    characters[0],
+                    &TITLE_CHARACTER_ORDER14,
+                );
+                title.character_setting_input_active = 0;
+                title.side0_character_setting = 10;
+                title.side1_character_setting = 10;
+                if input.current_input & FOCUS != 0 {
+                    title.character_setting_input_active = 1;
+                    update_character_settings(title, manager, 10, 10);
+                }
+                let indicator = setting_indicator_value(score, characters[0], config.difficulty);
+                set_character_setting_indicator(title, 0, indicator);
+            }
+            if title.state_timer2 == 8 {
+                title.current_screen_state = TITLE_SUBSCREEN_STATE_ACTIVE;
+            }
+        }
+        TITLE_SUBSCREEN_STATE_ACTIVE => {
+            if title.side0_character_confirmed == 0 {
+                if input.current_input & FOCUS == 0 {
+                    let value = move_cursor_horizontal_shared(title, input, 0, 14, events);
+                    if value != 0 {
+                        if config.difficulty == 4 {
+                            move_cursor_unlocked(
+                                &mut title.side0_character_cursor,
+                                value,
+                                &TITLE_CHARACTER_ORDER14,
+                                14,
+                                score,
+                                2,
+                            );
+                        } else {
+                            move_cursor_unlocked(
+                                &mut title.side0_character_cursor,
+                                value,
+                                &TITLE_CHARACTER_ORDER14,
+                                14,
+                                score,
+                                1,
+                            );
+                        }
+                        let character =
+                            character_at(&TITLE_CHARACTER_ORDER14, title.side0_character_cursor);
+                        let indicator =
+                            setting_indicator_value(score, character, config.difficulty);
+                        set_character_setting_indicator(title, 0, indicator);
+                        if value > 0 {
+                            set_character_cursor_active(
+                                title, manager, rng, character, 92, 14, 2,
+                            );
+                            set_character_cursor_active(
+                                title, manager, rng, character, 60, 14, 2,
+                            );
+                        } else {
+                            set_character_cursor_reverse(
+                                title, manager, character, 92, 14, 2, true,
+                            );
+                            set_character_cursor_reverse(
+                                title, manager, character, 60, 14, 2, true,
+                            );
+                        }
+                        update_character_selection_visuals(
+                            title,
+                            score,
+                            0,
+                            character,
+                            character,
+                            &TITLE_CHARACTER_ORDER14,
+                        );
+                    }
+                } else if title.character_setting_input_active != 0 {
+                    if input.is_pressed_scrolling(LEFT) {
+                        if title.side0_character_setting > 1 {
+                            title.side0_character_setting -= 1;
+                        }
+                        update_character_settings(
+                            title,
+                            manager,
+                            title.side0_character_setting,
+                            title.side1_character_setting,
+                        );
+                    }
+                    if input.is_pressed_scrolling(RIGHT) {
+                        if title.side0_character_setting < 10 {
+                            title.side0_character_setting += 1;
+                        }
+                        update_character_settings(
+                            title,
+                            manager,
+                            title.side0_character_setting,
+                            title.side1_character_setting,
+                        );
+                    }
+                }
+            }
+            let character = character_at(&TITLE_CHARACTER_ORDER14, title.side0_character_cursor);
+            if input.word_06 & 0x1001 != 0 && title.side0_character_confirmed == 0 {
+                title.play_se(events, SOUND_SELECT, 0);
+                title.side0_character_confirmed = 1;
+                for index in [character * 2 + 92, character * 2 + 60] {
+                    if let Some(vm) = title.vms.get_mut(index as usize) {
+                        set_vm_rgb(vm, 0x80);
+                    }
+                }
+                title.gm.sides[0].aux_path_index = i32::from((input.current_input >> 2) & 1);
+            }
+            if title.side0_character_confirmed != 0 && title.side1_character_confirmed != 0 {
+                events.push(TitleEvent::StopMusic);
+                title.gm.sides[0].character_id = character;
+                title.gm.sides[1].character_id = 0;
+                title.gm.sides[1].aux_path_index = i32::from((input.current_input >> 14) & 1);
+                title.gm.stage_number = 0;
+                if title.current_screen == TITLE_SCREEN_CHARACTER_STORY {
+                    title.gm.sides[0].selector = 0;
+                    title.gm.game_mode = 0;
+                    title.gm.sides[1].selector = 1;
+                } else {
+                    title.gm.sides[0].selector = 0;
+                    title.gm.game_mode = 1;
+                    title.gm.sides[1].selector = 1;
+                }
+                title.gm.difficulty = i32::from(config.difficulty);
+                title.gm.side0_life_setting = title.side0_character_setting;
+                title.gm.side1_life_setting = title.side1_character_setting;
+                title.gm.difficulty = i32::from(config.difficulty);
+                title.finished = true;
+                start_game(title, events, config.difficulty == 4);
+                return 0;
+            }
+            if input.word_06 & 0x000A != 0 && title.side0_character_confirmed == 0 {
+                title.gm.difficulty = title.keyboard_selection;
+                title.play_se(events, SOUND_BACK, 0);
+                title.state_timer = 0;
+                title.gm.sides[0].character_id = character;
+                if title.current_screen == TITLE_SCREEN_CHARACTER_STORY {
+                    title.change_current_screen(TITLE_SCREEN_DIFFICULTY_STORY);
+                } else if title.current_screen == TITLE_SCREEN_CHARACTER_EXTRA {
+                    title.change_current_screen(TITLE_SCREEN_DIFFICULTY_EXTRA);
+                } else {
+                    title.change_current_screen(TITLE_SCREEN_DIFFICULTY_MATCH);
+                }
+                return 1;
+            }
+        }
+        _ => {}
+    }
+    title.state_timer = title.state_timer.wrapping_add(1);
+    title.screen_frame_counter = title.screen_frame_counter.wrapping_add(1);
+    title.state_timer2 = title.state_timer2.wrapping_add(1);
+    1
+}
+
+fn move_cursor_four_way(
+    title: &mut TitleScreen,
+    input: &crate::core::input::ReplayInputState,
+    count: i32,
+    events: &mut Vec<TitleEvent>,
+) -> i32 {
+    if count == 0 {
+        return 0;
+    }
+    if input.is_pressed_scrolling(LEFT) {
+        title.keyboard_selection = title.keyboard_selection.wrapping_sub(1);
+        if title.keyboard_selection < 0 {
+            title.keyboard_selection += count;
+        }
+        title.play_se(events, SOUND_MOVE_MENU, 0);
+        return -1;
+    }
+    if input.is_pressed_scrolling(RIGHT) {
+        title.keyboard_selection = title.keyboard_selection.wrapping_add(1);
+        if title.keyboard_selection >= count {
+            title.keyboard_selection -= count;
+        }
+        title.play_se(events, SOUND_MOVE_MENU, 0);
+        return 1;
+    }
+    if input.is_pressed_scrolling(UP) {
+        title.keyboard_selection = title.keyboard_selection.wrapping_sub(1);
+        if title.keyboard_selection < 0 {
+            title.keyboard_selection += count;
+        }
+        title.play_se(events, SOUND_MOVE_MENU, 0);
+        return -1;
+    }
+    if input.is_pressed_scrolling(DOWN) {
+        title.keyboard_selection = title.keyboard_selection.wrapping_add(1);
+        if title.keyboard_selection >= count {
+            title.keyboard_selection -= count;
+        }
+        title.play_se(events, SOUND_MOVE_MENU, 0);
+        return 1;
+    }
+    0
+}
+
+#[allow(clippy::too_many_arguments)]
+fn switch_screen8_mode0(
+    title: &mut TitleScreen,
+    manager: &mut AnmManager,
+    inputs: &crate::core::input::InputStates,
+    config: &mut GameConfig,
+    score: &ScoreData,
+    rng: &mut Rng,
+    events: &mut Vec<TitleEvent>,
+) -> i32 {
+    let _ = config;
+    let p0 = &inputs.states[0];
+    let p1 = &inputs.states[1];
+    let shared = inputs.shared();
+    match title.current_screen_state {
+        TITLE_SUBSCREEN_STATE_INIT => {
+            if title.state_timer2 == 0 {
+                manager.set_interrupt_array(&mut title.vms, 13);
+                manager.execute_script_array(&mut title.vms, rng);
+                let mut visible = 0;
+                for &character in &TITLE_CHARACTER_ORDER {
+                    if unlocked(score, 0, character) {
+                        if let Some(vm) = title.vms.get_mut(191 + visible) {
+                            manager.set_sprite(TITLE_ANM_SLOT, vm, character + 235);
+                            vm.flags |= F_DRAW_ENABLED;
+                        }
+                        visible += 1;
+                    }
+                }
+                for value in visible..16 {
+                    if let Some(vm) = title.vms.get_mut(191 + value) {
+                        vm.flags &= !F_DRAW_ENABLED;
+                    }
+                }
+                for index in [189, 190] {
+                    if let Some(vm) = title.vms.get_mut(index) {
+                        vm.flags |= F_DRAW_ENABLED;
+                    }
+                }
+                let find_cursor = |want: i32| -> i32 {
+                    let mut c = 0;
+                    while c < 16 && TITLE_CHARACTER_ORDER[c as usize] != want {
+                        c += 1;
+                    }
+                    c % 16
+                };
+                title.side0_character_cursor = find_cursor(title.gm.sides[0].character_id);
+                title.side1_character_cursor = find_cursor(title.gm.sides[1].character_id);
+                let mut c0 = title.side0_character_cursor;
+                move_cursor_unlocked(&mut c0, 1, &TITLE_CHARACTER_ORDER, 16, score, 0);
+                title.side0_character_cursor = c0;
+                let mut c1 = title.side1_character_cursor;
+                move_cursor_unlocked(&mut c1, 1, &TITLE_CHARACTER_ORDER, 16, score, 0);
+                title.side1_character_cursor = c1;
+                let characters = [
+                    character_at(&TITLE_CHARACTER_ORDER, title.side0_character_cursor),
+                    character_at(&TITLE_CHARACTER_ORDER, title.side1_character_cursor),
+                ];
+                set_character_cursor_active(
+                    title,
+                    manager,
+                    rng,
+                    characters[0],
+                    92,
+                    16,
+                    2,
+                );
+                set_character_cursor_active(
+                    title,
+                    manager,
+                    rng,
+                    characters[1],
+                    93,
+                    16,
+                    2,
+                );
+                set_character_cursor_active(
+                    title,
+                    manager,
+                    rng,
+                    characters[0],
+                    60,
+                    16,
+                    2,
+                );
+                set_character_cursor_active(
+                    title,
+                    manager,
+                    rng,
+                    characters[1],
+                    61,
+                    16,
+                    2,
+                );
+                title.side1_character_confirmed = 0;
+                title.side0_character_confirmed = 0;
+                title.current_screen_state = TITLE_SUBSCREEN_STATE_INIT;
+                title.state_timer = 0;
+                title.side0_character_setting = title.gm.side0_life_setting;
+                title.side1_character_setting = title.gm.side1_life_setting;
+                update_character_settings(
+                    title,
+                    manager,
+                    title.side0_character_setting,
+                    title.side1_character_setting,
+                );
+                update_character_selection_visuals(
+                    title,
+                    score,
+                    0,
+                    characters[0],
+                    characters[1],
+                    &TITLE_CHARACTER_ORDER,
+                );
+                update_character_selection_visuals(
+                    title,
+                    score,
+                    1,
+                    characters[1],
+                    characters[0],
+                    &TITLE_CHARACTER_ORDER,
+                );
+            }
+            if title.state_timer2 == 8 {
+                title.current_screen_state = TITLE_SUBSCREEN_STATE_ACTIVE;
+            }
+        }
+        TITLE_SUBSCREEN_STATE_ACTIVE => {
+            if title.gm.replay_mode == 4 {
+                title.play_se(events, SOUND_BACK, 0);
+                title.state_timer = 0;
+                if title.current_screen == TITLE_SCREEN_CHARACTER_STORY {
+                    title.change_current_screen(TITLE_SCREEN_DIFFICULTY_STORY);
+                } else if title.current_screen == TITLE_SCREEN_CHARACTER_EXTRA {
+                    title.change_current_screen(TITLE_SCREEN_DIFFICULTY_EXTRA);
+                } else {
+                    title.change_current_screen(TITLE_SCREEN_DIFFICULTY_MATCH);
+                }
+                return 1;
+            }
+            if title.side0_character_confirmed == 0 {
+                if p0.current_input & FOCUS == 0 {
+                    let value = move_cursor_horizontal_shared(title, p0, 0, 16, events);
+                    if value != 0 {
+                        let mut c0 = title.side0_character_cursor;
+                        move_cursor_unlocked(
+                            &mut c0,
+                            value,
+                            &TITLE_CHARACTER_ORDER,
+                            16,
+                            score,
+                            0,
+                        );
+                        title.side0_character_cursor = c0;
+                        let characters = [
+                            character_at(&TITLE_CHARACTER_ORDER, title.side0_character_cursor),
+                            character_at(&TITLE_CHARACTER_ORDER, title.side1_character_cursor),
+                        ];
+                        if value > 0 {
+                            set_character_cursor_active(
+                                title,
+                                manager,
+                                rng,
+                                characters[0],
+                                92,
+                                16,
+                                2,
+                            );
+                            set_character_cursor_active(
+                                title,
+                                manager,
+                                rng,
+                                characters[0],
+                                60,
+                                16,
+                                2,
+                            );
+                        } else {
+                            set_character_cursor_reverse(
+                                title,
+                                manager,
+                                characters[0],
+                                92,
+                                16,
+                                2,
+                                true,
+                            );
+                            set_character_cursor_reverse(
+                                title,
+                                manager,
+                                characters[0],
+                                60,
+                                16,
+                                2,
+                                true,
+                            );
+                        }
+                        update_character_selection_visuals(
+                            title,
+                            score,
+                            0,
+                            characters[0],
+                            characters[1],
+                            &TITLE_CHARACTER_ORDER,
+                        );
+                    }
+                } else {
+                    if p0.is_pressed_scrolling(LEFT) {
+                        if title.side0_character_setting > 1 {
+                            title.side0_character_setting -= 1;
+                        }
+                        update_character_settings(
+                            title,
+                            manager,
+                            title.side0_character_setting,
+                            title.side1_character_setting,
+                        );
+                    }
+                    if p0.is_pressed_scrolling(RIGHT) {
+                        if title.side0_character_setting < 10 {
+                            title.side0_character_setting += 1;
+                        }
+                        update_character_settings(
+                            title,
+                            manager,
+                            title.side0_character_setting,
+                            title.side1_character_setting,
+                        );
+                    }
+                }
+                if p0.current_input & 0x100 != 0 {
+                    title.side0_character_cursor += (rng.next_u32() & 0xF) as i32;
+                    if title.side0_character_cursor >= 16 {
+                        title.side0_character_cursor -= 16;
+                    }
+                    let mut c0 = title.side0_character_cursor;
+                    move_cursor_unlocked(
+                        &mut c0,
+                        1,
+                        &TITLE_CHARACTER_ORDER,
+                        16,
+                        score,
+                        0,
+                    );
+                    title.side0_character_cursor = c0;
+                    let characters = [
+                        character_at(&TITLE_CHARACTER_ORDER, title.side0_character_cursor),
+                        character_at(&TITLE_CHARACTER_ORDER, title.side1_character_cursor),
+                    ];
+                    set_character_cursor_active(
+                        title,
+                        manager,
+                        rng,
+                        characters[0],
+                        92,
+                        16,
+                        2,
+                    );
+                    set_character_cursor_active(
+                        title,
+                        manager,
+                        rng,
+                        characters[0],
+                        60,
+                        16,
+                        2,
+                    );
+                    update_character_selection_visuals(
+                        title,
+                        score,
+                        0,
+                        characters[0],
+                        characters[1],
+                        &TITLE_CHARACTER_ORDER,
+                    );
+                }
+            }
+            if title.side1_character_confirmed == 0 {
+                if p1.current_input & FOCUS == 0 {
+                    let value = move_cursor_horizontal_shared(title, p1, 1, 16, events);
+                    if value != 0 {
+                        let mut c1 = title.side1_character_cursor;
+                        move_cursor_unlocked(
+                            &mut c1,
+                            value,
+                            &TITLE_CHARACTER_ORDER,
+                            16,
+                            score,
+                            0,
+                        );
+                        title.side1_character_cursor = c1;
+                        let characters = [
+                            character_at(&TITLE_CHARACTER_ORDER, title.side0_character_cursor),
+                            character_at(&TITLE_CHARACTER_ORDER, title.side1_character_cursor),
+                        ];
+                        if value < 0 {
+                            set_character_cursor_active(
+                                title,
+                                manager,
+                                rng,
+                                characters[1],
+                                93,
+                                16,
+                                2,
+                            );
+                            set_character_cursor_active(
+                                title,
+                                manager,
+                                rng,
+                                characters[1],
+                                61,
+                                16,
+                                2,
+                            );
+                        } else {
+                            set_character_cursor_reverse(
+                                title,
+                                manager,
+                                characters[1],
+                                93,
+                                16,
+                                2,
+                                true,
+                            );
+                            set_character_cursor_reverse(
+                                title,
+                                manager,
+                                characters[1],
+                                61,
+                                16,
+                                2,
+                                true,
+                            );
+                        }
+                        update_character_selection_visuals(
+                            title,
+                            score,
+                            1,
+                            characters[1],
+                            characters[0],
+                            &TITLE_CHARACTER_ORDER,
+                        );
+                    }
+                } else {
+                    if p1.is_pressed_scrolling(LEFT) {
+                        if title.side1_character_setting > 1 {
+                            title.side1_character_setting -= 1;
+                        }
+                        update_character_settings(
+                            title,
+                            manager,
+                            title.side0_character_setting,
+                            title.side1_character_setting,
+                        );
+                    }
+                    if p1.is_pressed_scrolling(RIGHT) {
+                        if title.side1_character_setting < 10 {
+                            title.side1_character_setting += 1;
+                        }
+                        update_character_settings(
+                            title,
+                            manager,
+                            title.side0_character_setting,
+                            title.side1_character_setting,
+                        );
+                    }
+                }
+                if p1.current_input & 0x100 != 0 {
+                    title.side1_character_cursor += (rng.next_u32() & 0xF) as i32;
+                    if title.side1_character_cursor >= 16 {
+                        title.side1_character_cursor -= 16;
+                    }
+                    let mut c1 = title.side1_character_cursor;
+                    move_cursor_unlocked(
+                        &mut c1,
+                        1,
+                        &TITLE_CHARACTER_ORDER,
+                        16,
+                        score,
+                        0,
+                    );
+                    title.side1_character_cursor = c1;
+                    let characters = [
+                        character_at(&TITLE_CHARACTER_ORDER, title.side0_character_cursor),
+                        character_at(&TITLE_CHARACTER_ORDER, title.side1_character_cursor),
+                    ];
+                    set_character_cursor_active(
+                        title,
+                        manager,
+                        rng,
+                        characters[1],
+                        93,
+                        16,
+                        2,
+                    );
+                    set_character_cursor_active(
+                        title,
+                        manager,
+                        rng,
+                        characters[1],
+                        61,
+                        16,
+                        2,
+                    );
+                    update_character_selection_visuals(
+                        title,
+                        score,
+                        1,
+                        characters[1],
+                        characters[0],
+                        &TITLE_CHARACTER_ORDER,
+                    );
+                }
+            }
+            let characters = [
+                character_at(&TITLE_CHARACTER_ORDER, title.side0_character_cursor),
+                character_at(&TITLE_CHARACTER_ORDER, title.side1_character_cursor),
+            ];
+            if p0.word_06 & 0x1001 != 0 && title.side0_character_confirmed == 0 {
+                title.play_se(events, SOUND_SELECT, 0);
+                title.side0_character_confirmed = 1;
+                for index in [characters[0] * 2 + 92, characters[0] * 2 + 60] {
+                    if let Some(vm) = title.vms.get_mut(index as usize) {
+                        set_vm_rgb(vm, 0x80);
+                    }
+                }
+                title.gm.sides[0].aux_path_index = i32::from((p0.current_input >> 2) & 1);
+                if title.side1_character_confirmed != 0 && characters[0] == characters[1] {
+                    title.gm.sides[0].aux_path_index =
+                        1 - title.gm.sides[1].aux_path_index;
+                }
+            }
+            if p1.word_06 & 0x1001 != 0 && title.side1_character_confirmed == 0 {
+                title.play_se(events, SOUND_SELECT, 0);
+                title.side1_character_confirmed = 1;
+                for index in [characters[1] * 2 + 93, characters[1] * 2 + 61] {
+                    if let Some(vm) = title.vms.get_mut(index as usize) {
+                        set_vm_rgb(vm, 0x80);
+                    }
+                }
+                title.gm.sides[1].aux_path_index = i32::from((p1.current_input >> 2) & 1);
+                if title.side0_character_confirmed != 0 && characters[0] == characters[1] {
+                    title.gm.sides[1].aux_path_index =
+                        1 - title.gm.sides[0].aux_path_index;
+                }
+            }
+            if title.side0_character_confirmed != 0 && title.side1_character_confirmed != 0 {
+                title.gm.sides[0].character_id = characters[0];
+                title.gm.sides[1].character_id = characters[1];
+                title.gm.side0_life_setting = title.side0_character_setting;
+                title.gm.side1_life_setting = title.side1_character_setting;
+                title.play_se(events, SOUND_SELECT, 0);
+                title.change_current_screen(TITLE_SCREEN_NETWORK_LOBBY);
+                title.update_screen16(manager, inputs, config, score, rng, events);
+                return 1;
+            }
+            let cancel = (p0.word_06 & 0x000A != 0 && title.side0_character_confirmed == 0)
+                || (p1.word_06 & 0x000A != 0 && title.side1_character_confirmed == 0);
+            if cancel {
+                title.gm.difficulty = title.keyboard_selection;
+                title.play_se(events, SOUND_BACK, 0);
+                title.state_timer = 0;
+                title.gm.sides[0].character_id = characters[0];
+                title.gm.sides[1].character_id = characters[1];
+                if title.current_screen == TITLE_SCREEN_CHARACTER_STORY {
+                    title.change_current_screen(TITLE_SCREEN_DIFFICULTY_STORY);
+                } else if title.current_screen == TITLE_SCREEN_CHARACTER_EXTRA {
+                    title.change_current_screen(TITLE_SCREEN_DIFFICULTY_EXTRA);
+                } else {
+                    title.change_current_screen(TITLE_SCREEN_DIFFICULTY_MATCH);
+                }
+                return 1;
+            }
+            if p0.word_06 & 0x000A != 0 && title.side0_character_confirmed == 1 {
+                title.side0_character_confirmed = 0;
+                title.play_se(events, SOUND_BACK, 0);
+                for index in [characters[0] * 2 + 92, characters[0] * 2 + 60] {
+                    if let Some(vm) = title.vms.get_mut(index as usize) {
+                        set_vm_rgb(vm, 0xFF);
+                    }
+                }
+            }
+            if p1.word_06 & 0x000A != 0 && title.side1_character_confirmed == 1 {
+                title.side1_character_confirmed = 0;
+                title.play_se(events, SOUND_BACK, 0);
+                for index in [characters[1] * 2 + 93, characters[1] * 2 + 61] {
+                    if let Some(vm) = title.vms.get_mut(index as usize) {
+                        set_vm_rgb(vm, 0xFF);
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+    title.state_timer = title.state_timer.wrapping_add(1);
+    title.screen_frame_counter = title.screen_frame_counter.wrapping_add(1);
+    title.state_timer2 = title.state_timer2.wrapping_add(1);
+    let _ = shared;
+    1
+}
+
+#[allow(clippy::too_many_arguments)]
+fn switch_screen8_mode123(
+    title: &mut TitleScreen,
+    manager: &mut AnmManager,
+    inputs: &crate::core::input::InputStates,
+    config: &mut GameConfig,
+    score: &ScoreData,
+    rng: &mut Rng,
+    events: &mut Vec<TitleEvent>,
+) -> i32 {
+    let input = inputs.shared();
+    match title.current_screen_state {
+        TITLE_SUBSCREEN_STATE_INIT => {
+            if title.state_timer2 == 0 {
+                manager.set_interrupt_array(&mut title.vms, 13);
+                manager.execute_script_array(&mut title.vms, rng);
+                let mut visible = 0;
+                for &character in &TITLE_CHARACTER_ORDER_MODE123 {
+                    if unlocked(score, 0, character) {
+                        if let Some(vm) = title.vms.get_mut(191 + visible) {
+                            manager.set_sprite(TITLE_ANM_SLOT, vm, character + 235);
+                            vm.flags |= F_DRAW_ENABLED;
+                        }
+                        visible += 1;
+                    }
+                }
+                for index in visible..16 {
+                    if let Some(vm) = title.vms.get_mut(191 + index) {
+                        vm.flags &= !F_DRAW_ENABLED;
+                    }
+                }
+                if let Some(vm) = title.vms.get_mut(189) {
+                    vm.flags |= F_DRAW_ENABLED;
+                }
+                if let Some(vm) = title.vms.get_mut(190) {
+                    vm.flags &= !F_DRAW_ENABLED;
+                }
+                let find_cursor = |want: i32| -> i32 {
+                    let mut c = 0;
+                    while c < 16 && TITLE_CHARACTER_ORDER_MODE123[c as usize] != want {
+                        c += 1;
+                    }
+                    c % 16
+                };
+                title.side0_character_cursor = find_cursor(title.gm.sides[0].character_id);
+                title.side1_character_cursor = find_cursor(title.gm.sides[1].character_id);
+                let mut c0 = title.side0_character_cursor;
+                move_cursor_unlocked(
+                    &mut c0,
+                    1,
+                    &TITLE_CHARACTER_ORDER_MODE123,
+                    16,
+                    score,
+                    0,
+                );
+                title.side0_character_cursor = c0;
+                let mut c1 = title.side1_character_cursor;
+                move_cursor_unlocked(
+                    &mut c1,
+                    1,
+                    &TITLE_CHARACTER_ORDER_MODE123,
+                    16,
+                    score,
+                    0,
+                );
+                title.side1_character_cursor = c1;
+                let characters = [
+                    character_at(&TITLE_CHARACTER_ORDER_MODE123, title.side0_character_cursor),
+                    character_at(&TITLE_CHARACTER_ORDER_MODE123, title.side1_character_cursor),
+                ];
+                for index in [
+                    93 + characters[0] * 2,
+                    61 + characters[0] * 2,
+                    93 + characters[1] * 2,
+                    61 + characters[1] * 2,
+                ] {
+                    if let Some(vm) = title.vms.get_mut(index as usize) {
+                        set_vm_rgb(vm, 0xFF);
+                    }
+                }
+                set_character_cursor_active(
+                    title,
+                    manager,
+                    rng,
+                    characters[0],
+                    92,
+                    16,
+                    2,
+                );
+                set_character_cursor_active(
+                    title,
+                    manager,
+                    rng,
+                    characters[1],
+                    93,
+                    16,
+                    2,
+                );
+                set_character_cursor_active(
+                    title,
+                    manager,
+                    rng,
+                    characters[0],
+                    60,
+                    16,
+                    2,
+                );
+                set_character_cursor_active(
+                    title,
+                    manager,
+                    rng,
+                    characters[1],
+                    61,
+                    16,
+                    2,
+                );
+                title.side1_character_confirmed = 0;
+                title.side0_character_confirmed = 0;
+                title.current_screen_state = TITLE_SUBSCREEN_STATE_INIT;
+                title.state_timer = 0;
+                title.side0_character_setting = title.gm.side0_life_setting;
+                title.side1_character_setting = title.gm.side1_life_setting;
+                update_character_settings(
+                    title,
+                    manager,
+                    title.side0_character_setting,
+                    title.side1_character_setting,
+                );
+                update_character_selection_visuals(
+                    title,
+                    score,
+                    0,
+                    characters[0],
+                    characters[0],
+                    &TITLE_CHARACTER_ORDER_MODE123,
+                );
+            }
+            if title.state_timer2 == 8 {
+                title.current_screen_state = TITLE_SUBSCREEN_STATE_ACTIVE;
+            }
+        }
+        TITLE_SUBSCREEN_STATE_ACTIVE => {
+            let mut characters = [
+                character_at(&TITLE_CHARACTER_ORDER_MODE123, title.side0_character_cursor),
+                character_at(&TITLE_CHARACTER_ORDER_MODE123, title.side1_character_cursor),
+            ];
+            if title.side0_character_confirmed == 0 {
+                if input.current_input & FOCUS == 0 {
+                    let value = move_cursor_horizontal_shared(title, input, 0, 16, events);
+                    if value != 0 {
+                        let mut c0 = title.side0_character_cursor;
+                        move_cursor_unlocked(
+                            &mut c0,
+                            value,
+                            &TITLE_CHARACTER_ORDER_MODE123,
+                            16,
+                            score,
+                            0,
+                        );
+                        title.side0_character_cursor = c0;
+                        characters[0] = character_at(
+                            &TITLE_CHARACTER_ORDER_MODE123,
+                            title.side0_character_cursor,
+                        );
+                        characters[1] = character_at(
+                            &TITLE_CHARACTER_ORDER_MODE123,
+                            title.side1_character_cursor,
+                        );
+                        if value > 0 {
+                            set_character_cursor_active(
+                                title,
+                                manager,
+                                rng,
+                                characters[0],
+                                92,
+                                16,
+                                2,
+                            );
+                            set_character_cursor_active(
+                                title,
+                                manager,
+                                rng,
+                                characters[0],
+                                60,
+                                16,
+                                2,
+                            );
+                        } else {
+                            set_character_cursor_reverse(
+                                title,
+                                manager,
+                                characters[0],
+                                92,
+                                16,
+                                2,
+                                true,
+                            );
+                            set_character_cursor_reverse(
+                                title,
+                                manager,
+                                characters[0],
+                                60,
+                                16,
+                                2,
+                                true,
+                            );
+                        }
+                        update_character_selection_visuals(
+                            title,
+                            score,
+                            0,
+                            characters[0],
+                            characters[0],
+                            &TITLE_CHARACTER_ORDER_MODE123,
+                        );
+                    }
+                } else {
+                    if input.is_pressed_scrolling(LEFT) {
+                        if title.side0_character_setting > 1 {
+                            title.side0_character_setting -= 1;
+                        }
+                        update_character_settings(
+                            title,
+                            manager,
+                            title.side0_character_setting,
+                            title.side1_character_setting,
+                        );
+                    }
+                    if input.is_pressed_scrolling(RIGHT) {
+                        if title.side0_character_setting < 10 {
+                            title.side0_character_setting += 1;
+                        }
+                        update_character_settings(
+                            title,
+                            manager,
+                            title.side0_character_setting,
+                            title.side1_character_setting,
+                        );
+                    }
+                }
+            }
+            if title.side0_character_confirmed != 0 && title.side1_character_confirmed == 0 {
+                if input.current_input & FOCUS == 0 {
+                    let value = move_cursor_horizontal_shared(title, input, 1, 16, events);
+                    if value != 0 {
+                        let mut c1 = title.side1_character_cursor;
+                        move_cursor_unlocked(
+                            &mut c1,
+                            value,
+                            &TITLE_CHARACTER_ORDER_MODE123,
+                            16,
+                            score,
+                            0,
+                        );
+                        title.side1_character_cursor = c1;
+                        characters[0] = character_at(
+                            &TITLE_CHARACTER_ORDER_MODE123,
+                            title.side0_character_cursor,
+                        );
+                        characters[1] = character_at(
+                            &TITLE_CHARACTER_ORDER_MODE123,
+                            title.side1_character_cursor,
+                        );
+                        if value < 0 {
+                            set_character_cursor_active(
+                                title,
+                                manager,
+                                rng,
+                                characters[1],
+                                93,
+                                16,
+                                2,
+                            );
+                            set_character_cursor_active(
+                                title,
+                                manager,
+                                rng,
+                                characters[1],
+                                61,
+                                16,
+                                2,
+                            );
+                        } else {
+                            set_character_cursor_reverse(
+                                title,
+                                manager,
+                                characters[1],
+                                93,
+                                16,
+                                2,
+                                true,
+                            );
+                            set_character_cursor_reverse(
+                                title,
+                                manager,
+                                characters[1],
+                                61,
+                                16,
+                                2,
+                                true,
+                            );
+                        }
+                        update_character_selection_visuals(
+                            title,
+                            score,
+                            1,
+                            characters[1],
+                            characters[0],
+                            &TITLE_CHARACTER_ORDER_MODE123,
+                        );
+                    }
+                } else {
+                    if input.is_pressed_scrolling(LEFT) {
+                        if title.side1_character_setting > 1 {
+                            title.side1_character_setting -= 1;
+                        }
+                        update_character_settings(
+                            title,
+                            manager,
+                            title.side0_character_setting,
+                            title.side1_character_setting,
+                        );
+                    }
+                    if input.is_pressed_scrolling(RIGHT) {
+                        if title.side1_character_setting < 10 {
+                            title.side1_character_setting += 1;
+                        }
+                        update_character_settings(
+                            title,
+                            manager,
+                            title.side0_character_setting,
+                            title.side1_character_setting,
+                        );
+                    }
+                }
+            }
+            let confirm = input.word_06 & 0x1001 != 0;
+            if confirm && title.side0_character_confirmed == 0 {
+                title.play_se(events, SOUND_SELECT, 0);
+                title.side0_character_confirmed = 1;
+                for index in [92 + characters[0] * 2, 60 + characters[0] * 2] {
+                    if let Some(vm) = title.vms.get_mut(index as usize) {
+                        set_vm_rgb(vm, 0x80);
+                    }
+                }
+                title.gm.sides[0].aux_path_index = i32::from((input.current_input >> 2) & 1);
+                if title.side1_character_confirmed != 0 && characters[0] == characters[1] {
+                    title.gm.sides[0].aux_path_index =
+                        1 - title.gm.sides[1].aux_path_index;
+                }
+                if let Some(vm) = title.vms.get_mut(190) {
+                    vm.flags |= F_DRAW_ENABLED;
+                }
+                update_character_selection_visuals(
+                    title,
+                    score,
+                    1,
+                    characters[1],
+                    characters[0],
+                    &TITLE_CHARACTER_ORDER_MODE123,
+                );
+            } else if title.side0_character_confirmed != 0
+                && confirm
+                && title.side1_character_confirmed == 0
+            {
+                title.play_se(events, SOUND_SELECT, 0);
+                title.side1_character_confirmed = 1;
+                for index in [93 + characters[1] * 2, 61 + characters[1] * 2] {
+                    if let Some(vm) = title.vms.get_mut(index as usize) {
+                        set_vm_rgb(vm, 0x80);
+                    }
+                }
+                title.gm.sides[1].aux_path_index = i32::from((input.current_input >> 2) & 1);
+                if title.side0_character_confirmed != 0 && characters[0] == characters[1] {
+                    title.gm.sides[1].aux_path_index =
+                        1 - title.gm.sides[0].aux_path_index;
+                }
+            }
+            if title.side0_character_confirmed != 0 && title.side1_character_confirmed != 0 {
+                title.gm.sides[0].character_id = characters[0];
+                title.gm.sides[1].character_id = characters[1];
+                title.gm.side0_life_setting = title.side0_character_setting;
+                title.gm.side1_life_setting = title.side1_character_setting;
+                title.play_se(events, SOUND_SELECT, 0);
+                title.change_current_screen(TITLE_SCREEN_NETWORK_LOBBY);
+                title.update_screen16(manager, inputs, config, score, rng, events);
+                return 1;
+            }
+            let cancel = input.word_06 & 0x000A != 0;
+            if cancel && title.side0_character_confirmed == 0 {
+                title.gm.difficulty = title.keyboard_selection;
+                title.play_se(events, SOUND_BACK, 0);
+                title.state_timer = 0;
+                title.gm.sides[0].character_id = characters[0];
+                title.gm.sides[1].character_id = characters[1];
+                if title.current_screen == TITLE_SCREEN_CHARACTER_STORY {
+                    title.change_current_screen(TITLE_SCREEN_DIFFICULTY_STORY);
+                } else if title.current_screen == TITLE_SCREEN_CHARACTER_EXTRA {
+                    title.change_current_screen(TITLE_SCREEN_DIFFICULTY_EXTRA);
+                } else {
+                    title.change_current_screen(TITLE_SCREEN_DIFFICULTY_MATCH);
+                }
+                return 1;
+            }
+            if title.side0_character_confirmed != 0 && cancel && title.side1_character_confirmed != 0 {
+                title.side1_character_confirmed = 0;
+                title.play_se(events, SOUND_BACK, 0);
+                for index in [93 + characters[1] * 2, 61 + characters[1] * 2] {
+                    if let Some(vm) = title.vms.get_mut(index as usize) {
+                        set_vm_rgb(vm, 0xFF);
+                    }
+                }
+            } else if cancel && title.side0_character_confirmed == 1 {
+                title.side0_character_confirmed = 0;
+                title.play_se(events, SOUND_BACK, 0);
+                for index in [92 + characters[0] * 2, 60 + characters[0] * 2] {
+                    if let Some(vm) = title.vms.get_mut(index as usize) {
+                        set_vm_rgb(vm, 0xFF);
+                    }
+                }
+                if let Some(vm) = title.vms.get_mut(190) {
+                    vm.flags &= !F_DRAW_ENABLED;
+                }
+                update_character_selection_visuals(
+                    title,
+                    score,
+                    0,
+                    characters[0],
+                    characters[0],
+                    &TITLE_CHARACTER_ORDER_MODE123,
+                );
+            }
+        }
+        _ => {}
+    }
+    title.state_timer = title.state_timer.wrapping_add(1);
+    title.screen_frame_counter = title.screen_frame_counter.wrapping_add(1);
+    title.state_timer2 = title.state_timer2.wrapping_add(1);
+    1
+}
+
+#[allow(clippy::too_many_arguments)]
+fn switch_screen16(
+    title: &mut TitleScreen,
+    manager: &mut AnmManager,
+    inputs: &crate::core::input::InputStates,
+    config: &mut GameConfig,
+    score: &ScoreData,
+    rng: &mut Rng,
+    events: &mut Vec<TitleEvent>,
+) -> i32 {
+    let input = inputs.shared();
+    match title.current_screen_state {
+        TITLE_SUBSCREEN_STATE_INIT => {
+            if title.state_timer2 == 0 {
+                manager.set_interrupt_array(&mut title.vms, 26);
+                manager.execute_script_array(&mut title.vms, rng);
+                let mut visible = 0;
+                for &character in &TITLE_SCREEN16_ORDER {
+                    if character > 13 || unlocked(score, 0, character) {
+                        if let Some(vm) = title.vms.get_mut(207 + visible) {
+                            manager.set_sprite(TITLE_ANM_SLOT, vm, character + 251);
+                            vm.flags |= F_DRAW_ENABLED;
+                        }
+                        title.screen16_entries[visible] = character as i8;
+                        visible += 1;
+                    }
+                }
+                title.keyboard_selection = visible as i32 - 2;
+                if visible < 16 {
+                    for index in visible..16 {
+                        if let Some(vm) = title.vms.get_mut(207 + index) {
+                            vm.flags &= !F_DRAW_ENABLED;
+                        }
+                        title.screen16_entries[index] = -1;
+                    }
+                }
+                for index in [189, 190] {
+                    if let Some(vm) = title.vms.get_mut(index) {
+                        vm.flags |= F_DRAW_ENABLED;
+                    }
+                }
+                let selected_index = wrapped_cursor(title.keyboard_selection, 16);
+                let selected = i32::from(title.screen16_entries[selected_index as usize]);
+                title.current_screen_state = TITLE_SUBSCREEN_STATE_INIT;
+                title.state_timer = 0;
+                update_screen16_selection_visuals(
+                    title,
+                    score,
+                    selected,
+                    &TITLE_SCREEN16_ORDER,
+                );
+            }
+            if title.state_timer2 == 8 {
+                title.current_screen_state = TITLE_SUBSCREEN_STATE_ACTIVE;
+            }
+        }
+        TITLE_SUBSCREEN_STATE_ACTIVE => {
+            let direction = move_cursor_four_way(title, input, 16, events);
+            if direction != 0 {
+                let mut guard = 0;
+                while title.screen16_entries[wrapped_cursor(title.keyboard_selection, 16) as usize] < 0
+                    && guard < 32
+                {
+                    title.keyboard_selection =
+                        wrapped_cursor(title.keyboard_selection + direction, 16);
+                    guard += 1;
+                }
+                let selected = i32::from(
+                    title.screen16_entries[wrapped_cursor(title.keyboard_selection, 16) as usize],
+                );
+                update_screen16_selection_visuals(
+                    title,
+                    score,
+                    selected,
+                    &TITLE_SCREEN16_ORDER,
+                );
+            }
+            if input.current_input & 0x100 != 0 {
+                title.keyboard_selection += (rng.next_u32() & 0xF) as i32;
+                if title.keyboard_selection >= 16 {
+                    title.keyboard_selection -= 16;
+                }
+                let selected = i32::from(
+                    title.screen16_entries[wrapped_cursor(title.keyboard_selection, 16) as usize],
+                );
+                update_screen16_selection_visuals(
+                    title,
+                    score,
+                    selected,
+                    &TITLE_SCREEN16_ORDER,
+                );
+            }
+            if input.word_06 & 0x1001 != 0 {
+                title.play_se(events, SOUND_SELECT, 0);
+                events.push(TitleEvent::StopMusic);
+                title.gm.stage_number = 0;
+                if title.current_screen == TITLE_SCREEN_CHARACTER_STORY {
+                    title.gm.sides[1].selector = 1;
+                    title.gm.game_mode = 0;
+                    title.gm.sides[0].selector = 0;
+                } else if title.current_screen == TITLE_SCREEN_CHARACTER_EXTRA {
+                    title.gm.sides[1].selector = 1;
+                    title.gm.game_mode = 1;
+                    title.gm.sides[0].selector = 0;
+                } else if title.gm.replay_mode == 0 || title.gm.replay_mode == 4 {
+                    title.gm.sides[1].selector = 0;
+                    title.gm.sides[0].selector = 0;
+                    title.gm.game_mode = 2;
+                } else if title.gm.replay_mode == 1 {
+                    title.gm.sides[1].selector = 1;
+                    title.gm.sides[0].selector = 0;
+                    title.gm.game_mode = 2;
+                } else if title.gm.replay_mode == 2 {
+                    title.gm.sides[1].selector = 0;
+                    title.gm.sides[0].selector = 1;
+                    title.gm.game_mode = 2;
+                } else if title.gm.replay_mode == 3 {
+                    title.gm.sides[1].selector = 1;
+                    title.gm.sides[0].selector = 1;
+                    title.gm.game_mode = 2;
+                }
+                title.gm.difficulty = i32::from(config.difficulty);
+                title.gm.side0_life_setting = title.side0_character_setting;
+                title.gm.side1_life_setting = title.side1_character_setting;
+                let mut stage = i32::from(
+                    title.screen16_entries[wrapped_cursor(title.keyboard_selection, 16) as usize],
+                );
+                if stage == 14 {
+                    stage = -1;
+                } else if stage == 15 {
+                    stage = -2;
+                }
+                title.gm.selected_stage = stage;
+                title.finished = true;
+                start_game(title, events, config.difficulty == 4);
+                return 0;
+            }
+            if input.word_06 & 0x000A != 0 {
+                title.play_se(events, SOUND_BACK, 0);
+                title.state_timer = 0;
+                title.change_current_screen(TITLE_SCREEN_MATCH_CHARACTER_SELECT);
+                if title.gm.replay_mode == 0 {
+                    title.update_screen8_mode0(manager, inputs, config, score, rng, events);
+                } else if (1..=3).contains(&title.gm.replay_mode) {
+                    title.update_screen8_mode123(manager, inputs, config, score, rng, events);
+                }
+                return 1;
+            }
+        }
+        _ => {}
+    }
+    title.state_timer = title.state_timer.wrapping_add(1);
+    title.screen_frame_counter = title.screen_frame_counter.wrapping_add(1);
+    title.state_timer2 = title.state_timer2.wrapping_add(1);
+    1
+}
+
+fn set_indexed_sprite_choice(
+    title: &mut TitleScreen,
+    manager: &mut AnmManager,
+    choice: i32,
+    vm_index: i32,
+) {
+    let Some(vm) = title.vms.get_mut(vm_index as usize) else {
+        return;
+    };
+    let sprite = i32::from(vm.base_sprite_index) + 2 * choice;
+    manager.set_sprite(TITLE_ANM_SLOT, vm, sprite);
+    vm.pending_interrupt = 7;
+}
+
+fn set_two_digit_vm_value(
+    title: &mut TitleScreen,
+    manager: &mut AnmManager,
+    first_index: usize,
+    value: i16,
+) {
+    let base0 = title
+        .vms
+        .get(first_index)
+        .map_or(0, |vm| i32::from(vm.base_sprite_index));
+    let base1 = title
+        .vms
+        .get(first_index + 1)
+        .map_or(0, |vm| i32::from(vm.base_sprite_index));
+    if value < 0 {
+        for index in [first_index, first_index + 1] {
+            if let Some(vm) = title.vms.get_mut(index) {
+                vm.flags &= !F_DRAW_ENABLED;
+            }
+        }
+    } else {
+        let v = i32::from(value);
+        if let Some(vm) = title.vms.get_mut(first_index) {
+            manager.set_sprite(TITLE_ANM_SLOT, vm, base0 + 2 * (v / 10));
+        }
+        if let Some(vm) = title.vms.get_mut(first_index + 1) {
+            manager.set_sprite(TITLE_ANM_SLOT, vm, base1 + 2 * (v % 10));
+        }
+        for index in [first_index, first_index + 1] {
+            if let Some(vm) = title.vms.get_mut(index) {
+                vm.flags |= F_DRAW_ENABLED;
+            }
+        }
+    }
+}
+
+fn key_device(config: &GameConfig, side: i32) -> u8 {
+    if side == 0 {
+        config.value_b7
+    } else {
+        config.value_b8
+    }
+}
+
+fn set_key_device(config: &mut GameConfig, side: i32, device: u8) {
+    if side == 0 {
+        config.value_b7 = device;
+    } else {
+        config.value_b8 = device;
+    }
+}
+
+fn key_device_conflict(other: u8, candidate: u8) -> bool {
+    (other == 1 && candidate == 1)
+        || (other == 0 && candidate == 0)
+        || (other == 2 && matches!(candidate, 2..=4))
+        || (other == 3 && matches!(candidate, 2 | 3))
+        || (other == 4 && matches!(candidate, 2 | 4))
+}
+
+fn set_key_config_colors(title: &mut TitleScreen, device: u8) {
+    let color = if device >= 2 {
+        [0x60, 0x60, 0x60, 0xFF]
+    } else {
+        [0xFF, 0xFF, 0xFF, 0xFF]
+    };
+    for index in (40..=44).chain(50..=59) {
+        if let Some(vm) = title.vms.get_mut(index) {
+            vm.color1 = color;
+        }
+    }
+}
+
+fn update_key_config_digits(title: &mut TitleScreen, manager: &mut AnmManager) {
+    let binding = if title.key_config_side == 0 { 0 } else { 3 };
+    let words = title.key_config_mapping[binding].words;
+    for (pair, slot) in [(50usize, 0usize), (52, 1), (54, 2), (56, 8), (58, 3)] {
+        set_two_digit_vm_value(title, manager, pair, words[slot] as i16);
+    }
+}
+
+fn update_key_config_choices(
+    title: &mut TitleScreen,
+    manager: &mut AnmManager,
+    config: &GameConfig,
+) {
+    let side = title.key_config_side.clamp(0, 1);
+    let device = key_device(config, side);
+    let focus = config.side_focus_mode[side as usize];
+    set_indexed_sprite_choice(title, manager, side, 47);
+    set_indexed_sprite_choice(title, manager, i32::from(device), 48);
+    set_indexed_sprite_choice(title, manager, i32::from(focus), 49);
+    set_indexed_sprite_choice(title, manager, i32::from(focus), 42);
+    set_key_config_colors(title, device);
+}
+
+fn swap_duplicate_mapping_word(words: &mut [u16; 9], incoming: u16, replacement: u16) {
+    for index in [0usize, 1, 2, 4, 5, 6, 7, 3, 8] {
+        if words[index] == incoming {
+            words[index] = replacement;
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn switch_key_config(
+    title: &mut TitleScreen,
+    manager: &mut AnmManager,
+    input: &crate::core::input::ReplayInputState,
+    config: &mut GameConfig,
+    score: &ScoreData,
+    rng: &mut Rng,
+    rec: &mut Recorder,
+    pad_buttons: [u32; 2],
+    events: &mut Vec<TitleEvent>,
+) -> i32 {
+    let _ = score;
+    if title.current_screen_state == TITLE_SUBSCREEN_STATE_INIT {
+        if title.state_timer2 == 0 {
+            manager.set_interrupt_array(&mut title.vms, 4);
+            manager.execute_script_array(&mut title.vms, rng);
+            title.menu_vm_start = 37;
+            title.menu_item_count = 10;
+            title.update_menu_selection(manager);
+            title.current_screen_state = TITLE_SUBSCREEN_STATE_INIT;
+            title.state_timer = 0;
+            title.key_config_ui_ready = 1;
+            title.key_config_mapping = config.bindings;
+            update_key_config_choices(title, manager, config);
+            update_key_config_digits(title, manager);
+            title.previous_cursor = -1;
+        }
+        title.current_screen_state = TITLE_SUBSCREEN_STATE_ACTIVE;
+        for (help_index, text) in TITLE_KEY_CONFIG_HELP.iter().enumerate() {
+            if let Some(vm) = title.embedded_vms.get_mut(help_index) {
+                TitleScreen::draw_help_text(manager, vm, text, rec);
+            }
+        }
+    }
+    let moved = title.move_cursor_vertical(input, 10, events);
+    if moved != 0 {
+        let side = title.key_config_side.clamp(0, 1);
+        if key_device(config, side) >= 2 {
+            let mut guard = 0;
+            while (3..=7).contains(&title.keyboard_selection) && guard < 16 {
+                title.keyboard_selection += moved;
+                guard += 1;
+            }
+        }
+        title.update_menu_selection(manager);
+    }
+    if title.previous_cursor != title.keyboard_selection {
+        let selected = title.keyboard_selection.clamp(0, 9) as usize;
+        title.current_help_text_vm = Some(selected);
+        if let Some(vm) = title.embedded_vms.get_mut(selected) {
+            vm.pending_interrupt = 1;
+        }
+    }
+    title.previous_cursor = title.keyboard_selection;
+    update_key_config_digits(title, manager);
+
+    let side = title.key_config_side.clamp(0, 1);
+    if key_device(config, side) < 2 {
+        let device = usize::from(key_device(config, side));
+        let buttons = pad_buttons.get(device).copied().unwrap_or(0);
+        let mut key_to_change: i16 = 32;
+        for bit in 0..32i16 {
+            if buttons & (1u32 << bit) != 0 {
+                key_to_change = bit;
+                break;
+            }
+        }
+        if key_to_change < 32 && title.last_controller_button != key_to_change {
+            let binding = if side == 0 { 0 } else { 3 };
+            let slot = match title.keyboard_selection {
+                3 => Some(0usize),
+                4 => Some(1),
+                5 => Some(2),
+                6 => Some(8),
+                7 => Some(3),
+                _ => None,
+            };
+            if let Some(slot) = slot {
+                let old = title.key_config_mapping[binding].words[slot];
+                let incoming = key_to_change as u16;
+                swap_duplicate_mapping_word(
+                    &mut title.key_config_mapping[binding].words,
+                    incoming,
+                    old,
+                );
+                title.key_config_mapping[binding].words[slot] = incoming;
+                title.play_se(events, SOUND_SELECT, 0);
+            }
+        }
+        title.last_controller_button = key_to_change;
+    }
+
+    if input.is_pressed_scrolling(LEFT) {
+        match title.keyboard_selection {
+            0 => {
+                title.key_config_side = 1 - title.key_config_side;
+                update_key_config_choices(title, manager, config);
+                title.play_se(events, SOUND_MOVE_MENU, 0);
+            }
+            1 => {
+                let side_cfg = title.key_config_side.clamp(0, 1);
+                let other = key_device(config, 1 - side_cfg);
+                let mut device = key_device(config, side_cfg);
+                let mut guard = 0;
+                loop {
+                    if device == 0 {
+                        device += 5;
+                    }
+                    device -= 1;
+                    guard += 1;
+                    if !key_device_conflict(other, device) || guard >= 16 {
+                        break;
+                    }
+                }
+                set_key_device(config, side_cfg, device);
+                set_indexed_sprite_choice(title, manager, i32::from(device), 48);
+                set_key_config_colors(title, device);
+                title.play_se(events, SOUND_MOVE_MENU, 0);
+            }
+            2 => {
+                let side_cfg = title.key_config_side.clamp(0, 1);
+                let focus = &mut config.side_focus_mode[side_cfg as usize];
+                if *focus == 0 {
+                    *focus += 2;
+                }
+                *focus -= 1;
+                let value = i32::from(*focus);
+                set_indexed_sprite_choice(title, manager, value, 49);
+                set_indexed_sprite_choice(title, manager, value, 42);
+                title.play_se(events, SOUND_MOVE_MENU, 0);
+            }
+            _ => {}
+        }
+    }
+    if input.is_pressed_scrolling(RIGHT) {
+        match title.keyboard_selection {
+            0 => {
+                title.key_config_side = 1 - title.key_config_side;
+                update_key_config_choices(title, manager, config);
+                title.play_se(events, SOUND_MOVE_MENU, 0);
+            }
+            1 => {
+                let side_cfg = title.key_config_side.clamp(0, 1);
+                let other = key_device(config, 1 - side_cfg);
+                let mut device = key_device(config, side_cfg);
+                let mut guard = 0;
+                loop {
+                    device += 1;
+                    if device >= 5 {
+                        device -= 5;
+                    }
+                    guard += 1;
+                    if !key_device_conflict(other, device) || guard >= 16 {
+                        break;
+                    }
+                }
+                set_key_device(config, side_cfg, device);
+                set_indexed_sprite_choice(title, manager, i32::from(device), 48);
+                set_key_config_colors(title, device);
+                title.play_se(events, SOUND_MOVE_MENU, 0);
+            }
+            2 => {
+                let side_cfg = title.key_config_side.clamp(0, 1);
+                let focus = &mut config.side_focus_mode[side_cfg as usize];
+                *focus += 1;
+                if *focus >= 2 {
+                    *focus -= 2;
+                }
+                let value = i32::from(*focus);
+                set_indexed_sprite_choice(title, manager, value, 49);
+                set_indexed_sprite_choice(title, manager, value, 42);
+                title.play_se(events, SOUND_MOVE_MENU, 0);
+            }
+            _ => {}
+        }
+    }
+
+    if input.word_06 & 0x1001 != 0 {
+        match title.keyboard_selection {
+            9 => {
+                title.play_se(events, SOUND_BACK, 0);
+                title.change_current_screen(TITLE_SCREEN_OPTIONS);
+                config.bindings = title.key_config_mapping;
+                title.keyboard_selection = TITLE_OPTIONS_ITEM_KEY_CONFIG;
+                return 1;
+            }
+            8 => {
+                title.play_se(events, SOUND_SELECT, 0);
+                title.key_config_mapping = config.bindings;
+                let side_cfg = title.key_config_side.clamp(0, 1);
+                config.side_focus_mode[side_cfg as usize] = 0;
+                set_key_device(config, side_cfg, side_cfg as u8);
+                update_key_config_choices(title, manager, config);
+            }
+            _ => {}
+        }
+    }
+    title.screen_frame_counter = title.screen_frame_counter.wrapping_add(1);
+    title.state_timer = title.state_timer.wrapping_add(1);
+    title.state_timer2 = title.state_timer2.wrapping_add(1);
+    1
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -959,7 +3516,8 @@ mod tests {
         score: ScoreData,
         rng: Rng,
         rec: Recorder,
-        input: crate::core::input::ReplayInputState,
+        inputs: crate::core::input::InputStates,
+        pad_buttons: [u32; 2],
         events: Vec<TitleEvent>,
     }
 
@@ -972,20 +3530,24 @@ mod tests {
                 score: ScoreData::default(),
                 rng: Rng::new(1),
                 rec: Recorder::new(),
-                input: crate::core::input::ReplayInputState::new(),
+                inputs: crate::core::input::InputStates::new(),
+                pad_buttons: [0; 2],
                 events: Vec::new(),
             }
         }
 
         fn step(&mut self, keys: u16) {
-            self.input.update_live(keys);
+            for state in &mut self.inputs.states {
+                state.update_live(keys);
+            }
             self.title.update(
                 &mut self.mgr,
-                &self.input,
+                &self.inputs,
                 &mut self.config,
                 &self.score,
                 &mut self.rng,
                 &mut self.rec,
+                self.pad_buttons,
                 &mut self.events,
             );
         }
@@ -1063,4 +3625,96 @@ mod tests {
         assert_eq!(h.title.current_screen, TITLE_SCREEN_START_MENU);
         assert_eq!(h.title.keyboard_selection, TITLE_START_MENU_OPTIONS);
     }
+    #[test]
+    fn story_flow_reaches_character_select_and_requests_start() {
+        let mut h = Harness::new();
+        h.run(30);
+        h.tap(ENTER);
+        assert_eq!(h.title.current_screen, TITLE_SCREEN_DIFFICULTY_STORY);
+        h.run(20);
+        h.tap(ENTER);
+        assert_eq!(h.title.current_screen, TITLE_SCREEN_CHARACTER_STORY);
+        h.run(20);
+        h.tap(ENTER);
+        let start = h
+            .events
+            .iter()
+            .find_map(|e| match e {
+                TitleEvent::StartGame(info) => Some(info),
+                _ => None,
+            })
+            .expect("start game event");
+        assert_eq!(start.game_mode, 0);
+        assert_eq!(start.difficulty, 1);
+        assert_eq!(start.sides[0].character_id, 0);
+        assert_eq!(start.sides[1].character_id, 0);
+        assert_eq!((start.side0_life_setting, start.side1_life_setting), (10, 10));
+        assert!(h.title.finished);
+    }
+
+    #[test]
+    fn match_flow_reaches_stage_select_and_requests_start() {
+        let mut h = Harness::new();
+        h.run(30);
+        h.tap(DOWN);
+        assert_eq!(h.title.keyboard_selection, TITLE_START_MENU_MATCH);
+        h.tap(ENTER);
+        assert_eq!(h.title.current_screen, TITLE_SCREEN_MODE_SELECT);
+        h.run(20);
+        h.tap(ENTER);
+        assert_eq!(h.title.current_screen, TITLE_SCREEN_DIFFICULTY_MATCH);
+        h.run(20);
+        h.tap(ENTER);
+        assert_eq!(h.title.current_screen, TITLE_SCREEN_MATCH_CHARACTER_SELECT);
+        h.run(20);
+        h.tap(ENTER);
+        assert_eq!(h.title.current_screen, TITLE_SCREEN_NETWORK_LOBBY);
+        h.run(20);
+        h.tap(ENTER);
+        let start = h
+            .events
+            .iter()
+            .rev()
+            .find_map(|e| match e {
+                TitleEvent::StartGame(info) => Some(info),
+                _ => None,
+            })
+            .expect("start game event");
+        assert_eq!(start.game_mode, 2);
+        assert_eq!(start.selected_stage, -1);
+        assert_eq!(start.sides[0].selector, 0);
+        assert_eq!(start.sides[1].selector, 0);
+    }
+
+    #[test]
+    fn key_config_changes_device_captures_pad_and_commits() {
+        let mut h = Harness::new();
+        h.title.current_screen = TITLE_SCREEN_KEY_CONFIG;
+        h.title.previous_screen = TITLE_SCREEN_OPTIONS;
+        h.title.vms = vec![AnmVm::default(); 223];
+        h.run(5);
+        h.tap(DOWN);
+        assert_eq!(h.title.keyboard_selection, 1);
+        h.tap(RIGHT);
+        assert_eq!(h.config.value_b7, 2);
+        h.tap(LEFT);
+        assert_eq!(h.config.value_b7, 0);
+        h.tap(DOWN);
+        assert_eq!(h.title.keyboard_selection, 2);
+        h.tap(DOWN);
+        assert_eq!(h.title.keyboard_selection, 3);
+        h.pad_buttons[0] = 1 << 5;
+        h.step(0);
+        h.pad_buttons = [0; 2];
+        assert_eq!(h.title.key_config_mapping[0].words[0], 5);
+        for _ in 0..6 {
+            h.tap(DOWN);
+        }
+        assert_eq!(h.title.keyboard_selection, 9);
+        h.tap(ENTER);
+        assert_eq!(h.title.current_screen, TITLE_SCREEN_OPTIONS);
+        assert_eq!(h.title.keyboard_selection, TITLE_OPTIONS_ITEM_KEY_CONFIG);
+        assert_eq!(h.config.bindings[0].words[0], 5);
+    }
+
 }

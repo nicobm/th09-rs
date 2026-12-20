@@ -14,7 +14,7 @@ formats ──► core ──► app (winit Wayland + wgpu + oxisound-pulse)
 | Module | Owns | Does not touch |
 | :--- | :--- | :--- |
 | `src/formats` | Pure parsers/writers: PBGZ archive, cipher table, LZSS, `th09.cfg`, replay `T9RP`, `score.dat`, `thbgm.fmt`, ANM, ECL, STD, FrontMessage, Shift-JIS, PNG/JPEG header dims | filesystem, GPU, audio, `unsafe` |
-| `src/core` | Platform-free logic: input/replay state, RNG, ZunTimer, priority chain, vectors/colors/angles, pinned math, `.std` background script/camera/fog, ANM VM, `AnmManager` draw/text runtime, `TitleScreen` state machine, session state | window, GPU, audio device, filesystem |
+| `src/core` | Platform-free logic: input/replay state, RNG, ZunTimer, priority chain, vectors/colors/angles, pinned math, `.std` background script/camera/fog, ANM VM, `AnmManager` draw/text runtime, `TitleScreen` state machine, `GameManagerState`, session state | window, GPU, audio device, filesystem |
 | `src/out` | `Recorder`, `DrawCmd`, `ResCmd` command lists and texture handles | game state |
 | `src/render` | `Gfx` (wgpu Vulkan only, 640×480 frame, scaled blit, device-loss reupload) and CPU text rasterizer | game state |
 | `src/audio` | `Audio` on `oxisound-core`/`oxisound-pulse`, WAV parsing, streaming BGM ring, 54 SFX slots | game state |
@@ -122,17 +122,22 @@ whose loaded sprite has a texture) and `ExecuteScriptArray`. Drawing emits
 `Draw2D` (x87-style `sin_cos_f`); text uses `DrawTextLeft`/`DrawTextCentered`
 into the 512×256 `text.anm` render-target texture via `ResCmd::Text`.
 
-`core::title::TitleScreen` translates the start menu (`OnUpdateStartMenu`) and
-Options subscreen (`OnUpdateOptions`) including the 30-frame transition between
-them, 57 embedded help/card VMs, selected-sprite/help-interrupt updates, and
-config snapshot change detection. It emits platform-neutral `TitleEvent`s
-(SE/music/surface load/volume/fullscreen/quit) that `app::frame` forwards to
-`Audio`, `AnmManager` and the window.
+`core::title::TitleScreen` translates the title state machine: start menu,
+Options, Key Config (side/device/focus/pad-button mapping), difficulty/mode
+select, Story/Extra character select, Match character select (mode 0 and
+mode 1/2/3 paths), stage select screen 16, 57 embedded help/card VMs, selected
+sprite/help interrupts, config snapshot change detection and the title timing
+helpers. It emits platform-neutral `TitleEvent`s (SE/music/surface load/volume/
+fullscreen/start-game/quit) that `app::frame` forwards to `Audio`, `AnmManager`
+and the window; `GameManagerState` carries the chosen mode/characters/stage/
+life settings to the pending-game screen until the stage runtime is ported.
 
 ## Current milestone behaviour
 
 `app::frame` paces logic at 60 Hz (`Pacer`), polls host input (optionally ORed
 with `TH09_INPUT`), updates input live/history state, runs `TitleScreen::update`,
-applies its events, then draws the title screen through `AnmManager` into the
-640×480 frame. `TH09_SHOT` captures that framebuffer. Remaining title screens
-and gameplay subsystems are translated incrementally from N0zoM1z0/th09.
+applies its events, then draws the active title/selection screen through
+`AnmManager` into the 640×480 frame. A `StartGame` event switches to a minimal
+pending-game summary screen (Esc returns to a freshly initialized title).
+`TH09_SHOT` captures that framebuffer. Remaining title screens and gameplay
+subsystems are translated incrementally from N0zoM1z0/th09.

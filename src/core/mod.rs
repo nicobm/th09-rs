@@ -10,6 +10,7 @@ pub mod chain;
 pub mod config;
 pub mod fmath;
 pub mod game;
+pub mod game_manager;
 pub mod input;
 pub mod rng;
 pub mod timer;
