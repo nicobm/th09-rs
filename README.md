@@ -64,7 +64,31 @@ Both `th09.dat` and `thbgm.dat` are required; `verify`/`install` reject a source
 | Title screen (start/options/select/key config/music room/replay/result/post-game) | Working with real assets | `AnmManager` ANM slots + textures, `DrawNoRotation`/`Draw2D` quads, `DrawTextCentered`/`DrawTextLeft` text strips, `title01.anm`/`text.anm`/`resulttext.anm`, surfaces `title00`/`select00`/`music00`, start menu, Options (lives/color depth/BGM mode/volumes/window/reset), Key Config (P1/P2 device/focus/button remapping/reset), difficulty + match-mode select, Story/Extra/Match character select, stage select, Music Room (musiccmt descriptors, unlock-aware list/titles/comments, track playback/pause/fade), Replay browser (`ascii.anm` glyph queue, `replay00.png`, 50 fixed/user slots, stage selection, replay start handoff), Result rankings (5 difficulty tables, 14-character result order, inactive cursor helpers, 10-step unlock input sequence), post-game Result name entry (6×16 alphabet keyboard, score-table insertion, `score.dat` save event) and Replay save (fixed-replay slot browser, overwrite prompt, name keyboard, save request), lock-aware character lists, live BGM/SE events and `th09.cfg` persistence |
 | Full gameplay | **Pending** | GameManager stage setup/runtime (core state, coordinate bounds, opponent-selection tables and PlayStats helpers translated), ECL VM execution (parser, context, operand/lvalue resolvers, interpolation callbacks, subroutine init, and RunEcl control/arithmetic opcodes 1–53 plus movement/ANM opcodes 54–82 with timing/call-stack translated; enemy stage timeline runtime, EnemyManager spawn pool/lifecycle foundation post-ECL enemy motion/facing updates and ECL bullet/laser opcodes 96–123, state/late families and EnemyManager schedule/timeline integration and RunEcl post-ECL movement/facing/shot callbacks and FrontMessage dialogue runtime and ECL ExInstruction/per-frame callbacks, remote/spawn opcodes, EnemyManager core update loop and Player SHT/movement/options/shots/charge/collision-region, owner rewards/tails, death/bomb/state transitions OnUpdate orchestration, pattern selector, position/enemy callbacks and CardAttack translated, ExAttack controller + all 27 type init/update/draw callbacks translated), remaining gameplay integration and EtamaController/EffectManager, enemies/bullets/lasers/items, effects, HUD/dialogue `FrontMessage` update, replay recording/playback manager, endings, netplay |
 
-**Verification:** `cargo test` passes **180 unit tests + 12 CLI integration tests = 192 tests**; `cargo clippy --all-targets -- -D warnings` is warning-free. No game data is needed for any test (synthetic fixtures are built in-memory). Also smoke-tested against a real Japanese v1.50a ZIP: `tools/inspect_assets` parses all 256 archive members cleanly (59 ANM, 17 ECL, 15 STD, 30 MSG, 16 SHT / 35 levels / 501 descriptors, 19 thbgm tracks, 3 demo replays); `TH09_SHOT` captures the app's own 640×480 RGBA frames for the title menu, Options, Key Config, difficulty/mode select, Story/Match character select, stage select, Music Room, Replay browser, Result rankings and the pending-game screen; post-game Result name entry and Replay save are covered by unit tests and wait on the gameplay result/replay-recorder trigger, driven by scripted `TH09_INPUT`.
+**Verification:** `cargo test` passes **183 unit tests + 12 CLI integration tests = 195 tests**; `cargo clippy --all-targets -- -D warnings` is warning-free. No game data is needed for any test (synthetic fixtures are built in-memory). Also smoke-tested against a real Japanese v1.50a ZIP: `tools/inspect_assets` parses all 256 archive members cleanly (59 ANM, 17 ECL, 15 STD, 30 MSG, 16 SHT / 35 levels / 501 descriptors, 19 thbgm tracks, 3 demo replays); `TH09_SHOT` captures the app's own 640×480 RGBA frames for the title menu, Options, Key Config, difficulty/mode select, Story/Match character select, stage select, Music Room, Replay browser, Result rankings and the pending-game screen; post-game Result name entry and Replay save are covered by unit tests and wait on the gameplay result/replay-recorder trigger, driven by scripted `TH09_INPUT`.
+
+## Pure-Rust dependency audit
+
+The Linux build resolves **173 crates** (down from 178 after removing `chrono` and
+`directories`). No native library is linked and no C/C++/asm source is compiled
+by the build:
+
+- **Self-written pure-Rust replacements:** `src/datetime.rs` (civil-time
+  conversion + TZif local-offset parser) replaces `chrono` and
+  `iana-time-zone`; `src/xdg.rs` (environment-only XDG base paths) replaces
+  `directories`/`dirs-sys` and its `libc` `getpwuid_r` fallback.
+- **Audio:** `oxisound-pulse` talks the PulseAudio native IPC protocol over a
+  Unix socket using the pure-Rust `pulseaudio` protocol crate. There is no
+  `libpulse`/`alsa-lib` dependency.
+- **Wayland/Vulkan:** `winit` + `wgpu` are pure Rust with dynamic loading of the
+  system Wayland/Vulkan libraries at runtime (`wayland-dlopen`, `ash`/`libloading`).
+  `wayland-sys` returns before `pkg-config` probing when `dlopen` is active, and
+  `wayland-backend`'s optional C `log_shim` is disabled; its `cc`/`pkg-config`
+  build-dependencies are pure-Rust Cargo helper crates and no C compiler is
+  invoked. `libc`/`dlib`/`libloading` are Rust FFI/dynamic-loader crates for OS
+  syscalls and drivers, not compiled C code.
+- **Data stack:** ANM/ECL/STD/MSG/SHT/archive, image (`png`/`zune-jpeg`),
+  font/text (`ab_glyph`/`ttf-parser`), WAV (`hound`), decompression
+  (`miniz_oxide`/`zlib-rs`) and hashing (`sha2`) are all pure Rust.
 
 ## Usage and controls
 

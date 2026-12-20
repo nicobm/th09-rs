@@ -185,7 +185,7 @@ pub fn headline(report: &str) -> &str {
 }
 
 fn now() -> String {
-    chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string()
+    crate::datetime::format_local_now()
 }
 
 #[cfg(test)]

@@ -133,8 +133,7 @@ pub fn user_install_paths() -> Result<InstallPaths, String> {
 
 /// The installed XDG data directory, if it exists and holds main content.
 pub fn installed_data_dir() -> Option<PathBuf> {
-    let base = directories::BaseDirs::new()?;
-    let dir = base.data_dir().join("th09-rs");
+    let dir = crate::xdg::data_home()?.join("th09-rs");
     crate::startup::is_game_dir(&dir).then_some(dir)
 }
 

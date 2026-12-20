@@ -300,7 +300,14 @@ Milestone M0 — **translation foundation** + M1 title menus/selection slice (cu
 - [x] Text rasteriser updated to TH09 `TextHelper` semantics (gentle falloff
       only for the shadowless path) and CJK font fallback order prefers static
       Regular faces (WenQuanYi / Droid) over Thin-default Noto VF.
-- [x] 180 unit tests + 12 CLI integration tests = 192 passing; clippy clean.
+- [x] 183 unit tests + 12 CLI integration tests = 195 passing; clippy clean.
+- [x] Pure-Rust dependency audit: replaced `chrono` with `src/datetime.rs`
+      (Gregorian civil conversion + TZif v1/v2/v3 local-offset parser) and
+      `directories` with `src/xdg.rs` (environment-only XDG base paths);
+      verified `oxisound-pulse`/`pulseaudio` are pure native-protocol Rust,
+      `wayland-sys`/`wayland-backend` use dynamic loading with no active C shim
+      and no C compiler invocation, and image/text/archive/audio crates are
+      pure Rust (173 crates resolved on Linux).
 - [x] Smoke-tested against a user-supplied Japanese v1.50a ZIP
       (`th09.dat` SHA-256 `73a344a2...5ea0`, `thbgm.dat` present): `verify`
       accepts it; `inspect_assets` parses all 256 archive entries — 59 ANM

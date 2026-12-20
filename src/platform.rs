@@ -200,15 +200,14 @@ impl Clock {
         self.epoch.elapsed().as_millis().min(u128::from(u64::MAX)) as u64
     }
     pub fn local_time(&self) -> LocalTime {
-        use chrono::{Datelike, Timelike};
-        let t = chrono::Local::now();
+        let t = crate::datetime::local_time_now();
         LocalTime {
-            year: t.year(),
-            month: t.month(),
-            day: t.day(),
-            hour: t.hour(),
-            minute: t.minute(),
-            second: t.second(),
+            year: t.year,
+            month: t.month,
+            day: t.day,
+            hour: t.hour,
+            minute: t.minute,
+            second: t.second,
         }
     }
 }

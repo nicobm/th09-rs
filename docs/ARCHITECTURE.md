@@ -13,6 +13,7 @@ formats ──► core ──► app (winit Wayland + wgpu + oxisound-pulse)
 
 | Module | Owns | Does not touch |
 | :--- | :--- | :--- |
+| `src/datetime.rs`, `src/xdg.rs` | Pure-Rust civil/TZif local time and environment-only XDG base-directory helpers (no chrono/directories/libc user lookup) | filesystem writes, C time APIs |
 | `src/formats` | Pure parsers/writers: PBGZ archive, cipher table, LZSS, `th09.cfg`, replay `T9RP`, `score.dat`, `thbgm.fmt`, ANM, ECL (corrected timeline/subroutine table order), STD, FrontMessage, SHT player shot descriptors, Shift-JIS, PNG/JPEG header dims | filesystem, GPU, audio, `unsafe` |
 | `src/core` | Platform-free logic: input/replay state, RNG, ZunTimer, priority chain, vectors/colors/angles, pinned math, `.std` background script/camera/fog, ANM VM, `AnmManager` draw/text runtime, `AsciiManager` screen text, `TitleScreen` state machine, `GameManagerState` (runtime fields, coordinate bounds, opponent-selection tables/logic), `core::player` (movement/options, SHT shot spawn/update callbacks, charge attack, collision regions/queries and damage helpers), session state | window, GPU, audio device, filesystem |
 | `src/out` | `Recorder`, `DrawCmd`, `ResCmd` command lists and texture handles | game state |

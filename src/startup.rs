@@ -25,8 +25,8 @@ pub fn soundfont_dirs() -> Vec<PathBuf> {
     .iter()
     .map(Into::into)
     .collect();
-    if let Some(base) = directories::BaseDirs::new() {
-        dirs.push(base.data_dir().join("soundfonts"));
+    if let Some(data_home) = crate::xdg::data_home() {
+        dirs.push(data_home.join("soundfonts"));
     }
     dirs
 }

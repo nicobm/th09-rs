@@ -29,8 +29,6 @@ vulkan = ["dep:winit", "dep:wgpu", "dep:pollster"]
 
 [dependencies]
 anyhow = "1.0.104"
-chrono = { version = "0.4", default-features = false, features = ["clock"] }
-directories = "6"
 env_logger = { version = "0.11.11", default-features = false, features = ["auto-color", "humantime"] }
 log = "0.4.34"
 pollster = { version = "1.0.1", optional = true }
