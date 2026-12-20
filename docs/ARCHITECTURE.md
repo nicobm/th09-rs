@@ -99,9 +99,11 @@ spawn requests for the EnemyManager pool. `core::enemy_manager` owns the
 128-slot enemy pool, spawn-template defaults, timeline/ECL spawn allocation,
 initial-context bank copy, initial ECL frame execution/failure, reward fields
 and gameplay-cleanup reset. It also owns the 256-entry schedule table,
-schedule runtime/timeline host, and manager-side schedule fetch/spawn drain. Enemy motion helpers translate `IntegrateMotion`,
-movement-bound clamping, world-position refresh, the post-ECL orbit/polar/
-interpolated movement modes and facing-script selection as `EclAnmEvent`s.
+schedule runtime/timeline host, and manager-side schedule fetch/spawn drain. Enemy motion helpers live on `EclRuntime` and are invoked at the end of every
+`RunEcl` frame: movement-bound clamp, IntegrateMotion, world-position refresh,
+orbit/polar/interpolated movement modes, facing-script selection as
+`EclAnmEvent`s, and shoot-interval ticking with pending-shot instruction
+dispatch into `EclBulletEvent`s.
 `core::bullet` owns bullet/laser descriptors, 18-slot transforms, laser
 runtime state and `EclBulletEvent` requests consumed by the future
 EtamaController; ECL opcodes 96–123 populate descriptors and emit spawn/clear

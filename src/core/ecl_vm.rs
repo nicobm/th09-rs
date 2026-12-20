@@ -17,6 +17,12 @@ use crate::formats::ecl::{EclFile, Instruction};
 
 const _: () = assert!(OPERAND_OPPOSING_PLAYER_INITIAL_STATE == 0x2775);
 
+pub(crate) const PRIMARY_MOVEMENT_MODE_MASK: u32 = 0x0000_0600;
+pub(crate) const PRIMARY_MOVEMENT_EASING_SHIFT: u32 = 11;
+pub(crate) const PRIMARY_MIRROR_MOVEMENT_X: u32 = 0x0000_8000;
+pub(crate) const PRIMARY_CLAMP_POSITION: u32 = 0x0001_0000;
+pub(crate) const SECONDARY_INTERACTION_TRIGGERED: u32 = 0x0000_1000;
+
 /// Per-frame supervisor timing inputs used by ECL timers and slot updates.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EclTiming {
@@ -593,10 +599,7 @@ fn execute_control_opcode(
     Step::Advance
 }
 
-const PRIMARY_MOVEMENT_MODE_MASK: u32 = 0x0000_0600;
 const PRIMARY_MOVEMENT_EASING_MASK: u32 = 0x0000_3800;
-const PRIMARY_MIRROR_MOVEMENT_X: u32 = 0x0000_8000;
-const PRIMARY_CLAMP_POSITION: u32 = 0x0001_0000;
 const PRIMARY_ALTERNATE_ANM_BANK: u32 = 0x8000_0000;
 const SECONDARY_NO_DEATH: u32 = 0x0000_0008;
 
@@ -1953,6 +1956,293 @@ fn execute_state_late_opcode(
     Step::Advance
 }
 
+impl EclRuntime {
+    /// `Enemy::ClampPositionToMovementBounds`.
+    pub fn clamp_position_to_movement_bounds(&mut self) {
+        if self.primary_flags & PRIMARY_CLAMP_POSITION == 0 {
+            return;
+        }
+        if self.position.x < self.movement_lower_bounds.x {
+            self.position.x = self.movement_lower_bounds.x;
+        } else if self.position.x > self.movement_upper_bounds.x {
+            self.position.x = self.movement_upper_bounds.x;
+        }
+        if self.position.y < self.movement_lower_bounds.y {
+            self.position.y = self.movement_lower_bounds.y;
+        } else if self.position.y > self.movement_upper_bounds.y {
+            self.position.y = self.movement_upper_bounds.y;
+        }
+    }
+
+    /// `Enemy::IntegrateMotion`.
+    pub fn integrate_motion(&mut self, framerate_multiplier: f32) {
+        let displacement = self.position - self.previous_position;
+        self.displacement_floats = displacement.to_array();
+        self.previous_position = self.position;
+        if self.secondary_flags & SECONDARY_INTERACTION_TRIGGERED != 0 {
+            self.position.x += framerate_multiplier * self.alternate_velocity.x;
+            self.position.y += framerate_multiplier * self.alternate_velocity.y;
+        } else {
+            if self.primary_flags & PRIMARY_MIRROR_MOVEMENT_X == 0 {
+                self.position.x += framerate_multiplier * self.velocity.x;
+            } else {
+                self.position.x -= framerate_multiplier * self.velocity.x;
+            }
+            self.position.y += framerate_multiplier * self.velocity.y;
+        }
+    }
+
+    /// World-position refresh used before/after the ECL and motion steps.
+    pub fn update_world_position(&mut self) {
+        self.world_position = self.position + self.position_offset;
+        self.world_position.z = 0.0;
+    }
+
+    /// `EnemyPostEclUpdateMovement` movement-mode integration.
+    pub fn update_movement_post_ecl(
+        &mut self,
+        game_manager: &GameManagerState,
+        timing: EclTiming,
+    ) {
+        let mode = (self.primary_flags & PRIMARY_MOVEMENT_MODE_MASK) >> 9;
+        match mode {
+            3 => {
+                self.orbit_angle = add_normalize_angle(
+                    self.orbit_angle,
+                    timing.framerate_multiplier * self.orbit_angular_velocity,
+                );
+                self.orbit_radius += game_manager.speed
+                    * self.radial_velocity
+                    * timing.framerate_multiplier;
+                let polar_x = cos_f(self.orbit_angle) * self.orbit_radius;
+                let polar_y = sin_f(self.orbit_angle) * self.orbit_radius;
+                self.velocity.x =
+                    polar_x + self.movement_origin.x - self.position.x;
+                self.velocity.y =
+                    polar_y + self.movement_origin.y - self.position.y;
+                self.movement_angle = atan2_f(self.velocity.y, self.velocity.x);
+                if self.movement_duration > 0 {
+                    self.movement_timer.decrement(
+                        game_manager.speed,
+                        timing.framerate_multiplier,
+                        timing.volatile_flags,
+                    );
+                    if self.movement_timer.current <= 0 {
+                        self.primary_flags &= !PRIMARY_MOVEMENT_MODE_MASK;
+                    }
+                }
+            }
+            1 => {
+                self.movement_angle = add_normalize_angle(
+                    self.movement_angle,
+                    timing.framerate_multiplier * self.angular_velocity,
+                );
+                self.speed += timing.framerate_multiplier * self.acceleration;
+                self.velocity.x = cos_f(self.movement_angle) * self.speed;
+                self.velocity.y = sin_f(self.movement_angle) * self.speed;
+                self.velocity.z = 0.0;
+                if self.movement_duration > 0 {
+                    self.movement_timer.decrement_i(
+                        1,
+                        timing.framerate_multiplier,
+                        timing.volatile_flags,
+                    );
+                    if self.movement_timer.current <= 0 {
+                        self.primary_flags &= !PRIMARY_MOVEMENT_MODE_MASK;
+                    }
+                }
+            }
+            2 => {
+                self.movement_timer.decrement_i(
+                    1,
+                    timing.framerate_multiplier,
+                    timing.volatile_flags,
+                );
+                let mut progress =
+                    1.0 - self.movement_timer.sub_frame / self.movement_duration as f32;
+                if progress < 0.0 {
+                    progress = 0.0;
+                }
+                let movement_flags = self.primary_flags;
+                let easing = (movement_flags >> PRIMARY_MOVEMENT_EASING_SHIFT) & 7;
+                match easing {
+                    1 => progress *= progress,
+                    2 => progress = progress * progress * progress,
+                    3 => progress = progress * progress * progress * progress,
+                    4 => {
+                        progress = 1.0 - progress;
+                        progress *= progress;
+                        progress = 1.0 - progress;
+                    }
+                    5 => {
+                        progress = 1.0 - progress;
+                        progress = progress * progress * progress;
+                        progress = 1.0 - progress;
+                    }
+                    6 => {
+                        progress = 1.0 - progress;
+                        progress =
+                            progress * progress * progress * progress;
+                        progress = 1.0 - progress;
+                    }
+                    _ => {}
+                }
+                self.velocity = self.movement_origin
+                    + Float3::from_array(self.movement_delta_floats) * progress
+                    - self.position;
+                if movement_flags & PRIMARY_MIRROR_MOVEMENT_X != 0 {
+                    self.velocity.x = -self.velocity.x;
+                }
+                self.movement_angle = atan2_f(self.velocity.y, self.velocity.x);
+                if self.movement_timer.current <= 0 {
+                    self.primary_flags &= !PRIMARY_MOVEMENT_MODE_MASK;
+                    self.position = self.movement_origin
+                        + Float3::from_array(self.movement_delta_floats);
+                    self.velocity = Float3::default();
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// `EnemyPostEclUpdateShotAndAnm` facing-script selection.
+    pub fn update_facing_anm(&mut self) {
+        if self.life <= 0 || self.move_left_anm < 0 {
+            return;
+        }
+        let mut horizontal_velocity = self.velocity.x;
+        if self.primary_flags & PRIMARY_MIRROR_MOVEMENT_X != 0 {
+            horizontal_velocity = -horizontal_velocity;
+        }
+        let direction: i32 = if horizontal_velocity < -0.01 {
+            1
+        } else if horizontal_velocity > 0.01 {
+            2
+        } else {
+            0
+        };
+        if self.anm_direction as u8 == direction as u8 {
+            return;
+        }
+        let alternate = self.primary_flags & 0x8000_0000 != 0;
+        let script = match direction {
+            0 => {
+                if self.anm_direction as u8 == 0xFF {
+                    self.idle_initial_anm
+                } else if self.anm_direction == 1 {
+                    self.idle_from_left_anm
+                } else {
+                    self.idle_from_right_anm
+                }
+            }
+            1 => self.move_left_anm,
+            2 => self.move_right_anm,
+            _ => self.move_left_anm,
+        };
+        self.anm_events.push(EclAnmEvent::SetMainScript {
+            alternate,
+            script: i32::from(script),
+        });
+        self.anm_direction = direction as i8;
+    }
+
+    /// `EnemyPostEclUpdateShotAndAnm`: shot interval trigger plus facing ANM.
+    pub fn update_shot_and_anm_post_ecl(
+        &mut self,
+        game_manager: &GameManagerState,
+        rng: &mut Rng,
+        timing: EclTiming,
+    ) {
+        if self.life <= 0 {
+            return;
+        }
+        if self.shoot_interval_frames > 0 {
+            self.shoot_interval_timer.tick(timing.framerate_multiplier);
+            if self.shoot_interval_timer.current >= self.shoot_interval_frames {
+                self.dispatch_pending_shot_instruction(rng, game_manager);
+                self.shoot_interval_timer.set_current(0);
+            }
+        }
+        self.update_facing_anm();
+    }
+
+    fn dispatch_pending_shot_instruction(
+        &mut self,
+        rng: &mut Rng,
+        game_manager: &GameManagerState,
+    ) {
+        let bytes = self.pending_shot_instruction;
+        let u16_at = |off: usize| -> u16 {
+            u16::from_le_bytes([bytes[off], bytes[off + 1]])
+        };
+        let i16_at = |off: usize| -> i16 { u16_at(off) as i16 };
+        let u32_at = |off: usize| -> u32 {
+            u32::from_le_bytes([bytes[off], bytes[off + 1], bytes[off + 2], bytes[off + 3]])
+        };
+        let i32_at = |off: usize| -> i32 { u32_at(off).cast_signed() };
+        let f32_at = |off: usize| -> f32 { f32::from_bits(u32_at(off)) };
+        let opcode = i16::from_le_bytes([bytes[4], bytes[5]]);
+        let mask = u16_at(10);
+        let bit = |index: usize| -> bool { index < 16 && (mask & (1u16 << index)) != 0 };
+        let mut descriptor = self.bullet_descriptor.clone();
+        descriptor.position = self.world_position + self.shoot_offset;
+        let raw_bullet_type = i16_at(12);
+        descriptor.bullet_type = if bit(0) {
+            self.resolve_int(i32::from(raw_bullet_type), rng, game_manager) as i16
+        } else {
+            raw_bullet_type
+        };
+        descriptor.aim_mode = (opcode - 96) as u16;
+        let raw_count1 = i32_at(16);
+        descriptor.count1 = if bit(2) {
+            self.resolve_int(raw_count1, rng, game_manager) as i16
+        } else {
+            raw_count1 as i16
+        };
+        let raw_count2 = i32_at(20);
+        descriptor.count2 = if bit(3) {
+            self.resolve_int(raw_count2, rng, game_manager) as i16
+        } else {
+            raw_count2 as i16
+        };
+        let raw_angle = f32_at(32);
+        descriptor.angle = if bit(6) {
+            self.resolve_float(raw_angle, rng, game_manager)
+        } else {
+            raw_angle
+        };
+        let raw_speed1 = f32_at(24);
+        descriptor.speed1 = if bit(4) {
+            self.resolve_float(raw_speed1, rng, game_manager)
+        } else {
+            raw_speed1
+        };
+        let raw_angle_step = f32_at(36);
+        descriptor.angle_step = if bit(7) {
+            self.resolve_float(raw_angle_step, rng, game_manager)
+        } else {
+            raw_angle_step
+        };
+        let raw_speed2 = f32_at(28);
+        descriptor.speed2 = if bit(5) {
+            self.resolve_float(raw_speed2, rng, game_manager)
+        } else {
+            raw_speed2
+        };
+        descriptor.unknown_1fa = 0;
+        descriptor.transform_flags = u32_at(40);
+        let raw_color = i32::from(i16_at(14));
+        descriptor.color = if bit(1) {
+            self.resolve_int(raw_color, rng, game_manager) as i16
+        } else {
+            raw_color as i16
+        };
+        self.bullet_descriptor = descriptor.clone();
+        self.bullet_events
+            .push(EclBulletEvent::SpawnBulletPattern { descriptor });
+    }
+}
+
 fn update_interpolation_slots(
     runtime: &mut EclRuntime,
     timing: &EclTiming,
@@ -2100,6 +2390,8 @@ impl EclRuntime {
                         break;
                     }
                     Step::ReturnFromMain => {
+                        self.update_movement_post_ecl(game_manager, timing);
+                        self.update_shot_and_anm_post_ecl(game_manager, rng, timing);
                         return 0;
                     }
                     Step::Terminate => {
@@ -2118,6 +2410,8 @@ impl EclRuntime {
                 timing.framerate_multiplier,
                 timing.volatile_flags,
             );
+            self.update_movement_post_ecl(game_manager, timing);
+            self.update_shot_and_anm_post_ecl(game_manager, rng, timing);
             return 0;
         }
     }
@@ -3057,6 +3351,63 @@ mod tests {
         assert!(rt.host_events.contains(&EclHostEvent::RemoveAllBullets { mode: 4 }));
         assert!(rt.host_events.contains(&EclHostEvent::SetTimelineSpawnsSuppressed { value: 9 }));
         assert!(rt.host_events.contains(&EclHostEvent::TriggerSideOwnerState { side_category: 2 }));
+    }
+
+    #[test]
+    fn run_ecl_applies_post_movement_and_facing_update() {
+        let program_ins = vec![
+            Ins::new(0, 65, &[fbits(0.0), fbits(2.0)]),
+            Ins::new(1, 1, &[]),
+        ];
+        let mut program = build_ecl(&[program_ins]);
+        let mut rt = EclRuntime::default();
+        rt.life = 10;
+        rt.move_left_anm = 5;
+        rt.move_right_anm = 6;
+        rt.idle_initial_anm = 4;
+        rt.anm_direction = -1;
+        init_sub(&mut rt, &program, 0);
+        let (mut gm, mut rng) = defaults();
+        assert_eq!(rt.run_ecl(&mut program, &mut gm, &mut rng, EclTiming::default()), 0);
+        assert!((rt.velocity.x - 2.0).abs() < 1e-6);
+        assert_eq!(rt.velocity.z, 0.0);
+        assert_eq!(rt.anm_direction, 2);
+        assert!(rt.anm_events.contains(&EclAnmEvent::SetMainScript {
+            alternate: false,
+            script: 6
+        }));
+    }
+
+    #[test]
+    fn run_ecl_ticks_shoot_interval_and_dispatches_pending_shot() {
+        let shot_args = pack_shot_args(2, 1, 3, 1, 1.25, 0.0, 0.5, 0.1, 0x44);
+        let program_ins = vec![
+            Ins::new(0, 107, &[]),
+            Ins::new(0, 105, &[1]),
+            Ins::new(0, 96, &shot_args),
+            Ins::new(1, 1, &[]),
+        ];
+        let mut program = build_ecl(&[program_ins]);
+        let mut rt = EclRuntime::default();
+        rt.life = 10;
+        rt.position = Float3::new(1.0, 2.0, 0.0);
+        init_sub(&mut rt, &program, 0);
+        let (mut gm, mut rng) = defaults();
+        assert_eq!(rt.run_ecl(&mut program, &mut gm, &mut rng, EclTiming::default()), 0);
+        assert_eq!(rt.bullet_events.len(), 1);
+        let EclBulletEvent::SpawnBulletPattern { descriptor } = &rt.bullet_events[0] else {
+            return;
+        };
+        assert_eq!(descriptor.bullet_type, 2);
+        assert_eq!(descriptor.color, 1);
+        assert_eq!(descriptor.count1, 3);
+        assert_eq!(descriptor.count2, 1);
+        assert_eq!(descriptor.speed1, 1.25);
+        assert_eq!(descriptor.angle, 0.5);
+        assert_eq!(descriptor.angle_step, 0.1);
+        assert_eq!(descriptor.transform_flags, 0x44);
+        assert_eq!(descriptor.position, Float3::new(1.0, 2.0, 0.0));
+        assert_eq!(rt.shoot_interval_timer.current, 0);
     }
 
 }

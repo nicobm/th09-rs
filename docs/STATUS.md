@@ -98,6 +98,11 @@ Milestone M0 — **translation foundation** + M1 title menus/selection slice (cu
       timeline selection with 200-frame delay and special-attack threshold,
       active-timeline execution with spawn consumption into the real 128-slot
       pool, and next-schedule fetch with high-bit mirror flag/timer reset.
+- [x] RunEcl post-ECL callbacks wired into `EclRuntime`: movement-bound clamp,
+      IntegrateMotion, world-position refresh, orbit/polar/interpolated
+      movement modes, facing ANM selection, and shoot-interval timer tick with
+      pending 0x2C shot instruction decoding/dispatch into bullet events;
+      `Enemy` movement/facing methods now delegate to the shared runtime.
 - [x] `core::ecl_runtime`: EclContext/EclInterpolationSlot/EclRuntime state,
       EclManager::InitializeSubroutine, ResolveInt/ResolveFloat over all
       operand IDs (local/enemy/call/extra/shared banks, positions, movement,
@@ -174,7 +179,7 @@ Milestone M0 — **translation foundation** + M1 title menus/selection slice (cu
 - [x] Text rasteriser updated to TH09 `TextHelper` semantics (gentle falloff
       only for the shadowless path) and CJK font fallback order prefers static
       Regular faces (WenQuanYi / Droid) over Thin-default Noto VF.
-- [x] 137 unit tests + 12 CLI integration tests = 149 passing; clippy clean.
+- [x] 139 unit tests + 12 CLI integration tests = 151 passing; clippy clean.
 - [x] Smoke-tested against a user-supplied Japanese v1.50a ZIP
       (`th09.dat` SHA-256 `73a344a2...5ea0`, `thbgm.dat` present): `verify`
       accepts it; `inspect_assets` parses all 256 archive entries — 59 ANM

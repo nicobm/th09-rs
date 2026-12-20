@@ -1,9 +1,8 @@
 //! Enemy spawn pool and lifecycle foundation (`EnemyManager::Initialize`,
 //! `ResetForGameplayCleanup`, `SpawnEnemy`, `SpawnEnemyRecord`).
 
-use crate::core::ecl_runtime::{EclAnmEvent, EclContext, EclRuntime};
-use crate::core::ecl_vm::{add_normalize_angle, EclTiming};
-use crate::core::fmath::{atan2_f, cos_f, sin_f};
+use crate::core::ecl_runtime::{EclContext, EclRuntime};
+use crate::core::ecl_vm::EclTiming;
 use crate::core::enemy_timeline::{
     EnemyScheduleRuntime, EnemyTimelineHost, EnemyTimelineSpawn,
     ENEMY_TIMELINE_INITIAL_DELAY,
@@ -17,12 +16,6 @@ use crate::formats::ecl::EclFile;
 pub const ENEMY_PHYSICAL_SLOTS: usize = 129;
 pub const ENEMY_ACTIVE_SLOTS: usize = ENEMY_PHYSICAL_SLOTS - 1;
 pub const ENEMY_FAILURE_SENTINEL_INDEX: usize = ENEMY_ACTIVE_SLOTS;
-
-const PRIMARY_MOVEMENT_MODE_MASK: u32 = 0x0000_0600;
-const PRIMARY_MOVEMENT_EASING_SHIFT: u32 = 11;
-const PRIMARY_MIRROR_MOVEMENT_X: u32 = 0x0000_8000;
-const PRIMARY_CLAMP_POSITION: u32 = 0x0001_0000;
-const SECONDARY_INTERACTION_TRIGGERED: u32 = 0x0000_1000;
 
 /// One enemy pool record. Runtime ECL/operand state lives in `runtime`; the
 /// spawn/reward fields that are not ECL operands yet live alongside it.
@@ -117,45 +110,17 @@ impl Enemy {
 
     /// `Enemy::ClampPositionToMovementBounds`.
     pub fn clamp_position_to_movement_bounds(&mut self) {
-        if self.runtime.primary_flags & PRIMARY_CLAMP_POSITION == 0 {
-            return;
-        }
-        let runtime = &mut self.runtime;
-        if runtime.position.x < runtime.movement_lower_bounds.x {
-            runtime.position.x = runtime.movement_lower_bounds.x;
-        } else if runtime.position.x > runtime.movement_upper_bounds.x {
-            runtime.position.x = runtime.movement_upper_bounds.x;
-        }
-        if runtime.position.y < runtime.movement_lower_bounds.y {
-            runtime.position.y = runtime.movement_lower_bounds.y;
-        } else if runtime.position.y > runtime.movement_upper_bounds.y {
-            runtime.position.y = runtime.movement_upper_bounds.y;
-        }
+        self.runtime.clamp_position_to_movement_bounds();
     }
 
     /// `Enemy::IntegrateMotion`.
     pub fn integrate_motion(&mut self, framerate_multiplier: f32) {
-        let runtime = &mut self.runtime;
-        let displacement = runtime.position - runtime.previous_position;
-        runtime.displacement_floats = displacement.to_array();
-        runtime.previous_position = runtime.position;
-        if runtime.secondary_flags & SECONDARY_INTERACTION_TRIGGERED != 0 {
-            runtime.position.x += framerate_multiplier * runtime.alternate_velocity.x;
-            runtime.position.y += framerate_multiplier * runtime.alternate_velocity.y;
-        } else {
-            if runtime.primary_flags & PRIMARY_MIRROR_MOVEMENT_X == 0 {
-                runtime.position.x += framerate_multiplier * runtime.velocity.x;
-            } else {
-                runtime.position.x -= framerate_multiplier * runtime.velocity.x;
-            }
-            runtime.position.y += framerate_multiplier * runtime.velocity.y;
-        }
+        self.runtime.integrate_motion(framerate_multiplier);
     }
 
     /// World-position refresh used before/after the ECL and motion steps.
     pub fn update_world_position(&mut self) {
-        self.runtime.world_position = self.runtime.position + self.runtime.position_offset;
-        self.runtime.world_position.z = 0.0;
+        self.runtime.update_world_position();
     }
 
     /// `EnemyPostEclUpdateMovement` movement-mode integration (mode 0..3).
@@ -164,151 +129,12 @@ impl Enemy {
         game_manager: &GameManagerState,
         timing: EclTiming,
     ) {
-        let mode = (self.runtime.primary_flags & PRIMARY_MOVEMENT_MODE_MASK) >> 9;
-        match mode {
-            3 => {
-                let runtime = &mut self.runtime;
-                runtime.orbit_angle = add_normalize_angle(
-                    runtime.orbit_angle,
-                    timing.framerate_multiplier * runtime.orbit_angular_velocity,
-                );
-                runtime.orbit_radius += game_manager.speed
-                    * runtime.radial_velocity
-                    * timing.framerate_multiplier;
-                let polar_x = cos_f(runtime.orbit_angle) * runtime.orbit_radius;
-                let polar_y = sin_f(runtime.orbit_angle) * runtime.orbit_radius;
-                runtime.velocity.x =
-                    polar_x + runtime.movement_origin.x - runtime.position.x;
-                runtime.velocity.y =
-                    polar_y + runtime.movement_origin.y - runtime.position.y;
-                runtime.movement_angle = atan2_f(runtime.velocity.y, runtime.velocity.x);
-                if runtime.movement_duration > 0 {
-                    runtime.movement_timer.decrement(
-                        game_manager.speed,
-                        timing.framerate_multiplier,
-                        timing.volatile_flags,
-                    );
-                    if runtime.movement_timer.current <= 0 {
-                        runtime.primary_flags &= !PRIMARY_MOVEMENT_MODE_MASK;
-                    }
-                }
-            }
-            1 => {
-                let runtime = &mut self.runtime;
-                runtime.movement_angle = add_normalize_angle(
-                    runtime.movement_angle,
-                    timing.framerate_multiplier * runtime.angular_velocity,
-                );
-                runtime.speed += timing.framerate_multiplier * runtime.acceleration;
-                runtime.velocity.x = cos_f(runtime.movement_angle) * runtime.speed;
-                runtime.velocity.y = sin_f(runtime.movement_angle) * runtime.speed;
-                runtime.velocity.z = 0.0;
-                if runtime.movement_duration > 0 {
-                    runtime.movement_timer.decrement_i(
-                        1,
-                        timing.framerate_multiplier,
-                        timing.volatile_flags,
-                    );
-                    if runtime.movement_timer.current <= 0 {
-                        runtime.primary_flags &= !PRIMARY_MOVEMENT_MODE_MASK;
-                    }
-                }
-            }
-            2 => {
-                let runtime = &mut self.runtime;
-                runtime.movement_timer.decrement_i(
-                    1,
-                    timing.framerate_multiplier,
-                    timing.volatile_flags,
-                );
-                let mut progress = 1.0
-                    - runtime.movement_timer.sub_frame / runtime.movement_duration as f32;
-                if progress < 0.0 {
-                    progress = 0.0;
-                }
-                let movement_flags = runtime.primary_flags;
-                let easing =
-                    (movement_flags >> PRIMARY_MOVEMENT_EASING_SHIFT) & 7;
-                match easing {
-                    1 => progress *= progress,
-                    2 => progress = progress * progress * progress,
-                    3 => progress = progress * progress * progress * progress,
-                    4 => {
-                        progress = 1.0 - progress;
-                        progress *= progress;
-                        progress = 1.0 - progress;
-                    }
-                    5 => {
-                        progress = 1.0 - progress;
-                        progress = progress * progress * progress;
-                        progress = 1.0 - progress;
-                    }
-                    6 => {
-                        progress = 1.0 - progress;
-                        progress =
-                            progress * progress * progress * progress;
-                        progress = 1.0 - progress;
-                    }
-                    _ => {}
-                }
-                runtime.velocity = runtime.movement_origin
-                    + Float3::from_array(runtime.movement_delta_floats) * progress
-                    - runtime.position;
-                if movement_flags & PRIMARY_MIRROR_MOVEMENT_X != 0 {
-                    runtime.velocity.x = -runtime.velocity.x;
-                }
-                runtime.movement_angle = atan2_f(runtime.velocity.y, runtime.velocity.x);
-                if runtime.movement_timer.current <= 0 {
-                    runtime.primary_flags &= !PRIMARY_MOVEMENT_MODE_MASK;
-                    runtime.position = runtime.movement_origin
-                        + Float3::from_array(runtime.movement_delta_floats);
-                    runtime.velocity = Float3::default();
-                }
-            }
-            _ => {}
-        }
+        self.runtime.update_movement_post_ecl(game_manager, timing);
     }
 
     /// `EnemyPostEclUpdateShotAndAnm` facing-script selection portion.
     pub fn update_facing_anm(&mut self) {
-        if self.runtime.life <= 0 || self.runtime.move_left_anm < 0 {
-            return;
-        }
-        let mut horizontal_velocity = self.runtime.velocity.x;
-        if self.runtime.primary_flags & PRIMARY_MIRROR_MOVEMENT_X != 0 {
-            horizontal_velocity = -horizontal_velocity;
-        }
-        let direction: i32 = if horizontal_velocity < -0.01 {
-            1
-        } else if horizontal_velocity > 0.01 {
-            2
-        } else {
-            0
-        };
-        if self.runtime.anm_direction as u8 == direction as u8 {
-            return;
-        }
-        let alternate =
-            self.runtime.primary_flags & 0x8000_0000 != 0;
-        let script = match direction {
-            0 => {
-                if self.runtime.anm_direction as u8 == 0xFF {
-                    self.runtime.idle_initial_anm
-                } else if self.runtime.anm_direction == 1 {
-                    self.runtime.idle_from_left_anm
-                } else {
-                    self.runtime.idle_from_right_anm
-                }
-            }
-            1 => self.runtime.move_left_anm,
-            2 => self.runtime.move_right_anm,
-            _ => self.runtime.move_left_anm,
-        };
-        self.runtime.anm_events.push(EclAnmEvent::SetMainScript {
-            alternate,
-            script: i32::from(script),
-        });
-        self.runtime.anm_direction = direction as i8;
+        self.runtime.update_facing_anm();
     }
 }
 
@@ -557,6 +383,12 @@ impl EnemyManager {
 #[allow(clippy::field_reassign_with_default)]
 mod tests {
     use super::*;
+    use crate::core::ecl_runtime::EclAnmEvent;
+    use crate::core::ecl_vm::{
+        PRIMARY_CLAMP_POSITION, PRIMARY_MIRROR_MOVEMENT_X,
+        SECONDARY_INTERACTION_TRIGGERED,
+    };
+    use crate::core::fmath::{atan2_f, cos_f, sin_f};
     use crate::formats::ecl::operand::LOCAL_INT_0;
 
     struct Ins {
