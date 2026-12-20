@@ -425,6 +425,53 @@ impl AnmManager {
     }
 }
 
+impl AnmManager {
+    /// Draw one ASCII font glyph (`largeText` with anchor 3 / DrawNoRotation
+    /// rounding) from `ascii.anm` entry 0 at a screen position.
+    pub fn draw_ascii_glyph(
+        &self,
+        slot: usize,
+        sprite_index: usize,
+        pos: crate::core::types::Float3,
+        scale: crate::core::types::Float2,
+        color: u32,
+        rec: &mut Recorder,
+    ) {
+        let alpha = ((color >> 24) & 0xFF) as u8;
+        if alpha == 0 {
+            return;
+        }
+        let Some(anm_slot) = self.slots.get(slot).and_then(Option::as_ref) else {
+            return;
+        };
+        let Some(sprite) = anm_slot.file.sprites.get(sprite_index) else {
+            return;
+        };
+        let Some(tex) = anm_slot.textures.get(sprite.tex_entry).and_then(|t| *t) else {
+            return;
+        };
+        let rgba = [
+            ((color >> 16) & 0xFF) as u8,
+            ((color >> 8) & 0xFF) as u8,
+            (color & 0xFF) as u8,
+            alpha,
+        ];
+        let half_w = sprite.width_px * scale.x;
+        let half_h = sprite.height_px * scale.y;
+        let rnd = |v: f32| v.round_ties_even() - 0.5;
+        let (x0, x1, y0, y1) = (
+            rnd(pos.x),
+            rnd(pos.x + half_w),
+            rnd(pos.y),
+            rnd(pos.y + half_h),
+        );
+        let corners = [[x0, y0], [x1, y0], [x0, y1], [x1, y1]];
+        let (u0, u1, v0, v1) = (sprite.uv[0], sprite.uv[2], sprite.uv[1], sprite.uv[3]);
+        let uvs = [[u0, v0], [u1, v0], [u0, v1], [u1, v1]];
+        rec.quad(tex, Blend::Alpha, corners, uvs, rgba);
+    }
+}
+
 impl std::fmt::Debug for AnmManager {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("AnmManager")

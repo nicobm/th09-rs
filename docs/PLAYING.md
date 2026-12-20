@@ -11,7 +11,7 @@ required.
 > select, Match character/stage select, with BGM/SFX and menu VM animations.
 > Confirming a game reaches a pending-game summary screen for now (the
 > GameManager/ECL gameplay runtime is the next translation step). The Music
-> Room is playable; Replay and Player Data title subscreens are still pending.
+> Room and Replay browser are playable; Player Data/Result is still pending.
 
 ## Install
 
@@ -79,7 +79,10 @@ cancel again to return to the main menu. Character select uses Left/Right
 change life settings, confirm with Z/J/Enter, and cancel to step back.
 In the Music Room, Up/Down selects a track, Z/J/Enter plays it, Q pauses,
 R restarts the selected track, Focus fades the music and cancel returns to the
-title. The pending-game screen returns to the title with Esc (or Bomb).
+title. In the Replay browser, arrows/directions move among 50 slots (Left/Right
+jump columns), confirm opens the stage list for that replay, confirm again
+starts replay handoff, and cancel steps back. The pending-game screen returns
+to the title with Esc (or Bomb).
 Main-menu Quit exits the application.
 
 Gamepads: two Linux `/dev/input/js*` controllers are supported with an Xbox

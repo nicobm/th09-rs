@@ -6,12 +6,14 @@
 
 use crate::audio::audio::{Audio, AudioConfig};
 use crate::core::anm_manager::AnmManager;
+use crate::core::ascii::ASCII_ANM_SLOT;
 use crate::core::game::Session;
 use crate::core::game_manager::GameManagerState;
 use crate::core::title::{
     RESULT_TEXT_ANM_SLOT, TEXT_ANM_SLOT, TITLE_ANM_SLOT, TitleEvent, TitleScreen,
 };
 use crate::formats::cfg::GameConfig;
+use crate::formats::replay::Replay;
 use crate::formats::score::ScoreData;
 use crate::formats::sjis;
 use crate::out::drawlist::{Recorder, Renderer as _, SCREEN_H, SCREEN_W, TexId, TextCmd};
@@ -111,6 +113,7 @@ async fn load(
     let mut manager = AnmManager::new();
     for (slot, path) in [
         (TEXT_ANM_SLOT, "text.anm"),
+        (ASCII_ANM_SLOT, "ascii.anm"),
         (TITLE_ANM_SLOT, "title01.anm"),
         (RESULT_TEXT_ANM_SLOT, "resulttext.anm"),
     ] {
@@ -134,6 +137,7 @@ async fn load(
         Err(e) => log::warn!("sprt/musiccmt.txt: {e}"),
     }
 
+    title.set_replay_slots(load_replay_slots(&data.dir));
     let input_script = settings.input.as_deref().and_then(|s| {
         let parsed = InputScript::parse(s);
         if parsed.is_none() {
@@ -460,6 +464,43 @@ fn game_event(el: &ActiveEventLoop, r: &mut Running, window: &Arc<Window>, ev: &
         },
         _ => {}
     }
+}
+
+fn load_replay_slots(dir: &std::path::Path) -> Vec<(usize, String, Replay)> {
+    let replay_dir = dir.join("replay");
+    let mut out = Vec::new();
+    for i in 0..25usize {
+        let name = format!("th9_{:02}.rpy", i + 1);
+        let path = replay_dir.join(&name);
+        let Ok(bytes) = std::fs::read(&path) else {
+            continue;
+        };
+        match Replay::parse(&bytes) {
+            Ok(replay) => out.push((i, format!("./replay/{name}"), replay)),
+            Err(e) => log::warn!("{name}: {e}"),
+        }
+    }
+    let mut user = Vec::new();
+    if let Ok(read_dir) = std::fs::read_dir(&replay_dir) {
+        for entry in read_dir.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name.len() == 14 && name.starts_with("th9_ud") && name.ends_with(".rpy") {
+                user.push(name);
+            }
+        }
+    }
+    user.sort();
+    for (user_index, name) in user.into_iter().take(25).enumerate() {
+        let path = replay_dir.join(&name);
+        let Ok(bytes) = std::fs::read(&path) else {
+            continue;
+        };
+        match Replay::parse(&bytes) {
+            Ok(replay) => out.push((25 + user_index, format!("./replay/{name}"), replay)),
+            Err(e) => log::warn!("{name}: {e}"),
+        }
+    }
+    out
 }
 
 fn reset_to_title(r: &mut Running) {

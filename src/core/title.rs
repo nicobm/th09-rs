@@ -7,11 +7,13 @@
 
 use crate::core::anm_manager::AnmManager;
 use crate::core::anmvm::{AnmVm, B, F_DRAW_ENABLED, G, R, SLOT_POS, SLOT_RGB1};
+use crate::core::ascii::AsciiManager;
 use crate::core::game_manager::GameManagerState;
 use crate::core::input::{DOWN, FOCUS, LEFT, RIGHT, UP};
 use crate::core::rng::Rng;
 use crate::core::types::Float3;
 use crate::formats::cfg::{ControllerBinding, GameConfig};
+use crate::formats::replay::Replay;
 use crate::formats::score::ScoreData;
 use crate::formats::sjis;
 use crate::out::drawlist::Recorder;
@@ -115,6 +117,43 @@ const TITLE_BGM_NOT_UNLOCKED_WARNING: [&str; 8] = [
     " ",
 ];
 
+const TITLE_REPLAY_CHARACTER_NAMES: [&str; 17] = [
+    "Reimu   ",
+    "Marisa  ",
+    "Sakuya  ",
+    "Youmu   ",
+    "Reisen  ",
+    "Cirno   ",
+    "Lyrica",
+    "Mystia  ",
+    "Tewi    ",
+    "Yuka    ",
+    "Aya     ",
+    "Medicine",
+    "Komachi ",
+    "Sikieiki",
+    "Marlin  ",
+    "Lunasa  ",
+    "     ",
+];
+
+const TITLE_REPLAY_DIFFICULTY_NAMES: [&str; 5] = [
+    "Easy   ",
+    "Normal ",
+    "Hard   ",
+    "Lunatic",
+    "Extra  ",
+];
+
+const TITLE_REPLAY_MODE_NAMES: [&str; 2] = ["Story Mode", "Extra Mode"];
+
+const TITLE_REPLAY_MATCH_NAMES: [&str; 4] = [
+    "Human vs Human",
+    "Human vs Com",
+    "Com vs Human",
+    "Com vs Com",
+];
+
 /// One `sprt/musiccmt.txt` descriptor.  `path`/`title` keep vanilla Shift-JIS
 /// bytes so formatting into the 512×512 text strips matches the original.
 #[derive(Clone, Debug, Default)]
@@ -183,6 +222,11 @@ pub struct TitleScreen {
     pub music_selected_song_index: i32,
     pub music_listing_offset: i32,
     pub music_paused: i32,
+    pub ascii: AsciiManager,
+    pub replay_slots: Vec<Option<Replay>>,
+    pub replay_paths: Vec<Option<String>>,
+    pub selected_replay: i32,
+    pub replay_slot_count: i32,
 }
 
 impl TitleScreen {
@@ -230,6 +274,11 @@ impl TitleScreen {
             music_selected_song_index: 0,
             music_listing_offset: 0,
             music_paused: 0,
+            ascii: AsciiManager::new(),
+            replay_slots: vec![None; 50],
+            replay_paths: vec![None; 50],
+            selected_replay: 0,
+            replay_slot_count: 50,
         };
         title.current_screen = TITLE_SCREEN_START_MENU;
         title.previous_screen = 0;
@@ -273,6 +322,25 @@ impl TitleScreen {
         self.state_timer2 = 0;
         self.current_screen_state = TITLE_SUBSCREEN_STATE_INIT;
         self.screen_frame_counter = 0;
+    }
+
+    /// Populate the 50 replay menu slots from app-provided parsed files
+    /// (0..24 fixed `replay/th9_NN.rpy`, 25..49 `th9_ud????.rpy`).
+    pub fn set_replay_slots(&mut self, slots: Vec<(usize, String, Replay)>) {
+        self.replay_slots = vec![None; 50];
+        self.replay_paths = vec![None; 50];
+        for (index, path, replay) in slots {
+            if index < 50
+                && let (Some(slot), Some(path_slot)) = (
+                    self.replay_slots.get_mut(index),
+                    self.replay_paths.get_mut(index),
+                )
+            {
+                *slot = Some(replay);
+                *path_slot = Some(path);
+            }
+        }
+        self.replay_slot_count = 50;
     }
 
     /// Load `sprt/musiccmt.txt` into the Music Room track descriptors,
@@ -463,6 +531,12 @@ impl TitleScreen {
             TITLE_SCREEN_NETWORK_LOBBY => {
                 self.update_screen16(manager, inputs, config, score, rng, events)
             }
+            TITLE_SCREEN_REPLAY_MENU => self.on_update_replay_menu(
+                manager,
+                inputs.shared(),
+                config,
+                events,
+            ),
             TITLE_SCREEN_MUSIC_ROOM => self.on_update_music_room(
                 manager,
                 inputs.shared(),
@@ -535,6 +609,16 @@ impl TitleScreen {
         )
     }
 
+    fn on_update_replay_menu(
+        &mut self,
+        manager: &mut AnmManager,
+        input: &crate::core::input::ReplayInputState,
+        config: &GameConfig,
+        events: &mut Vec<TitleEvent>,
+    ) -> i32 {
+        switch_replay_menu(self, manager, input, config, events)
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn on_update_music_room(
         &mut self,
@@ -592,6 +676,7 @@ impl TitleScreen {
         if self.chain_state != 0 {
             return;
         }
+        self.ascii.reset_strings();
         manager.draw_surface(0, rec);
         for vm in &mut self.vms {
             if manager.sprite_has_texture(vm) {
@@ -619,6 +704,10 @@ impl TitleScreen {
                     manager.draw_no_rotation(vm, rec);
                 }
             }
+        }
+        if self.current_screen == TITLE_SCREEN_REPLAY_MENU {
+            draw_replay_menu(self);
+            self.ascii.draw(manager, rec);
         }
     }
 }
@@ -3870,6 +3959,344 @@ fn switch_music_room(
     1
 }
 
+fn replay_c_bytes(bytes: &[u8]) -> &[u8] {
+    let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
+    &bytes[..end]
+}
+
+fn replay_field8(bytes: &[u8]) -> Vec<u8> {
+    let raw = replay_c_bytes(bytes);
+    let mut out = Vec::with_capacity(raw.len().max(8));
+    if raw.len() < 8 {
+        out.extend(std::iter::repeat_n(b' ', 8 - raw.len()));
+    }
+    out.extend_from_slice(raw);
+    out
+}
+
+fn replay_slot_line(title: &TitleScreen, index: usize) -> Vec<u8> {
+    let mut out = Vec::new();
+    let slot = title.replay_slots.get(index).and_then(|s| s.as_ref());
+    if index < 25 {
+        out.extend_from_slice(format!("No.{:02} ", index + 1).as_bytes());
+    } else if let Some(replay) = slot {
+        if let Some(path) = title.replay_paths.get(index).and_then(|p| p.as_deref()) {
+            let pb = path.as_bytes();
+            if pb.len() > 18 {
+                out.extend_from_slice(&pb[15..19]);
+            } else {
+                out.extend_from_slice(b"user");
+            }
+        } else {
+            out.extend_from_slice(b"user");
+        }
+        out.extend_from_slice(b"  ");
+        let _ = replay;
+    } else {
+        out.extend_from_slice(b"user  ");
+    }
+    let (name, time) = match slot {
+        Some(replay) => (
+            replay_field8(&replay.payload.player_name),
+            replay_field8(&replay.payload.play_time),
+        ),
+        None => (b"--------".to_vec(), b"--/--/--".to_vec()),
+    };
+    out.extend_from_slice(&name);
+    out.push(b' ');
+    out.extend_from_slice(&time);
+    out
+}
+
+fn draw_replay_menu(title: &mut TitleScreen) {
+    match title.current_screen_state {
+        1 => {
+            let mut pos = Float3::new(32.0, 90.0, 0.0);
+            for i in 0..50usize {
+                if i == 25 {
+                    pos.x = 352.0;
+                    pos.y = 90.0;
+                }
+                title.ascii.color = if i as i32 == title.keyboard_selection {
+                    0xFFFF_FFFF
+                } else {
+                    0xFF80_8080
+                };
+                let line = replay_slot_line(title, i);
+                title.ascii.add_bytes(pos, &line);
+                pos.y += 13.0;
+            }
+        }
+        2 => {
+            let selected = title.selected_replay.clamp(0, 49) as usize;
+            let Some(replay) = title
+                .replay_slots
+                .get(selected)
+                .and_then(|s| s.as_ref())
+                .cloned()
+            else {
+                title.ascii.color = 0xFFFF_FFFF;
+                title.ascii.is_selected = 0;
+                return;
+            };
+            let mut pos = Float3::new(
+                if selected >= 25 { 352.0 } else { 32.0 },
+                selected as f32 * 13.0 + 90.0,
+                0.0,
+            );
+            let target = Float3::new(216.5, 160.0, 0.0);
+            if title.state_timer2 < 10 {
+                let t = title.state_timer2 as f32 * 0.1;
+                pos = pos + (target - pos) * t;
+            } else {
+                pos = target;
+            }
+            let line = replay_slot_line(title, selected);
+            title.ascii.color = 0xFFFF_FFFF;
+            title.ascii.add_bytes(pos, &line);
+
+            let mut info_pos = Float3::new(221.0, 240.0, 0.0);
+            let difficulty = TITLE_REPLAY_DIFFICULTY_NAMES
+                .get(replay.payload.difficulty as usize)
+                .copied()
+                .unwrap_or("Normal ");
+            let text = match replay.payload.game_mode {
+                0 => format!("{}  -{}-", TITLE_REPLAY_MODE_NAMES[0], difficulty),
+                1 => TITLE_REPLAY_MODE_NAMES[1].to_owned(),
+                2 => {
+                    let mode = TITLE_REPLAY_MATCH_NAMES
+                        .get(replay.payload.replay_mode as usize)
+                        .copied()
+                        .unwrap_or(TITLE_REPLAY_MATCH_NAMES[0]);
+                    format!("{mode}  -{difficulty}-")
+                }
+                _ => String::new(),
+            };
+            if !text.is_empty() {
+                info_pos.x = 320.0 - text.len() as f32 * 4.5;
+                title.ascii.add_string(info_pos, &text);
+            }
+
+            let mut stage_pos = Float3::new(230.0, 270.0, 0.0);
+            for i in 0..10usize {
+                let Some(stream0) = replay.streams[0][i].as_ref() else {
+                    continue;
+                };
+                let char0 = stream0.header.character_id as usize;
+                let char1 = replay.streams[1][i]
+                    .as_ref()
+                    .map_or(0usize, |s| usize::from(s.header.character_id));
+                let name0 = TITLE_REPLAY_CHARACTER_NAMES
+                    .get(char0)
+                    .copied()
+                    .unwrap_or("     ");
+                let name1 = TITLE_REPLAY_CHARACTER_NAMES
+                    .get(char1)
+                    .copied()
+                    .unwrap_or("     ");
+                let n0 = &name0.as_bytes()[..name0.len().min(8)];
+                let n1 = &name1.as_bytes()[..name1.len().min(8)];
+                let mut line = Vec::new();
+                line.extend_from_slice(n0);
+                line.extend_from_slice(b" vs ");
+                line.extend_from_slice(n1);
+                title.ascii.color = if i as i32 == title.keyboard_selection {
+                    0xFFFF_FFFF
+                } else {
+                    0xFF80_8080
+                };
+                title.ascii.add_bytes(stage_pos, &line);
+                stage_pos.y += 13.0;
+            }
+        }
+        _ => {}
+    }
+    title.ascii.color = 0xFFFF_FFFF;
+    title.ascii.is_selected = 0;
+}
+
+fn stage_available(title: &TitleScreen, replay_index: i32, stage: i32) -> bool {
+    let replay_index = wrapped_cursor(replay_index, 50) as usize;
+    let stage = wrapped_cursor(stage, 10) as usize;
+    title
+        .replay_slots
+        .get(replay_index)
+        .and_then(|s| s.as_ref())
+        .and_then(|r| r.streams[0].get(stage))
+        .is_some_and(|s| s.is_some())
+}
+
+fn switch_replay_menu(
+    title: &mut TitleScreen,
+    manager: &mut AnmManager,
+    input: &crate::core::input::ReplayInputState,
+    config: &GameConfig,
+    events: &mut Vec<TitleEvent>,
+) -> i32 {
+    match title.current_screen_state {
+        TITLE_SUBSCREEN_STATE_INIT => {
+            if title.state_timer2 == 0 {
+                title.gm.flags &= !8;
+                if title.previous_screen != TITLE_SCREEN_REPLAY_MENU {
+                    title.ensure_surface("title/replay00.png", events);
+                }
+                manager.set_interrupt_array(&mut title.vms, 22);
+                title.keyboard_selection = 0;
+                title.current_screen_state = TITLE_SUBSCREEN_STATE_INIT;
+                title.state_timer = 0;
+                title.replay_slot_count = 50;
+            }
+            if title.state_timer2 >= 8 {
+                title.current_screen_state = 1;
+                title.state_timer = 0;
+            }
+        }
+        1 => {
+            if input.is_pressed_scrolling(UP) {
+                title.play_se(events, SOUND_MOVE_MENU, 0);
+                title.keyboard_selection = wrapped_cursor(title.keyboard_selection - 1, 50);
+                title.state_timer = 0;
+            }
+            if input.is_pressed_scrolling(DOWN) {
+                title.play_se(events, SOUND_MOVE_MENU, 0);
+                title.keyboard_selection = wrapped_cursor(title.keyboard_selection + 1, 50);
+                title.state_timer = 0;
+            }
+            if input.is_pressed_scrolling(LEFT) {
+                title.play_se(events, SOUND_MOVE_MENU, 0);
+                title.keyboard_selection = wrapped_cursor(title.keyboard_selection - 25, 50);
+                title.state_timer = 0;
+            }
+            if input.is_pressed_scrolling(RIGHT) {
+                title.play_se(events, SOUND_MOVE_MENU, 0);
+                title.keyboard_selection = wrapped_cursor(title.keyboard_selection + 25, 50);
+                title.state_timer = 0;
+            }
+            if input.word_06 & 0x000A != 0 {
+                title.play_se(events, SOUND_BACK, 0);
+                title.state_timer = 0;
+                title.change_current_screen(TITLE_SCREEN_START_MENU);
+                title.keyboard_selection = 3;
+                return 1;
+            }
+            if input.word_06 & 0x1001 != 0 {
+                let index = wrapped_cursor(title.keyboard_selection, 50) as usize;
+                if title
+                    .replay_slots
+                    .get(index)
+                    .and_then(|s| s.as_ref())
+                    .is_some()
+                {
+                    title.play_se(events, SOUND_SELECT, 0);
+                    title.selected_replay = title.keyboard_selection;
+                    title.current_screen_state = 2;
+                    title.state_timer = 0;
+                    title.keyboard_selection = 0;
+                    title.state_timer2 = 0;
+                    let mut guard = 0;
+                    while !stage_available(title, title.selected_replay, title.keyboard_selection)
+                        && guard < 10
+                    {
+                        title.keyboard_selection =
+                            wrapped_cursor(title.keyboard_selection + 1, 10);
+                        guard += 1;
+                    }
+                } else {
+                    title.play_se(events, SOUND_INVALID_ACTION, 0);
+                }
+            }
+        }
+        2 => {
+            let direction = title.move_cursor_vertical(input, 10, events);
+            if direction != 0 {
+                let mut guard = 0;
+                while !stage_available(title, title.selected_replay, title.keyboard_selection)
+                    && guard < 10
+                {
+                    title.keyboard_selection =
+                        wrapped_cursor(title.keyboard_selection + direction, 10);
+                    guard += 1;
+                }
+            }
+            if input.word_06 & 0x000A != 0 {
+                title.current_screen_state = 1;
+                title.state_timer = 0;
+                title.keyboard_selection = title.selected_replay;
+            }
+            if input.word_06 & 0x1001 != 0 {
+                let selected = title.selected_replay.clamp(0, 49) as usize;
+                let Some(replay) = title
+                    .replay_slots
+                    .get(selected)
+                    .and_then(|s| s.as_ref())
+                    .cloned()
+                else {
+                    return 1;
+                };
+                title.gm.sides[0].character_id = title.side0_character_cursor;
+                title.gm.sides[1].character_id = 0;
+                title.gm.stage_number = title.keyboard_selection;
+                title.gm.difficulty = i32::from(replay.payload.difficulty);
+                title.gm.selected_replay_path = title
+                    .replay_paths
+                    .get(selected)
+                    .and_then(|p| p.clone())
+                    .unwrap_or_default();
+                title.gm.flags |= 8;
+                match replay.payload.game_mode {
+                    0 => {
+                        title.gm.sides[1].selector = 1;
+                        title.gm.game_mode = 0;
+                        title.gm.sides[0].selector = 0;
+                    }
+                    1 => {
+                        title.gm.sides[1].selector = 1;
+                        title.gm.game_mode = 1;
+                        title.gm.sides[0].selector = 0;
+                    }
+                    _ => match replay.payload.replay_mode {
+                        0 => {
+                            title.gm.sides[1].selector = 0;
+                            title.gm.sides[0].selector = 0;
+                            title.gm.game_mode = 2;
+                        }
+                        1 => {
+                            title.gm.sides[1].selector = 1;
+                            title.gm.sides[0].selector = 0;
+                            title.gm.game_mode = 2;
+                        }
+                        2 => {
+                            title.gm.sides[1].selector = 0;
+                            title.gm.sides[0].selector = 1;
+                            title.gm.game_mode = 2;
+                        }
+                        3 => {
+                            title.gm.sides[1].selector = 1;
+                            title.gm.sides[0].selector = 1;
+                            title.gm.game_mode = 2;
+                        }
+                        4 => {
+                            title.gm.sides[1].selector = 0;
+                            title.gm.sides[0].selector = 0;
+                            title.gm.game_mode = 2;
+                        }
+                        _ => {}
+                    },
+                }
+                title.gm.difficulty = i32::from(config.difficulty);
+                title.finished = true;
+                start_game(title, events, config.difficulty == 4);
+                return 0;
+            }
+        }
+        _ => {}
+    }
+    title.screen_frame_counter = title.screen_frame_counter.wrapping_add(1);
+    title.state_timer = title.state_timer.wrapping_add(1);
+    title.state_timer2 = title.state_timer2.wrapping_add(1);
+    1
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -4104,6 +4531,77 @@ mod tests {
         h.tap(PAUSE);
         assert_eq!(h.title.current_screen, TITLE_SCREEN_START_MENU);
         assert_eq!(h.title.keyboard_selection, 5);
+    }
+
+    #[test]
+    fn replay_menu_lists_file_and_starts_replay() {
+        let cfg = GameConfig::initialize();
+        let mut replay = Replay::new(cfg.clone());
+        replay.payload.player_name[..7].copy_from_slice(b"TESTER\0");
+        replay.payload.play_time.copy_from_slice(b"07/04/12\0\0");
+        replay.payload.difficulty = 2;
+        replay.payload.game_mode = 0;
+        let frame_header = |character_id: u8| crate::formats::replay::FrameHeader {
+            value00: 1,
+            stage_seed: 0x1234,
+            character_id,
+            replay_selector: 0,
+            value08: 0,
+            selected_stage: 0,
+            selected_parameter: 0,
+            value0c: 0,
+            unknown0d: [0; 3],
+            value10: 0,
+            unknown14: [0; 12],
+        };
+        replay.streams[0][0] = Some(crate::formats::replay::FrameStream {
+            header: frame_header(0),
+            inputs: vec![0, 1],
+        });
+        replay.streams[1][0] = Some(crate::formats::replay::FrameStream {
+            header: frame_header(1),
+            inputs: vec![0, 1],
+        });
+
+        let mut h = Harness::new();
+        h.title
+            .set_replay_slots(vec![(0, "./replay/th9_01.rpy".into(), replay)]);
+        h.title.current_screen = TITLE_SCREEN_REPLAY_MENU;
+        h.title.previous_screen = TITLE_SCREEN_START_MENU;
+        h.title.vms = vec![AnmVm::default(); 223];
+        h.run(12);
+        assert_eq!(h.title.current_screen_state, 1);
+        h.title.draw(&h.mgr, &mut h.rec);
+        assert_eq!(h.title.ascii.strings.len(), 50);
+        assert!(h.title.ascii.strings[0].text.starts_with(b"No.01"));
+        assert!(h.title.ascii.strings[0].text.windows(6).any(|w| w == b"TESTER"));
+        assert!(h.title.ascii.strings[1].text.starts_with(b"No.02"));
+        h.tap(DOWN);
+        assert_eq!(h.title.keyboard_selection, 1);
+        h.tap(UP);
+        assert_eq!(h.title.keyboard_selection, 0);
+        h.tap(ENTER);
+        assert_eq!(h.title.current_screen_state, 2);
+        assert_eq!(h.title.keyboard_selection, 0);
+        h.run(12);
+        h.title.draw(&h.mgr, &mut h.rec);
+        assert!(h.title.ascii.strings.iter().any(|s| {
+            String::from_utf8_lossy(&s.text).contains("Story Mode  -Hard   -")
+        }));
+        h.tap(ENTER);
+        let start = h
+            .events
+            .iter()
+            .rev()
+            .find_map(|e| match e {
+                TitleEvent::StartGame(info) => Some(info),
+                _ => None,
+            })
+            .expect("start replay");
+        assert_eq!(start.flags & 8, 8);
+        assert_eq!(start.game_mode, 0);
+        assert_eq!(start.stage_number, 0);
+        assert_eq!(start.selected_replay_path, "./replay/th9_01.rpy");
     }
 
 }

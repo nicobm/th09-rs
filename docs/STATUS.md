@@ -58,6 +58,15 @@ Milestone M0 — **translation foundation** + M1 title menus/selection slice (cu
 - [x] Key Config subscreen: P1/P2 side toggle, device assignment with conflict
       rules, Slow/Charge focus mode, pad-button capture with duplicate swap,
       reset defaults, `th09.cfg` commit and return to Options.
+- [x] `core::ascii::AsciiManager`: screen-space byte text queue with glyph
+      sprites from `ascii.anm`, per-string color/scale, newline/space advance,
+      top-left DrawNoRotation rounding, and app loading of slot 1.
+- [x] Replay browser subscreen: app scans fixed `replay/th9_NN.rpy` and user
+      `replay/th9_ud????.rpy` files through `formats::replay::Replay`, fills 50
+      slots, and translates init/list/stage-select states, 2×25 layout, 13px
+      row stepping, selected replay info/stage list, pause/cancel/confirm and
+      `replay00.png` surface. Replay start sets `GameManagerState` flags/mode/
+      selectors/stage/path/replay difficulty override and emits StartGame.
 - [x] Music Room subscreen: parses `sprt/musiccmt.txt`, builds the 159+ track
       VMs/text strips, unlock-aware list visibility with scrolling, timed song
       comments/warnings via `embeddedVms[49..56]`, track playback/pause/reset/
@@ -69,7 +78,7 @@ Milestone M0 — **translation foundation** + M1 title menus/selection slice (cu
 - [x] Text rasteriser updated to TH09 `TextHelper` semantics (gentle falloff
       only for the shadowless path) and CJK font fallback order prefers static
       Regular faces (WenQuanYi / Droid) over Thin-default Noto VF.
-- [x] 93 unit tests + 12 CLI integration tests = 105 passing; clippy clean.
+- [x] 94 unit tests + 12 CLI integration tests = 106 passing; clippy clean.
 - [x] Smoke-tested against a user-supplied Japanese v1.50a ZIP
       (`th09.dat` SHA-256 `73a344a2...5ea0`, `thbgm.dat` present): `verify`
       accepts it; `inspect_assets` parses all 256 archive entries — 59 ANM
@@ -83,7 +92,7 @@ Milestone M0 — **translation foundation** + M1 title menus/selection slice (cu
 ## Next milestones
 
 1. **M1 — Title/menu + game manager setup (in progress):** finish remaining
-   title subscreens (Replay menu/save, Result view/name entry), `GameManager`
+   title subscreens (Replay save, Result view/name entry), `GameManager`
    dual-side states, stage setup/threads, `Supervisor` state machine, replay
    manager (`RecordInputAndFps`, `PlaybackInputAndFps`), score.dat save flow.
 2. **M2 — ECL VM + stage/enemy runtime:** full 187-opcode `EclManager::RunEcl`

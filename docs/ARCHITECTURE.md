@@ -14,7 +14,7 @@ formats ──► core ──► app (winit Wayland + wgpu + oxisound-pulse)
 | Module | Owns | Does not touch |
 | :--- | :--- | :--- |
 | `src/formats` | Pure parsers/writers: PBGZ archive, cipher table, LZSS, `th09.cfg`, replay `T9RP`, `score.dat`, `thbgm.fmt`, ANM, ECL, STD, FrontMessage, Shift-JIS, PNG/JPEG header dims | filesystem, GPU, audio, `unsafe` |
-| `src/core` | Platform-free logic: input/replay state, RNG, ZunTimer, priority chain, vectors/colors/angles, pinned math, `.std` background script/camera/fog, ANM VM, `AnmManager` draw/text runtime, `TitleScreen` state machine, `GameManagerState`, session state | window, GPU, audio device, filesystem |
+| `src/core` | Platform-free logic: input/replay state, RNG, ZunTimer, priority chain, vectors/colors/angles, pinned math, `.std` background script/camera/fog, ANM VM, `AnmManager` draw/text runtime, `AsciiManager` screen text, `TitleScreen` state machine, `GameManagerState`, session state | window, GPU, audio device, filesystem |
 | `src/out` | `Recorder`, `DrawCmd`, `ResCmd` command lists and texture handles | game state |
 | `src/render` | `Gfx` (wgpu Vulkan only, 640×480 frame, scaled blit, device-loss reupload) and CPU text rasterizer | game state |
 | `src/audio` | `Audio` on `oxisound-core`/`oxisound-pulse`, WAV parsing, streaming BGM ring, 54 SFX slots | game state |

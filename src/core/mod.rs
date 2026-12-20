@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 
 pub mod anm_manager;
+pub mod ascii;
 pub mod anmvm;
 pub mod background;
 pub mod chain;
