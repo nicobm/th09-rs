@@ -121,7 +121,12 @@ charge input/hold/auto-release meter with tiered CardAttack requests and
 state-3 effect regions, the 128-shot pool with all SHT spawn callbacks (1–7),
 update callbacks (1–7), draw-state preparation and collision callbacks,
 shot/region damage aggregation, collision region pool recycling (512 + sentinel)
-and collision query records. All host effects are typed `PlayerEvent`s.
+and collision query records. The owner reward ledger drives score popups,
+card-attack thresholds, reward-effect loops and all 16 ex-attack callback
+tables; reward tail states collect/emit burst effects; death/bomb/state 3/4
+transitions, bullet-cancel/graze rewards and the `OnUpdate` orchestration are
+translated; `PlayerPatternConfig`/`ResolvePatternOffset` carry the 71-row
+pattern table. All host effects are typed `PlayerEvent`s.
 `core::front_message` owns the dialogue runtime: weighted message selection,
 text-line/portrait state, wait/skip input handling and the 24-opcode message
 script interpreter emitting `FrontMessageEvent`s for ANM text/portrait, music,

@@ -159,6 +159,25 @@ Milestone M0 — **translation foundation** + M1 title menus/selection slice (cu
         item-box/circle/laser/item-collection tests; `CalcDamageToEnemy` shot
         and timed-region damage with hit caps/secondary accumulation and shot-4
         ring explosion.
+      - Owner reward ledger (`ApplyReward`): score rounding/cap/card-attack
+        thresholds at 100k/300k/500k, score popup cadence/colors, difficulty
+        value scaling, spawn/meter loops with shared reward-effect packets,
+        timer20/timer14/maxValue tracking and all 16 reward-callback attack
+        tables emitted as `SpawnExAttack` events.
+      - Reward tail states: SpawnRewardTailState, UpdateBeforeState collection
+        for respawn/opponent-burst/combo-400/bonus-70000, rank/difficulty burst
+        effects, targetOverride tracking and tail draw VM preparation.
+      - Bullet/graze collision: region kind/geometry filtering, type 2/3 bullet
+        cancellation reward packet/AddRespawnResource/sound/score/ApplyReward,
+        graze 60px expansion and hit-counter increments.
+      - Lifecycle: TransitionSpecial, UpdateCommon state-3/timer blink/color,
+        CheckState4 respawn motion/clamp/regions, EnterDeathState (regular and
+        character-8 tiered rescue, low-life warning, owner/header/rank reset),
+        UpdatePlayerBombState, UpdateStageC query death and StageD tracking
+        reset; player pattern config table + ResolvePatternOffset and OnUpdate
+        orchestration (schedule gate, bomb, movement, main script event, shots,
+        owner frame counter, front-clear timing, charge, stage C/D, owner timer
+        update, query clear). Pattern selector AI update is next.
 - [x] `core::ecl_runtime`: EclContext/EclInterpolationSlot/EclRuntime state,
       EclManager::InitializeSubroutine, ResolveInt/ResolveFloat over all
       operand IDs (local/enemy/call/extra/shared banks, positions, movement,
@@ -242,7 +261,7 @@ Milestone M0 — **translation foundation** + M1 title menus/selection slice (cu
 - [x] Text rasteriser updated to TH09 `TextHelper` semantics (gentle falloff
       only for the shadowless path) and CJK font fallback order prefers static
       Regular faces (WenQuanYi / Droid) over Thin-default Noto VF.
-- [x] 157 unit tests + 12 CLI integration tests = 169 passing; clippy clean.
+- [x] 164 unit tests + 12 CLI integration tests = 176 passing; clippy clean.
 - [x] Smoke-tested against a user-supplied Japanese v1.50a ZIP
       (`th09.dat` SHA-256 `73a344a2...5ea0`, `thbgm.dat` present): `verify`
       accepts it; `inspect_assets` parses all 256 archive entries — 59 ANM
@@ -268,10 +287,10 @@ Milestone M0 — **translation foundation** + M1 title menus/selection slice (cu
    runtime and collision/damage integration, ANM script execution for enemies,
    Front HUD/rendering of FrontMessage events. `EnemyManager` pools (128+1 per side), timelines, spawn/schedule,
    bullets/lasers/Etama controller, collision, effects.
-3. **M3 — Player + PvP:** movement/shots/options, SHT parser, charge attack,
-   collision queries and shot damage are translated. Next: Player OnUpdate/
-   death/bomb/state transitions, owner reward/tail states, pattern selector,
-   CardAttack, 27 ExAttack families, bullet-cancel/graze collision, items,
+3. **M3 — Player + PvP:** SHT, movement/shots/options, charge, collision
+   queries/damage, owner rewards/tails, death/bomb/state transitions and
+   OnUpdate orchestration are translated. Next: pattern selector AI update
+   (grid/alternates/input synthesis), CardAttack, 27 ExAttack families, items,
    round/HUD state and pause/retry menus.
 4. **M4 — Front HUD, dialogue, endings:** FrontSide/FrontManager rendering,
    24-opcode FrontMessage interpreter, spell cut-ins, result screens, endings,

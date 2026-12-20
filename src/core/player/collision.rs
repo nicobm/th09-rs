@@ -133,14 +133,14 @@ pub fn rotate_player_collision_vector(point: Float3, angle: f32) -> Float3 {
 }
 
 impl PlayerState {
-    fn region(&self, id: CollisionRegionId) -> &CollisionRegion {
+    pub(super) fn region_snapshot(&self, id: CollisionRegionId) -> &CollisionRegion {
         match id {
             CollisionRegionId::Pool(index) => &self.collision_regions[index],
             CollisionRegionId::Sentinel => &self.collision_region_sentinel,
         }
     }
 
-    fn region_mut(&mut self, id: CollisionRegionId) -> &mut CollisionRegion {
+    pub(super) fn region_snapshot_mut(&mut self, id: CollisionRegionId) -> &mut CollisionRegion {
         match id {
             CollisionRegionId::Pool(index) => &mut self.collision_regions[index],
             CollisionRegionId::Sentinel => &mut self.collision_region_sentinel,
@@ -192,7 +192,7 @@ impl PlayerState {
     ) -> CollisionRegionId {
         let id = self.allocate_collision_region(center, lifetime, delay);
         {
-            let region = self.region_mut(id);
+            let region = self.region_snapshot_mut(id);
             region.half_width = width * 0.5;
             region.half_height = height * 0.5;
             region.kind38 = 1;
@@ -211,7 +211,7 @@ impl PlayerState {
     ) -> CollisionRegionId {
         let id = self.allocate_collision_region(center, lifetime, delay);
         {
-            let region = self.region_mut(id);
+            let region = self.region_snapshot_mut(id);
             region.radius = radius;
             region.radius_growth = radius_growth;
             region.kind38 = 1;
@@ -231,7 +231,7 @@ impl PlayerState {
     ) -> CollisionRegionId {
         let id = self.allocate_collision_region(center, lifetime, delay);
         {
-            let region = self.region_mut(id);
+            let region = self.region_snapshot_mut(id);
             region.value28 = value;
             region.kind38 = 0;
             region.half_width = width * 0.5;
@@ -252,7 +252,7 @@ impl PlayerState {
     ) -> CollisionRegionId {
         let id = self.allocate_collision_region(center, lifetime, delay);
         {
-            let region = self.region_mut(id);
+            let region = self.region_snapshot_mut(id);
             region.radius = radius;
             region.radius_growth = radius_growth;
             region.value28 = value;
@@ -273,7 +273,7 @@ impl PlayerState {
     ) -> CollisionRegionId {
         let id = self.allocate_collision_region(center, lifetime, delay);
         {
-            let region = self.region_mut(id);
+            let region = self.region_snapshot_mut(id);
             region.value28 = value;
             region.kind38 = 4;
             region.half_width = width * 0.5;
@@ -294,7 +294,7 @@ impl PlayerState {
     ) -> CollisionRegionId {
         let id = self.allocate_collision_region(center, lifetime, delay);
         {
-            let region = self.region_mut(id);
+            let region = self.region_snapshot_mut(id);
             region.radius = radius;
             region.radius_growth = radius_growth;
             region.value28 = value;
@@ -315,7 +315,7 @@ impl PlayerState {
     ) -> CollisionRegionId {
         let id = self.allocate_collision_region(center, lifetime, delay);
         {
-            let region = self.region_mut(id);
+            let region = self.region_snapshot_mut(id);
             region.radius = radius;
             region.radius_growth = radius_growth;
             region.value28 = value;
@@ -330,7 +330,7 @@ impl PlayerState {
         while index < self.active_regions.len() {
             let id = self.active_regions[index];
             let expired = {
-                let region = self.region_mut(id);
+                let region = self.region_snapshot_mut(id);
                 if region.collision_delay40 > 0 {
                     region.collision_delay40 -= 1;
                     false
@@ -380,7 +380,7 @@ impl PlayerState {
         }
     }
 
-    fn active_scan_ids(&self) -> Vec<CollisionRegionId> {
+    pub(super) fn active_scan_ids(&self) -> Vec<CollisionRegionId> {
         let mut ids = self.active_regions.clone();
         if self.sentinel_linked {
             ids.push(CollisionRegionId::Sentinel);
@@ -680,7 +680,7 @@ impl PlayerState {
         }
 
         for id in self.active_scan_ids() {
-            let region = *self.region(id);
+            let region = *self.region_snapshot(id);
             if region.kind38 != 0 && region.kind38 != 2 && region.kind38 != 4 {
                 continue;
             }

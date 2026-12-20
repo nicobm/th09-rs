@@ -5,12 +5,18 @@
 //! as a typed [`PlayerEvent`] while pure gameplay state is updated in place.
 
 mod collision;
+mod lifecycle;
+mod owner;
+mod pattern;
 mod shots;
 
 pub use collision::{
-    BulletCancelPayload, BulletCollisionInfo, CollisionQueryRecord, CollisionRegion,
-    CollisionRegionId, PLAYER_COLLISION_QUERY_CAPACITY, PLAYER_COLLISION_REGION_COUNT,
+    rotate_player_collision_vector, BulletCancelPayload, BulletCollisionInfo,
+    CollisionQueryRecord, CollisionRegion, CollisionRegionId,
+    PLAYER_COLLISION_QUERY_CAPACITY, PLAYER_COLLISION_REGION_COUNT,
 };
+pub use pattern::{PlayerPatternConfig, PLAYER_PATTERN_CONFIGS, PLAYER_PATTERN_COUNT};
+pub use owner::{TAIL_BONUS_70000, TAIL_COMBO_400, TAIL_OPPONENT_BURST, TAIL_RESPAWN_RESOURCE};
 pub use shots::PlayerShot;
 
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI};
@@ -104,6 +110,17 @@ pub enum PlayerEvent {
     DeactivateFixedEffect {
         pool: EffectPool,
         slot_index: i32,
+    },
+    DeactivateStateEffect {
+        side: usize,
+    },
+    SelectOpponentSide {
+        side: usize,
+    },
+    SetFrontNativeTimer {
+        side: usize,
+        timer: i32,
+        color: u32,
     },
     SetAndExecuteScript {
         target: PlayerVmTarget,
@@ -307,6 +324,50 @@ impl PlayerOwnerState {
         self.timer20.set_current(0);
         self.state = 0;
         self.state38 = 0;
+    }
+}
+
+/// External per-frame inputs needed by Player update/lifecycle/reward paths.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PlayerFrameInputs {
+    pub opponent_has_side_category3: bool,
+    pub opponent_reward_enemy_count: i32,
+    pub transition_block_flag: bool,
+    pub front_blocked: bool,
+    pub front_transition_vm_count: i32,
+    pub opponent_header_timer5c: i32,
+    pub opponent_active_frame_counter: i32,
+    pub opponent_selected_parameter: i32,
+    pub side_active_enemy_count: i32,
+    pub priority_enemy_position: Option<Float3>,
+    pub priority_enemy_secondary_flags: u32,
+    pub side_priority_enemy_is_category3_or_indicator: bool,
+    pub first_active_enemy_position: Option<Float3>,
+    pub framerate_multiplier: f32,
+    pub volatile_flags: u32,
+    pub render_origin: PlayerRenderOrigin,
+}
+
+impl Default for PlayerFrameInputs {
+    fn default() -> Self {
+        Self {
+            opponent_has_side_category3: false,
+            opponent_reward_enemy_count: 0,
+            transition_block_flag: false,
+            front_blocked: false,
+            front_transition_vm_count: 0,
+            opponent_header_timer5c: 0,
+            opponent_active_frame_counter: 0,
+            opponent_selected_parameter: 0,
+            side_active_enemy_count: 0,
+            priority_enemy_position: None,
+            priority_enemy_secondary_flags: 0,
+            side_priority_enemy_is_category3_or_indicator: false,
+            first_active_enemy_position: None,
+            framerate_multiplier: 1.0,
+            volatile_flags: 0,
+            render_origin: PlayerRenderOrigin::default(),
+        }
     }
 }
 
@@ -1176,6 +1237,12 @@ mod tests {
     use std::f32::consts::SQRT_2;
     use crate::formats::sht::{ShtCallbacks, ShtDescriptor, ShtPowerLevel};
 
+    impl PlayerState {
+        fn config_state3_for_test(&mut self) {
+            self.configure_state3_effect(1);
+        }
+    }
+
     fn descriptor(fire: i16, callbacks: ShtCallbacks) -> ShtDescriptor {
         ShtDescriptor {
             fire_interval: fire,
@@ -1744,4 +1811,500 @@ mod tests {
             0
         );
     }
+    #[test]
+    fn owner_reward_updates_ledger_emits_popup_callbacks_and_spawn_effects() {
+        let (mut player, _sht, mut gm, mut rng, _cfg) = setup_player();
+        let inputs = PlayerFrameInputs::default();
+        gm.difficulty = 1;
+        gm.rank_level = 0;
+        player.owner_state.reward_callback = 0;
+        player.position = Float3::new(0.0, 100.0, 0.49);
+        let origin = Float3::new(10.0, 20.0, 0.0);
+        player.apply_owner_reward(origin, 1, 10, 0, 1000, &mut gm, &mut rng, &inputs);
+        assert_eq!(player.owner_state.state, 1);
+        assert_eq!(player.owner_state.max_state, 1);
+        assert_eq!(player.owner_state.value0c, 1000);
+        assert_eq!(player.owner_state.reward_meter, 1);
+        assert_eq!(player.owner_state.spawn_counter, 10);
+        assert_eq!(player.owner_state.timer20.current, 30);
+        assert_eq!(player.owner_state.max_value, 1000);
+        assert_eq!(player.owner_state.timer14.current, 75);
+        assert!(!player.events.iter().any(|e| matches!(e, PlayerEvent::CreateScorePopup { .. })));
+
+        // State 2 triggers a white popup; value34=150 crosses callback 0's
+        // 140 threshold and spawns one ex-attack, leaving 10.
+        player.events.clear();
+        player.apply_owner_reward(origin, 1, 0, 150, 0, &mut gm, &mut rng, &inputs);
+        assert_eq!(player.owner_state.state, 2);
+        assert!(player.events.contains(&PlayerEvent::CreateScorePopup {
+            side: 0,
+            position: origin,
+            value: 1000,
+            color: 0xFFFF_FFFF,
+        }));
+        assert!(player.events.contains(&PlayerEvent::SpawnExAttack {
+            attack_type: 0,
+            position: origin,
+            side: 0,
+            argument: 0,
+        }));
+        assert_eq!(player.owner_state.value34, 10);
+        assert_eq!(player.owner_state.timer20.current, 35);
+        assert_eq!(player.owner_state.timer14.current, 80);
+
+        // Crossing 100000 triggers a tier-3 card attack request.
+        player.events.clear();
+        player.apply_owner_reward(origin, 0, 0, 0, 100_000, &mut gm, &mut rng, &inputs);
+        assert_eq!(player.owner_state.value0c, 101_000);
+        assert!(player.events.iter().any(|e| matches!(
+            e,
+            PlayerEvent::StartCardAttack {
+                target_side: 1,
+                callback_row: 2,
+                attack_class: 2,
+                ..
+            }
+        )));
+
+        // Two reward-enemy spawns from 120 meter+120 spawn counter, then one
+        // combo effect from crossing the 120 reward-meter threshold.
+        player.events.clear();
+        player.owner_state.reward_meter = 1;
+        player.owner_state.spawn_counter = 10;
+        player.apply_owner_reward(origin, 120, 120, 0, 0, &mut gm, &mut rng, &inputs);
+        let spawn_events: Vec<_> = player
+            .events
+            .iter()
+            .filter_map(|event| match event {
+                PlayerEvent::SpawnRewardEffect {
+                    pool: EffectPool::Shared,
+                    id,
+                    value_a4,
+                    value_a6,
+                    side,
+                    delay,
+                    ..
+                } => Some((*id, *value_a4, *value_a6, *side, *delay)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(spawn_events.len(), 2);
+        assert_eq!(spawn_events[0].0, 3);
+        assert_eq!(spawn_events[0].2, 1);
+        assert_eq!(spawn_events[0].4, 0.0);
+        assert_eq!(spawn_events[1].4, 0.0);
+        assert_eq!(player.owner_state.spawn_counter, 10);
+        assert_eq!(player.owner_state.reward_meter, 101);
+        player.events.clear();
+        player.apply_owner_reward(origin, 20, 0, 0, 0, &mut gm, &mut rng, &inputs);
+        assert!(player.events.iter().any(|event| matches!(
+            event,
+            PlayerEvent::SpawnRewardEffect {
+                id: 1,
+                value_a6: 4,
+                ..
+            }
+        )));
+        assert_eq!(player.owner_state.reward_meter, 1);
+    }
+
+    #[test]
+    fn tail_states_spawn_update_collect_rewards_and_prepare_draw() {
+        let (mut player, _sht, mut gm, mut rng, _cfg) = setup_player();
+        let mut inputs = PlayerFrameInputs::default();
+        player.set_update_state(0);
+        player.position = Float3::new(0.0, 100.0, 0.49);
+        player.item_collection_half_size = Float3::new(12.0, 12.0, 5.0);
+        player.item_bounds_min = player.position - player.item_collection_half_size;
+        player.item_bounds_max = player.position + player.item_collection_half_size;
+        gm.rank_level = 1;
+        gm.difficulty = 0;
+        player.events.clear();
+
+        // Blocked transition suppresses tail spawn.
+        inputs.front_transition_vm_count = 1;
+        player.spawn_reward_tail_state(TAIL_RESPAWN_RESOURCE, player.position, &inputs);
+        assert_eq!(player.tail_states[0].active, 0);
+        inputs.front_transition_vm_count = 0;
+
+        // Respawn tail falls, is collected and caps the resource at 400.
+        player.spawn_reward_tail_state(TAIL_RESPAWN_RESOURCE, player.position, &inputs);
+        assert_eq!(player.tail_states[0].active, 1);
+        assert_eq!(player.tail_states[0].velocity, Float3::new(0.0, -1.5, 0.0));
+        assert!(player.events.contains(&PlayerEvent::SetAndExecuteScript {
+            target: PlayerVmTarget::Tail(0),
+            side: 0,
+            script: 70,
+        }));
+        player.events.clear();
+        player.update_before_state(&mut gm, &mut rng, &inputs);
+        assert_eq!(player.tail_states[0].active, 0);
+        assert!((player.tail_states[0].velocity.y + 1.47).abs() < 1e-4);
+        assert_eq!(player.scalar30388, 400.0);
+        assert!(player.events.contains(&PlayerEvent::PlaySound {
+            id: SOUND_POWERUP,
+            pan: -500,
+        }));
+        assert!(player.events.contains(&PlayerEvent::FrontUpdateMeterHundreds {
+            side: 0,
+            level: 4,
+        }));
+
+        // Opponent-burst tail emits rank+difficulty-based reward effects.
+        player.events.clear();
+        player.spawn_reward_tail_state(TAIL_OPPONENT_BURST, player.position, &inputs);
+        player.update_before_state(&mut gm, &mut rng, &inputs);
+        assert_eq!(player.tail_states[0].active, 0);
+        let burst_count = player
+            .events
+            .iter()
+            .filter(|event| matches!(
+                event,
+                PlayerEvent::SpawnRewardEffect {
+                    value_a4: 3,
+                    value_a6: 4,
+                    ..
+                }
+            ))
+            .count();
+        assert_eq!(burst_count, 11);
+        assert!(player.events.iter().any(|event| matches!(
+            event,
+            PlayerEvent::SpawnRewardEffect {
+                delay,
+                side: 0,
+                ..
+            } if (*delay - 20.0).abs() < 1e-5
+        )));
+
+        // Uncollected tail updates target override for tracking.
+        player.events.clear();
+        player.spawn_reward_tail_state(TAIL_COMBO_400, Float3::new(80.0, 220.0, 0.0), &inputs);
+        player.update_before_state(&mut gm, &mut rng, &inputs);
+        assert_eq!(player.tail_states[0].active, 1);
+        assert_eq!(player.target_override.x, 80.0);
+        assert!((player.target_override.y - 309.25).abs() < 1e-4);
+        player.prepare_tail_state_draw(&gm, PlayerRenderOrigin::default());
+        assert_eq!(player.tail_states[0].vm.pos.x, 80.0 - gm.coordinate_offset_x);
+        assert_eq!(player.tail_states[0].vm.pos.z, 0.15);
+    }
+
+    #[test]
+    fn bullet_cancel_collision_reward_and_graze_paths() {
+        let (mut player, _sht, mut gm, mut rng, _cfg) = setup_player();
+        let inputs = PlayerFrameInputs::default();
+        player.set_update_state(0);
+        player.state_timer.set_current(0);
+        player.position = Float3::new(0.0, 0.0, 0.0);
+        player.graze_bounds_min = Float3::new(-8.0, -8.0, 0.0);
+        player.graze_bounds_max = Float3::new(8.0, 8.0, 0.0);
+        let region_id = player.create_circle_type2(Float3::new(0.0, 0.0, 0.0), 10.0, 0.0, 0, 10, 0);
+        let bullet = BulletCollisionInfo {
+            bullet_type: 0,
+            color: 2,
+            speed: 3.0,
+            controller_side_index: 1,
+            extra_attribute: 5,
+        };
+        // A non-zero bullet type does not get cancelled by type 2/3 regions.
+        let mut non_cancel = bullet;
+        non_cancel.bullet_type = 1;
+        assert_eq!(
+            player.check_bullet_collision(
+                Float3::new(0.0, 0.0, 0.0),
+                Float3::new(4.0, 4.0, 0.0),
+                Some(non_cancel),
+                &mut gm,
+                &mut rng,
+                &inputs,
+            ),
+            0
+        );
+        assert_eq!(
+            player.check_bullet_collision(
+                Float3::new(0.0, 0.0, 0.0),
+                Float3::new(4.0, 4.0, 0.0),
+                Some(bullet),
+                &mut gm,
+                &mut rng,
+                &inputs,
+            ),
+            2
+        );
+        assert_eq!(gm.sides[0].runtime.score, 5);
+        assert!(player.events.iter().any(|event| matches!(
+            event,
+            PlayerEvent::SpawnEffectWithVelocity {
+                pool: EffectPool::Shared,
+                id: 1,
+                cancel: Some(BulletCancelPayload {
+                    bullet_type: 0,
+                    color: 2,
+                    side: 1,
+                    extra_attribute: 5,
+                    ..
+                }),
+                ..
+            }
+        )));
+        assert!(player.events.contains(&PlayerEvent::PlaySound {
+            id: SOUND_BULLET_ERASE,
+            pan: -500,
+        }));
+        assert_eq!(player.owner_state.state, 1);
+        assert_eq!(player.owner_state.reward_meter, 2);
+        assert_eq!(player.owner_state.spawn_counter, 2);
+        assert!((player.scalar30388 - 100.2).abs() < 1e-4);
+        assert_eq!(player.collision_regions[511].hit_count2c, 1);
+        assert_eq!(player.active_regions, vec![region_id]);
+
+        // Graze uses a 60-pixel outer expansion around graze bounds.
+        player.events.clear();
+        assert_eq!(
+            player.check_graze_collision(
+                Float3::new(20.0, 0.0, 0.0),
+                Float3::new(2.0, 2.0, 0.0),
+                None,
+                &mut gm,
+                &mut rng,
+                &inputs,
+            ),
+            1
+        );
+        assert_eq!(
+            player.check_graze_collision(
+                Float3::new(200.0, 0.0, 0.0),
+                Float3::new(2.0, 2.0, 0.0),
+                None,
+                &mut gm,
+                &mut rng,
+                &inputs,
+            ),
+            0
+        );
+    }
+
+    #[test]
+    fn death_state_regular_and_character8_bonus_paths() {
+        let (mut player, _sht, mut gm, mut rng, _cfg) = setup_player();
+        let inputs = PlayerFrameInputs::default();
+        player.set_update_state(0);
+        player.header.state84 = 1;
+        player.position = Float3::new(12.0, 30.0, 0.49);
+        player.owner_state.max_value = 500;
+        gm.rank_tier = 1;
+        gm.ex_gauge_bonus = 2000;
+        player.enter_death_state(&mut gm, &mut rng, &inputs);
+        assert_eq!(player.header.state84, 0);
+        assert_eq!(player.get_update_state(), 4);
+        assert_eq!(player.timer303c8.current, 0);
+        assert_eq!(gm.sides[0].runtime.score, 50);
+        assert_eq!(gm.ex_gauge_bonus, 500);
+        assert_eq!(player.owner_state.max_value, 0);
+        assert!((player.movement.velocity.x.powi(2) + player.movement.velocity.y.powi(2) - 1.0).abs() < 1e-5);
+        assert!(player.events.contains(&PlayerEvent::PlayPositionedSound {
+            id: SOUND_PICHUN,
+            x: 12.0,
+        }));
+        assert!(player.events.contains(&PlayerEvent::SelectOpponentSide { side: 1 }));
+        assert!(player.events.contains(&PlayerEvent::SpawnFixedEffect {
+            pool: EffectPool::Side(0),
+            id: PLAYER_DEATH_RING_EFFECT,
+            position: Float3::new(12.0, 30.0, 0.49),
+            slot_index: 4,
+            color: 0xFF40_40FF,
+        }));
+        assert!(player.events.contains(&PlayerEvent::SetFrontNativeTimer {
+            side: 0,
+            timer: 60,
+            color: 0x80FF_0000,
+        }));
+
+        // Low-life death decrements by rank step until state 1 warns.
+        let (mut player, _sht, mut gm, mut rng, _cfg) = setup_player();
+        gm.rank_tier = 2;
+        player.header.state84 = 3;
+        player.enter_death_state(&mut gm, &mut rng, &inputs);
+        assert_eq!(player.header.state84, 1);
+        assert!(player.events.contains(&PlayerEvent::FrontClearState { side: 0, state: 0 }));
+        assert!(player.events.contains(&PlayerEvent::PlaySound {
+            id: SOUND_LOW_LIFE_WARNING,
+            pan: -500,
+        }));
+
+        // Character 8 spends 400 resource into tier-3 instead of dying.
+        let (mut player, _sht, mut gm, mut rng, _cfg) = setup_player();
+        player.character_id = 8;
+        player.header.state84 = 1;
+        player.scalar30388 = 400.0;
+        player.scalar30384 = 150.0;
+        player.enter_death_state(&mut gm, &mut rng, &inputs);
+        assert_eq!(player.get_update_state(), 3);
+        assert_eq!(player.timer303c8.current, 0x80);
+        assert_eq!(player.scalar30384, 0.0);
+        assert_eq!(player.scalar30388, 0.0);
+        assert!(player.events.iter().any(|event| matches!(
+            event,
+            PlayerEvent::StartCardAttack {
+                callback_row: 2,
+                attack_class: 2,
+                ..
+            }
+        )));
+        assert!(player.events.iter().any(|event| matches!(
+            event,
+            PlayerEvent::SpawnEffect {
+                pool: EffectPool::Side(0),
+                id: PLAYER_STATE3_EFFECT_TIER3,
+                ..
+            }
+        )));
+    }
+
+    #[test]
+    fn bomb_state_and_stage_c_query_trigger_death() {
+        let (mut player, _sht, _gm, _rng, _cfg) = setup_player();
+        let mut input = ReplayInputState::new();
+        let inputs = PlayerFrameInputs::default();
+        input.history_current = crate::core::input::BOMB;
+        player.set_update_state(0);
+        player.scalar30388 = 200.0;
+        player.update_bomb_state(&input, &inputs);
+        assert_eq!(player.scalar30388, 0.0);
+        assert_eq!(player.scalar30384, 0.0);
+        assert_eq!(player.get_update_state(), 3);
+        assert!(player.events.iter().any(|event| matches!(
+            event,
+            PlayerEvent::StartCardAttack {
+                callback_row: 0,
+                attack_class: 0,
+                ..
+            }
+        )));
+
+        let (mut player, _sht, mut gm, mut rng, _cfg) = setup_player();
+        player.set_update_state(0);
+        player.state_timer.set_current(0);
+        player.position = Float3::new(0.0, 100.0, 0.49);
+        player.hurtbox_half_size = Float3::new(4.0, 4.0, 5.0);
+        player.collision_bounds_min = player.position - player.hurtbox_half_size;
+        player.collision_bounds_max = player.position + player.hurtbox_half_size;
+        player.append_circle_record(player.position, 4.0, 0);
+        player.header.state84 = 1;
+        assert!(player.update_stage_c(&mut gm, &mut rng, &inputs));
+        assert_eq!(player.get_update_state(), 4);
+    }
+
+    #[test]
+    fn on_update_runs_common_movement_shots_owner_and_charge_and_clear_events() {
+        let (mut player, _sht, mut gm, mut rng, cfg) = setup_player();
+        let mut input = ReplayInputState::new();
+        input.history_current = RIGHT;
+        let inputs = PlayerFrameInputs::default();
+        player.set_update_state(0);
+        player.header.state84 = 10;
+        player.position = Float3::new(0.0, 100.0, 0.49);
+        player.events.clear();
+        assert_eq!(player.on_update(&mut input, &cfg, &mut gm, &mut rng, &inputs), 1);
+        assert_eq!(player.position.x, 4.0);
+        assert_eq!(player.owner_state.active_frame_counter, 1);
+        assert_eq!(player.timer303c8.current, 121);
+        assert_eq!(player.timer303b0.current, 5);
+        assert!(player.events.contains(&PlayerEvent::ExecuteScript {
+            target: PlayerVmTarget::Main,
+            side: 0,
+        }));
+        assert!(player.events.contains(&PlayerEvent::DeactivateMeterVms { side: 0 }));
+
+        // Extra-mode front-clear timing request uses opponent parameter and
+        // metric timer.
+        let (mut player, _sht, mut gm, mut rng, cfg) = setup_player();
+        gm.game_mode = 1;
+        let mut input = ReplayInputState::new();
+        let inputs = PlayerFrameInputs {
+            opponent_selected_parameter: 30,
+            opponent_header_timer5c: 100,
+            ..PlayerFrameInputs::default()
+        };
+        player.set_update_state(0);
+        player.header.state84 = 10;
+        player.set_front_side_clear_pending(true);
+        player.events.clear();
+        player.on_update(&mut input, &cfg, &mut gm, &mut rng, &inputs);
+        assert!(!player.front_side_clear_pending());
+        assert!(player.events.contains(&PlayerEvent::PlaySound {
+            id: SOUND_LOW_LIFE_WARNING,
+            pan: -500,
+        }));
+        assert!(player.events.contains(&PlayerEvent::FrontClearState { side: 0, state: 0 }));
+        assert!(player.events.contains(&PlayerEvent::FrontSetPatternTiming {
+            side: 0,
+            timing: 30 * 60 - 100,
+        }));
+
+        // State 4 respawn check clamps and respawns at 60 frames or adds
+        // resource and enters state 3 below 60.
+        let (mut player, _sht, gm, _rng, _cfg) = setup_player();
+        player.set_update_state(4);
+        player.header.state84 = 5;
+        player.scalar30388 = 100.0;
+        player.position = Float3::new(0.0, 100.0, 0.49);
+        player.movement.velocity = Float3::new(100.0, -1000.0, 0.0);
+        player.timer303c8.set_current(20);
+        assert_eq!(player.check_state4(&gm), 0);
+        assert_eq!(player.position.x, gm.playfield_min_x + gm.playfield_clamp_width);
+        assert_eq!(player.position.y, gm.playfield_min_y);
+        player.timer303c8.set_current(60);
+        assert_eq!(player.check_state4(&gm), 0);
+        assert_eq!(player.get_update_state(), 3);
+        assert_eq!(player.timer303c8.current, 60);
+        assert!((player.scalar30388 - 180.0).abs() < 1e-4);
+        assert_eq!(player.active_regions.len(), 2);
+
+        // State 3 common update expires timers and notifies state-effect
+        // deactivation.
+        let (mut player, _sht, _gm, _rng, _cfg) = setup_player();
+        player.config_state3_for_test();
+        player.events.clear();
+        for _ in 0..48 {
+            player.update_common(1.0, 0);
+        }
+        assert_eq!(player.get_update_state(), 0);
+        assert_eq!(player.timer303c8.current, 0);
+        assert!(player.events.contains(&PlayerEvent::DeactivateStateEffect { side: 0 }));
+    }
+
+    #[test]
+    fn pattern_offsets_and_transition_special_shapes() {
+        let (mut player, _sht, _gm, _rng, _cfg) = setup_player();
+        player.movement.speed_multiplier0 = 0.5;
+        player.movement.speed_multiplier1 = 0.5;
+        let (ox, oy) = player.resolve_pattern_offset(5, false);
+        assert!((ox + 2.828_427_2 * 0.5).abs() < 1e-5);
+        assert!((oy - ox).abs() < 1e-5);
+        let (ox, oy) = player.resolve_pattern_offset(8, true);
+        assert!((ox - (SQRT_2 * 0.5)).abs() < 1e-5);
+        assert!((oy - ox).abs() < 1e-5);
+        assert_eq!(PLAYER_PATTERN_CONFIGS.len(), 71);
+        assert_eq!(PLAYER_PATTERN_CONFIGS[0].protocol_value, 3);
+        assert_eq!(PLAYER_PATTERN_CONFIGS[70].opening_short, 120);
+
+        let (mut player, _sht, _gm, _rng, _cfg) = setup_player();
+        player.timer303c8.set_current(0);
+        player.transition_special(1.0, 0);
+        assert_eq!(player.transition_state.transition_counter, 60);
+        assert_eq!(player.position.x, -176.0);
+        assert_eq!(player.position.y, 448.0);
+        assert_eq!(player.main_vm.flags & 0x30, 0x10);
+        assert_eq!(player.main_vm.color1[3], 0);
+        player.timer303c8.set_current(30);
+        player.transition_special(1.0, 0);
+        assert_eq!(player.get_update_state(), 3);
+        assert_eq!(player.position, Float3::new(0.0, 384.0, 0.49));
+        assert_eq!(player.main_vm.scale.x, 1.0);
+        assert_eq!(player.main_vm.scale.y, 1.0);
+        assert_eq!(player.main_vm.color1, [0xFF, 0xFF, 0xFF, 0xFF]);
+        assert_eq!(player.main_vm.flags & 0x30, 0);
+    }
+
 }
