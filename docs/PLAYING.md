@@ -1,7 +1,7 @@
 # Playing th09-rs (initial milestone)
 
 This repository contains **no game data**. You need your own legal Japanese
-copy of **東方花映塚 ～ Phantasmagoria of Flower View v1.50a** with both
+copy of **東方花映塚 ～ Phantasmagoria of Flower View.** v1.50a with both
 required archives: `th09.dat` and `thbgm.dat`. The original `th09.exe` is never
 required.
 

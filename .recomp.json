@@ -1,6 +1,6 @@
 {
   "$schema": "https://recomp.fyi/schema/v1.json",
-  "game": "東方花映塚 ～ Phantasmagoria of Flower View",
+  "game": "東方花映塚 ～ Phantasmagoria of Flower View.",
   "system": "PC (Windows)",
   "type": "port",
   "project": "th09-rs",

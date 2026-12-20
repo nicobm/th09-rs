@@ -27,7 +27,7 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{Fullscreen, Window, WindowId};
 
-pub const WINDOW_TITLE: &str = "東方花映塚 ～ Phantasmagoria of Flower View";
+pub const WINDOW_TITLE: &str = "東方花映塚 ～ Phantasmagoria of Flower View.";
 const SPIN: std::time::Duration = std::time::Duration::from_micros(1500);
 
 struct Running {

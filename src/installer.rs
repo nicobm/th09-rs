@@ -612,7 +612,7 @@ fn exec_quote(value: &str) -> String {
 pub fn desktop_entry(paths: &InstallPaths) -> String {
     let exec = exec_quote(&paths.bin_path.to_string_lossy());
     format!(
-        "[Desktop Entry]\nType=Application\nName=東方花映塚 ～ Phantasmagoria of Flower View\nComment=Pure-Rust Wayland/Vulkan port of 東方花映塚 ～ Phantasmagoria of Flower View\nExec={exec}\nPath={}\nIcon=th09-rs\nStartupWMClass=th09\nTerminal=false\nCategories=Game;ArcadeGame;\n",
+        "[Desktop Entry]\nType=Application\nName=東方花映塚 ～ Phantasmagoria of Flower View.\nComment=Pure-Rust Wayland/Vulkan port of 東方花映塚 ～ Phantasmagoria of Flower View.\nExec={exec}\nPath={}\nIcon=th09-rs\nStartupWMClass=th09\nTerminal=false\nCategories=Game;ArcadeGame;\n",
         desktop_escape(&paths.data_dir.to_string_lossy())
     )
 }
@@ -766,7 +766,7 @@ pub fn install_from_source_at(
 
 pub fn print_cli_help() {
     println!(
-        "th09-rs — Pure-Rust Wayland/Vulkan port of 東方花映塚 ～ Phantasmagoria of Flower View (v1.50a)\n\
+        "th09-rs — Pure-Rust Wayland/Vulkan port of 東方花映塚 ～ Phantasmagoria of Flower View. (v1.50a)\n\
          \n\
          USAGE:\n\
            th09 [--assets <DIR>]              Launch the game\n\
@@ -793,7 +793,7 @@ pub fn print_missing_assets_help() {
     )
     .map_or_else(|_| "~/.local/share/th09-rs".to_owned(), |p| p.data_dir.display().to_string());
     eprintln!(
-        "東方花映塚 ～ Phantasmagoria of Flower View (v1.50a) assets were not found.\n\
+        "東方花映塚 ～ Phantasmagoria of Flower View. (v1.50a) assets were not found.\n\
          \n\
          This repository contains NO game data. Provide your own legal Japanese copy\n\
          (a folder containing both th09.dat and thbgm.dat).\n\
@@ -1116,9 +1116,9 @@ mod tests {
     fn nested_directory_and_zip_install_ignores_extra_files() {
         let root = TestDir::new("nested");
         let nested_dir = root.path().join("dir");
-        write(&nested_dir.join("TH09 ~ Phantasmagoria of Flower View/bbs1/TH09.DAT"), b"dir-main");
-        write(&nested_dir.join("TH09 ~ Phantasmagoria of Flower View/bbs1/thbgm.dat"), b"dir-bgm");
-        write(&nested_dir.join("TH09 ~ Phantasmagoria of Flower View/bbs1/th09.exe"), b"ignored-exe");
+        write(&nested_dir.join("TH09 ~ Phantasmagoria of Flower View./bbs1/TH09.DAT"), b"dir-main");
+        write(&nested_dir.join("TH09 ~ Phantasmagoria of Flower View./bbs1/thbgm.dat"), b"dir-bgm");
+        write(&nested_dir.join("TH09 ~ Phantasmagoria of Flower View./bbs1/th09.exe"), b"ignored-exe");
 
         let dir_report = verify_source(&nested_dir).unwrap();
         let dir_names: Vec<&str> = dir_report.files.iter().map(|f| f.name.as_str()).collect();
@@ -1126,12 +1126,12 @@ mod tests {
 
         let archive = root.path().join("nested.zip");
         make_zip(&archive, |writer| {
-            writer.add_directory("TH09 ~ Phantasmagoria of Flower View/", options()).unwrap();
-            writer.add_directory("TH09 ~ Phantasmagoria of Flower View/bbs1/", options()).unwrap();
-            write_entry(writer, "TH09 ~ Phantasmagoria of Flower View/bbs1/TH09.DAT", b"zip-main");
-            write_entry(writer, "TH09 ~ Phantasmagoria of Flower View/bbs1/thbgm.dat", b"zip-bgm");
-            write_entry(writer, "TH09 ~ Phantasmagoria of Flower View/bbs1/th09.exe", b"ignored-exe");
-            write_entry(writer, "TH09 ~ Phantasmagoria of Flower View/bbs1/custom.exe", b"ignored-custom");
+            writer.add_directory("TH09 ~ Phantasmagoria of Flower View./", options()).unwrap();
+            writer.add_directory("TH09 ~ Phantasmagoria of Flower View./bbs1/", options()).unwrap();
+            write_entry(writer, "TH09 ~ Phantasmagoria of Flower View./bbs1/TH09.DAT", b"zip-main");
+            write_entry(writer, "TH09 ~ Phantasmagoria of Flower View./bbs1/thbgm.dat", b"zip-bgm");
+            write_entry(writer, "TH09 ~ Phantasmagoria of Flower View./bbs1/th09.exe", b"ignored-exe");
+            write_entry(writer, "TH09 ~ Phantasmagoria of Flower View./bbs1/custom.exe", b"ignored-custom");
         });
         let paths = install_paths(&root.path().join("home"));
         let binary = root.path().join("th09-bin");

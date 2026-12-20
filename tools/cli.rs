@@ -371,10 +371,10 @@ fn nested_zip_with_extra_files_installs_only_game_assets() {
     write_zip(
         &zip,
         &[
-            ("TH09 ~ Phantasmagoria of Flower View/bbs1/TH09.DAT", b"fake main content"),
-            ("TH09 ~ Phantasmagoria of Flower View/bbs1/thbgm.dat", b"fake bgm"),
-            ("TH09 ~ Phantasmagoria of Flower View/bbs1/th09.exe", b"ignored exe"),
-            ("TH09 ~ Phantasmagoria of Flower View/bbs1/custom.exe", b"ignored custom"),
+            ("TH09 ~ Phantasmagoria of Flower View./bbs1/TH09.DAT", b"fake main content"),
+            ("TH09 ~ Phantasmagoria of Flower View./bbs1/thbgm.dat", b"fake bgm"),
+            ("TH09 ~ Phantasmagoria of Flower View./bbs1/th09.exe", b"ignored exe"),
+            ("TH09 ~ Phantasmagoria of Flower View./bbs1/custom.exe", b"ignored custom"),
         ],
     );
     let output = sandbox.run(&["install", zip.to_str().expect("UTF-8 path")]);

@@ -1,5 +1,5 @@
 //! th09-rs: pure-Rust Wayland/Vulkan translation of 東方花映塚 ～ Phantasmagoria
-//! of Flower View v1.50a. All modules forbid `unsafe`.
+//! of Flower View. (v1.50a) All modules forbid `unsafe`.
 
 #![forbid(unsafe_code)]
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::panic))]

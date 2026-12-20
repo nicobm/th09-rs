@@ -2,7 +2,7 @@
 
 **Translation in progress — engine, formats, input, ANM VM, real-asset ANM rendering and the title start/options menus working; remaining title screens and gameplay pending.**
 
-A **100% pure safe-Rust 2024** translation of **東方花映塚 ～ Phantasmagoria of Flower View** (Touhou 9, version 1.50a) for **64-bit Linux**, built on the same architecture as [th06-rs](https://github.com/nicobm/th06-rs), [th07-rs](https://github.com/nicobm/th07-rs) and [th08-rs](https://github.com/nicobm/th08-rs).
+A **100% pure safe-Rust 2024** translation of **東方花映塚 ～ Phantasmagoria of Flower View.** (Touhou 9, version 1.50a) for **64-bit Linux**, built on the same architecture as [th06-rs](https://github.com/nicobm/th06-rs), [th07-rs](https://github.com/nicobm/th07-rs) and [th08-rs](https://github.com/nicobm/th08-rs).
 
 - **Source of truth:** [N0zoM1z0/th09](https://github.com/N0zoM1z0/th09) — a function-by-function C++ reconstruction of the original Japanese v1.50a executable (1,084 / 1,084 canonical exact units; 1,036 / 1,037 authored functions exact; runtime replay parity).
 - **Secondary cross-check:** [Cirno-Labs/th09](https://github.com/Cirno-Labs/th09) — an independent clean-room matching decompilation (1,105 / 1,119 identified functions match, 98.7%).
@@ -10,7 +10,7 @@ A **100% pure safe-Rust 2024** translation of **東方花映塚 ～ Phantasmagor
 
 The port is **100% safe Rust** (`#![forbid(unsafe_code)]`, `#![deny(clippy::unwrap_used, clippy::panic)]`), verified clean under `cargo clippy --all-targets -- -D warnings`, and links **no C/C++ libraries**: Wayland-only windowing via `winit`, Vulkan rendering via `wgpu`, audio through pure-Rust `oxisound-core` + `oxisound-pulse` speaking PulseAudio/PipeWire over Unix sockets, pure-Rust image/text/archive codecs and no SDL/X11/native toolchain.
 
-> **Important:** This repository contains **no game data or copyrighted assets**. You must legally own a copy of *東方花映塚 ～ Phantasmagoria of Flower View* v1.50a (original Japanese edition) and supply both required archives: `th09.dat` and `thbgm.dat`. The original `th09.exe` is never required, checked, or executed.
+> **Important:** This repository contains **no game data or copyrighted assets**. You must legally own a copy of *東方花映塚 ～ Phantasmagoria of Flower View.* v1.50a (original Japanese edition) and supply both required archives: `th09.dat` and `thbgm.dat`. The original `th09.exe` is never required, checked, or executed.
 
 ## How to build and install
 
