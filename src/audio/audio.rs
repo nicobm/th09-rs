@@ -132,29 +132,105 @@ pub struct Wave {
     rate: f64,
 }
 
+fn le_u16(data: &[u8], offset: usize) -> Option<u16> {
+    let bytes: [u8; 2] = data.get(offset..offset.checked_add(2)?)?.try_into().ok()?;
+    Some(u16::from_le_bytes(bytes))
+}
+
+fn le_u32(data: &[u8], offset: usize) -> Option<u32> {
+    let bytes: [u8; 4] = data.get(offset..offset.checked_add(4)?)?.try_into().ok()?;
+    Some(u32::from_le_bytes(bytes))
+}
+
+struct WavFormat {
+    channels: usize,
+    sample_rate: u32,
+    bits: u16,
+}
+
+/// Read a RIFF/WAVE PCM (8/16-bit, mono/stereo) buffer without external crates.
 pub fn parse_wav(data: &[u8]) -> Result<Wave> {
-    let r = hound::WavReader::new(std::io::Cursor::new(data))?;
-    let spec = r.spec();
-    let (channels, bits) = (spec.channels as usize, spec.bits_per_sample);
     anyhow::ensure!(
-        spec.sample_format == hound::SampleFormat::Int
-            && (1..=2).contains(&channels)
-            && (bits == 8 || bits == 16),
-        "unsupported wav format {:?}/{channels}/{bits}",
-        spec.sample_format
+        data.len() >= 12 && data.get(..4) == Some(b"RIFF") && data.get(8..12) == Some(b"WAVE"),
+        "invalid wav header"
     );
-    let scale = if bits == 8 { 128.0 } else { 32768.0 };
-    let pcm = r
-        .into_samples::<i16>()
-        .map(|v| v.map(|v| f32::from(v) / scale))
-        .collect::<Result<Vec<f32>, _>>()?;
-    let samples = pcm
-        .chunks_exact(channels)
-        .map(|f| [f[0], f[channels - 1]])
-        .collect();
+    let mut format: Option<WavFormat> = None;
+    let mut pcm_range: Option<(usize, usize)> = None;
+    let mut pos = 12usize;
+    while pos.saturating_add(8) <= data.len() {
+        let Some(chunk_size) = le_u32(data, pos + 4).map(|v| v as usize) else {
+            break;
+        };
+        let start = pos + 8;
+        let end = start
+            .checked_add(chunk_size)
+            .filter(|&end| end <= data.len())
+            .ok_or_else(|| anyhow::anyhow!("truncated wav chunk"))?;
+        match data.get(pos..pos + 4) {
+            Some(b"fmt ") => {
+                anyhow::ensure!(chunk_size >= 16, "truncated wav fmt chunk");
+                let tag = le_u16(data, start).unwrap_or(0);
+                let channels = usize::from(le_u16(data, start + 2).unwrap_or(0));
+                let sample_rate = le_u32(data, start + 4).unwrap_or(0);
+                let bits = le_u16(data, start + 14).unwrap_or(0);
+                let is_pcm = tag == 1
+                    || (tag == 0xFFFE
+                        && chunk_size >= 40
+                        && le_u16(data, start + 24) == Some(1));
+                anyhow::ensure!(
+                    is_pcm,
+                    "unsupported wav format tag {tag}/{channels}/{bits}"
+                );
+                anyhow::ensure!(
+                    (1..=2).contains(&channels) && (bits == 8 || bits == 16),
+                    "unsupported wav format int/{channels}/{bits}"
+                );
+                if format.is_none() {
+                    format = Some(WavFormat {
+                        channels,
+                        sample_rate,
+                        bits,
+                    });
+                }
+            }
+            Some(b"data") if pcm_range.is_none() => {
+                pcm_range = Some((start, end));
+            }
+            _ => {}
+        }
+        pos = end.saturating_add(chunk_size & 1);
+    }
+    let format = format.ok_or_else(|| anyhow::anyhow!("wav missing fmt chunk"))?;
+    let (start, end) = pcm_range.ok_or_else(|| anyhow::anyhow!("wav missing data chunk"))?;
+    let bytes = data
+        .get(start..end)
+        .ok_or_else(|| anyhow::anyhow!("truncated wav data chunk"))?;
+    let frame_bytes = format.channels * usize::from(format.bits / 8);
+    let mut samples = Vec::with_capacity(bytes.len() / frame_bytes.max(1));
+    if format.bits == 8 {
+        for frame in bytes.chunks_exact(frame_bytes) {
+            let left = f32::from(i16::from(frame[0]) - 128) / 128.0;
+            let right = if format.channels == 2 {
+                f32::from(i16::from(frame[1]) - 128) / 128.0
+            } else {
+                left
+            };
+            samples.push([left, right]);
+        }
+    } else {
+        for frame in bytes.chunks_exact(frame_bytes) {
+            let left = f32::from(i16::from_le_bytes([frame[0], frame[1]])) / 32768.0;
+            let right = if format.channels == 2 {
+                f32::from(i16::from_le_bytes([frame[2], frame[3]])) / 32768.0
+            } else {
+                left
+            };
+            samples.push([left, right]);
+        }
+    }
     Ok(Wave {
         samples,
-        rate: f64::from(spec.sample_rate),
+        rate: f64::from(format.sample_rate),
     })
 }
 
@@ -602,4 +678,30 @@ mod tests {
         assert!(out[2] > 0.0);
         assert!(!mixer.voices[0].playing);
     }
+    #[test]
+    fn wav_parser_handles_8bit_stereo_and_rejects_bad_chunks() {
+        let data = [128u8, 0, 255, 128];
+        let mut wav = Vec::new();
+        wav.extend_from_slice(b"RIFF");
+        wav.extend_from_slice(&(36u32 + data.len() as u32).to_le_bytes());
+        wav.extend_from_slice(b"WAVEfmt ");
+        wav.extend_from_slice(&16u32.to_le_bytes());
+        wav.extend_from_slice(&1u16.to_le_bytes());
+        wav.extend_from_slice(&2u16.to_le_bytes());
+        wav.extend_from_slice(&8000u32.to_le_bytes());
+        wav.extend_from_slice(&16000u32.to_le_bytes());
+        wav.extend_from_slice(&2u16.to_le_bytes());
+        wav.extend_from_slice(&8u16.to_le_bytes());
+        wav.extend_from_slice(b"data");
+        wav.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        wav.extend_from_slice(&data);
+        let wave = parse_wav(&wav).expect("8-bit wav");
+        assert_eq!(wave.samples.len(), 2);
+        assert_eq!(wave.samples[0], [0.0, -1.0]);
+        assert!((wave.samples[1][0] - (127.0 / 128.0)).abs() < 1e-5);
+        assert_eq!(wave.samples[1][1], 0.0);
+        assert!(parse_wav(b"RIFF").is_err());
+        assert!(parse_wav(&wav[..40]).is_err());
+    }
+
 }

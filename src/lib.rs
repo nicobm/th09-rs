@@ -13,6 +13,7 @@ pub mod formats;
 pub mod icon;
 pub mod installer;
 pub mod joystick;
+pub mod logging;
 pub mod out;
 pub mod pacer;
 pub mod platform;

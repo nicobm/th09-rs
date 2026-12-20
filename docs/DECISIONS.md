@@ -19,10 +19,12 @@ Technical choices and why they were made.
   chunks over the native PulseAudio/PipeWire socket protocol and retries/rebuilds
   if the stream is lost.
 - **Minimal pure-Rust dependencies.** `image` (PNG/JPEG), `ab_glyph` (system
-  CJK font), `encoding_rs` (Shift-JIS/CP932), `hound` (WAV), `zip`, `sha2`,
-  `libm` pinned `=0.2.16`, `bytemuck`, `thiserror`, `anyhow`, `log`,
-  `env_logger`, `chrono`, `directories`. No C build scripts or `-sys` crates in
-  the dependency graph requiring native libraries.
+  CJK font), `encoding_rs` (Shift-JIS/CP932), `zip`, `sha2`, `libm` pinned
+  `=0.2.16`, `bytemuck`, `thiserror`, `anyhow`, `log`. Local modules replace
+  `chrono` (`datetime.rs`), `directories` (`xdg.rs`), `env_logger` (`logging.rs`)
+  and `hound` (RIFF/WAVE PCM parser). Wayland/Vulkan `-sys` bindings are Rust
+  crates that dynamically load system libraries through `dlopen`; no C compiler
+  is invoked and no native library is linked by the build.
 - **Primary translation source: N0zoM1z0/th09.** More complete exactness and
   runtime replay parity plus semantic subsystem documentation; Cirno-Labs/th09
   is an independent cross-check oracle. See [SOURCE_CHOICE.md](SOURCE_CHOICE.md).

@@ -122,7 +122,7 @@ fn main() -> ExitCode {
         reexec_with_fontconfig(path, &args);
     }
 
-    let logger = env_logger::Builder::from_default_env().build();
+    let logger = th09::logging::StderrLogger::from_env();
     let max = logger.filter();
     th09::crashlog::Tee::install(Box::new(logger), max);
     th09::crashlog::set_dir(Some(&dir));

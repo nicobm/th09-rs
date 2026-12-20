@@ -29,8 +29,7 @@ vulkan = ["dep:winit", "dep:wgpu", "dep:pollster"]
 
 [dependencies]
 anyhow = "1.0.104"
-env_logger = { version = "0.11.11", default-features = false, features = ["auto-color", "humantime"] }
-log = "0.4.34"
+log = { version = "0.4.34", features = ["std"] }
 pollster = { version = "1.0.1", optional = true }
 wgpu = { version = "30", default-features = false, features = ["std", "parking_lot", "vulkan", "wgsl"], optional = true }
 winit = { version = "0.30", default-features = false, features = ["wayland", "wayland-dlopen", "wayland-csd-adwaita", "rwh_06"], optional = true }
@@ -40,7 +39,6 @@ ab_glyph = "0.2"
 bytemuck = { version = "1.25.2", features = ["derive"] }
 bitflags = "2.13.2"
 encoding_rs = "0.8"
-hound = "3.5.1"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 libm = "=0.2.16"
 oxisound-core = "0.2.1"
