@@ -14,7 +14,7 @@ use crate::core::rng::Rng;
 use crate::core::types::Float3;
 use crate::formats::cfg::{ControllerBinding, GameConfig};
 use crate::formats::replay::Replay;
-use crate::formats::score::ScoreData;
+use crate::formats::score::{ScoreData, ScoreRecord};
 use crate::formats::sjis;
 use crate::out::drawlist::Recorder;
 
@@ -176,6 +176,9 @@ pub enum TitleEvent {
     PlayAudio(String),
     PauseMusic(bool),
     FadeOutMusic,
+    SaveScore(Vec<u8>),
+    SaveReplay { path: String, name: [u8; 9] },
+    ReloadReplays,
     StartGame(GameManagerState),
     Quit,
 }
@@ -232,6 +235,8 @@ pub struct TitleScreen {
     pub name_slot_index: i32,
     pub replay_name_cursor: i32,
     pub title_result_unlock_step: i32,
+    pub result_score_record: ScoreRecord,
+    pub replay_name: [u8; 9],
 }
 
 impl TitleScreen {
@@ -288,6 +293,8 @@ impl TitleScreen {
             name_slot_index: 0,
             replay_name_cursor: 0,
             title_result_unlock_step: 0,
+            result_score_record: ScoreRecord::default_for(0, 0, 0),
+            replay_name: *b"--------\0",
         };
         title.current_screen = TITLE_SCREEN_START_MENU;
         title.previous_screen = 0;
@@ -331,6 +338,12 @@ impl TitleScreen {
         self.state_timer2 = 0;
         self.current_screen_state = TITLE_SUBSCREEN_STATE_INIT;
         self.screen_frame_counter = 0;
+    }
+
+    /// Supply the just-finished game's score record for the post-game name
+    /// entry screen (normally produced by the gameplay result flow).
+    pub fn set_result_score_record(&mut self, record: ScoreRecord) {
+        self.result_score_record = record;
     }
 
     /// Populate the 50 replay menu slots from app-provided parsed files
@@ -547,6 +560,20 @@ impl TitleScreen {
                 rng,
                 events,
             ),
+            TITLE_SCREEN_RESULT_NAME_ENTRY => self.on_update_result_name_entry(
+                manager,
+                inputs.shared(),
+                score,
+                rng,
+                events,
+            ),
+            TITLE_SCREEN_REPLAY_SAVE => self.on_update_replay_save(
+                manager,
+                inputs.shared(),
+                score,
+                rng,
+                events,
+            ),
             TITLE_SCREEN_REPLAY_MENU => self.on_update_replay_menu(
                 manager,
                 inputs.shared(),
@@ -626,6 +653,18 @@ impl TitleScreen {
     }
 
     #[allow(clippy::too_many_arguments)]
+    fn on_update_replay_save(
+        &mut self,
+        manager: &mut AnmManager,
+        input: &crate::core::input::ReplayInputState,
+        score: &mut ScoreData,
+        rng: &mut Rng,
+        events: &mut Vec<TitleEvent>,
+    ) -> i32 {
+        switch_replay_save(self, manager, input, score, rng, events)
+    }
+
+    #[allow(clippy::too_many_arguments)]
     fn on_update_result(
         &mut self,
         manager: &mut AnmManager,
@@ -635,6 +674,18 @@ impl TitleScreen {
         events: &mut Vec<TitleEvent>,
     ) -> i32 {
         switch_result_view(self, manager, input, score, rng, events)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn on_update_result_name_entry(
+        &mut self,
+        manager: &mut AnmManager,
+        input: &crate::core::input::ReplayInputState,
+        score: &mut ScoreData,
+        rng: &mut Rng,
+        events: &mut Vec<TitleEvent>,
+    ) -> i32 {
+        switch_result_name_entry(self, manager, input, score, rng, events)
     }
 
     fn on_update_replay_menu(
@@ -740,6 +791,9 @@ impl TitleScreen {
             || self.current_screen == TITLE_SCREEN_RESULT_NAME_ENTRY
         {
             draw_result(self, score);
+        }
+        if self.current_screen == TITLE_SCREEN_REPLAY_SAVE {
+            draw_replay_save(self);
         }
         if !self.ascii.strings.is_empty() {
             self.ascii.draw(manager, rec);
@@ -1329,6 +1383,17 @@ const TITLE_CHARACTER_ORDER_MODE123: [i32; 16] = TITLE_CHARACTER_ORDER;
 const TITLE_SCREEN16_ORDER: [i32; 16] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 9, 12, 13, 14, 15];
 const TITLE_RESULT_CHARACTER_ORDER: [i32; 16] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 9, 12, 13, 0, 0];
 const TITLE_RANK_LABELS: [&str; 5] = ["1st", "2nd", "3rd", "4th", "5th"];
+const TITLE_ALPHABET: &[u8; 96] =
+    b"ABCDEFGHIJKLMNOPQRSTUVWXYZ.,:;_@abcdefghijklmnopqrstuvwxyz+-/*=%0123456789#!?'\"$(){}[]<>&\\|~^ --";
+
+const NAME_KEY_COLUMNS: i32 = 16;
+const NAME_KEY_ROWS: i32 = 6;
+const NAME_KEY_COUNT: i32 = 96;
+const NAME_KEY_GAP: i32 = 93;
+const NAME_KEY_SPACE: i32 = 94;
+const NAME_KEY_CONFIRM: i32 = 95;
+const NAME_KEY_SPACE_COLUMN: i32 = 14;
+const NAME_KEY_CONFIRM_COLUMN: i32 = 15;
 
 impl TitleScreen {
     #[allow(clippy::too_many_arguments)]
@@ -4474,10 +4539,182 @@ fn switch_result_view(
     1
 }
 
-fn draw_result(title: &mut TitleScreen, score: &ScoreData) {
-    if title.current_screen != TITLE_SCREEN_RESULT_VIEW {
-        return;
+fn switch_result_name_entry(
+    title: &mut TitleScreen,
+    manager: &mut AnmManager,
+    input: &crate::core::input::ReplayInputState,
+    score: &mut ScoreData,
+    rng: &mut Rng,
+    events: &mut Vec<TitleEvent>,
+) -> i32 {
+    match title.current_screen_state {
+        TITLE_SUBSCREEN_STATE_INIT => {
+            if title.state_timer2 == 0 {
+                events.push(TitleEvent::StopMusic);
+                title.ensure_surface("title/result00.png", events);
+                if title.vms.is_empty() {
+                    title.vms = vec![AnmVm::default(); 223];
+                    manager.execute_anm_idx_array(TITLE_ANM_SLOT, &mut title.vms, 0, rng);
+                }
+                manager.set_interrupt_array(&mut title.vms, 16);
+                manager.execute_script_array(&mut title.vms, rng);
+                if title.gm.game_mode == 2 {
+                    title.state_timer = 0;
+                    title.change_current_screen(TITLE_SCREEN_REPLAY_SAVE);
+                    return 1;
+                }
+                title.name_bank_index = title.gm.sides[0].character_id;
+                title.replay_name_cursor = 0;
+                let bank = title.name_bank_index.clamp(0, 15);
+                set_character_cursor_reverse(title, manager, bank, 60, 16, 2, false);
+                title.keyboard_selection = NAME_KEY_CONFIRM;
+                title.current_screen_state = TITLE_SUBSCREEN_STATE_INIT;
+                title.state_timer = 0;
+                title.name_slot_index =
+                    title.result_score_record.insert_into(&mut score.title_table) as i32;
+                if title.name_slot_index < 5 {
+                    let name = score.last_name.name;
+                    if let Some(rec) = score.record_mut(
+                        bank.max(0) as usize,
+                        title.gm.difficulty.clamp(0, 4) as usize,
+                        title.name_slot_index as usize,
+                    ) {
+                        rec.name = name;
+                    }
+                }
+            }
+            if title.state_timer2 == 8 {
+                title.current_screen_state = TITLE_SUBSCREEN_STATE_ACTIVE;
+            }
+        }
+        TITLE_SUBSCREEN_STATE_ACTIVE => {
+            let slot = title.name_slot_index;
+            if slot < 5 {
+                if input.is_pressed_scrolling(UP) {
+                    title.play_se(events, SOUND_MOVE_MENU, 0);
+                    title.keyboard_selection -= NAME_KEY_COLUMNS;
+                    if title.keyboard_selection < 0 {
+                        title.keyboard_selection += NAME_KEY_COUNT;
+                    }
+                    if title.keyboard_selection == NAME_KEY_GAP {
+                        title.keyboard_selection = 77;
+                    }
+                    title.state_timer = 0;
+                }
+                if input.is_pressed_scrolling(DOWN) {
+                    title.play_se(events, SOUND_MOVE_MENU, 0);
+                    title.keyboard_selection += NAME_KEY_COLUMNS;
+                    if title.keyboard_selection >= NAME_KEY_COUNT {
+                        title.keyboard_selection -= NAME_KEY_COUNT;
+                    }
+                    if title.keyboard_selection == NAME_KEY_GAP {
+                        title.keyboard_selection = 13;
+                    }
+                    title.state_timer = 0;
+                }
+                if input.is_pressed_scrolling(LEFT) {
+                    title.play_se(events, SOUND_MOVE_MENU, 0);
+                    if title.keyboard_selection % NAME_KEY_COLUMNS == 0 {
+                        title.keyboard_selection += NAME_KEY_CONFIRM_COLUMN;
+                    } else {
+                        title.keyboard_selection -= 1;
+                        if title.keyboard_selection == NAME_KEY_GAP {
+                            title.keyboard_selection = 92;
+                        }
+                    }
+                    title.state_timer = 0;
+                }
+                if input.is_pressed_scrolling(RIGHT) {
+                    title.play_se(events, SOUND_MOVE_MENU, 0);
+                    if title.keyboard_selection % NAME_KEY_COLUMNS == NAME_KEY_CONFIRM_COLUMN {
+                        title.keyboard_selection -= NAME_KEY_CONFIRM_COLUMN;
+                    } else {
+                        title.keyboard_selection += 1;
+                        if title.keyboard_selection == NAME_KEY_GAP {
+                            title.keyboard_selection = 94;
+                        }
+                    }
+                    title.state_timer = 0;
+                }
+            }
+            if input.word_06 & 0x1001 != 0 {
+                if title.keyboard_selection == NAME_KEY_CONFIRM {
+                    let encoded = score.encode(rng);
+                    events.push(TitleEvent::SaveScore(encoded));
+                    title.play_se(events, SOUND_BACK, 0);
+                    title.state_timer = 0;
+                    title.change_current_screen(TITLE_SCREEN_REPLAY_SAVE);
+                    if slot < 5
+                        && let Some(rec) = score.record_mut(
+                            title.name_bank_index.clamp(0, 15) as usize,
+                            title.gm.difficulty.clamp(0, 4) as usize,
+                            slot as usize,
+                        )
+                    {
+                        score.last_name.name = rec.name;
+                    }
+                    return 1;
+                }
+                if slot < 5 {
+                    let value = if title.keyboard_selection == NAME_KEY_SPACE {
+                        b' '
+                    } else {
+                        let idx = title.keyboard_selection.clamp(0, 95) as usize;
+                        TITLE_ALPHABET[idx]
+                    };
+                    if let Some(rec) = score.record_mut(
+                        title.name_bank_index.clamp(0, 15) as usize,
+                        title.gm.difficulty.clamp(0, 4) as usize,
+                        slot as usize,
+                    ) {
+                        let cursor = title.replay_name_cursor.clamp(0, 7) as usize;
+                        rec.name[cursor] = value;
+                    }
+                    title.play_se(events, SOUND_SELECT, 0);
+                    if title.replay_name_cursor < 7 {
+                        title.replay_name_cursor += 1;
+                    } else {
+                        title.keyboard_selection = NAME_KEY_CONFIRM;
+                    }
+                    title.state_timer = 0;
+                }
+            }
+            if input.word_06 & 0x000A != 0 {
+                title.play_se(events, SOUND_BACK, 0);
+                if slot < 5
+                    && let Some(rec) = score.record_mut(
+                        title.name_bank_index.clamp(0, 15) as usize,
+                        title.gm.difficulty.clamp(0, 4) as usize,
+                        slot as usize,
+                    )
+                {
+                    if title.replay_name_cursor == 7 && rec.name[7] != b' ' {
+                        rec.name[7] = b' ';
+                    } else if title.replay_name_cursor > 0 {
+                        title.replay_name_cursor -= 1;
+                        let cursor = title.replay_name_cursor.clamp(0, 7) as usize;
+                        rec.name[cursor] = b' ';
+                    }
+                }
+                title.state_timer = 0;
+            }
+        }
+        _ => {}
     }
+    title.state_timer = title.state_timer.wrapping_add(1);
+    title.screen_frame_counter = title.screen_frame_counter.wrapping_add(1);
+    title.state_timer2 = title.state_timer2.wrapping_add(1);
+    1
+}
+
+fn draw_result(title: &mut TitleScreen, score: &ScoreData) {
+    let (mask, highlight): (u32, i32) = if title.current_screen == TITLE_SCREEN_RESULT_VIEW {
+        (0xFF, 99)
+    } else if title.current_screen == TITLE_SCREEN_RESULT_NAME_ENTRY {
+        (1u32 << title.gm.difficulty.clamp(0, 30), title.name_slot_index)
+    } else {
+        return;
+    };
     let alpha: u32 = if title.state_timer2 < 30 {
         (title.state_timer2.max(0) as u32 * 255) / 30
     } else {
@@ -4492,12 +4729,31 @@ fn draw_result(title: &mut TitleScreen, score: &ScoreData) {
     ];
     let bank = title.name_bank_index.clamp(0, 15) as usize;
     for (difficulty, x, y, heading, heading_rgb) in sections {
+        let heading_color = if mask & (1 << difficulty) != 0 {
+            heading_rgb
+        } else {
+            0x80_80_80
+        };
         let mut pos = Float3::new(x, y, 0.0);
-        title.ascii.color = (alpha << 24) | heading_rgb;
+        title.ascii.color = (alpha << 24) | heading_color;
         title.ascii.add_string(pos, heading);
         pos.y += 16.0;
         for (rank, rank_label) in TITLE_RANK_LABELS.iter().enumerate() {
-            title.ascii.color = (alpha << 24) | 0xC0_F0_FF;
+            let row_color = if mask & (1 << difficulty) != 0 {
+                if highlight == rank as i32 {
+                    0xFF_F0_EF
+                } else {
+                    0xC0_F0_FF
+                }
+            } else {
+                0x80_90_90
+            };
+            title.ascii.color = (alpha << 24) | row_color;
+            if mask & (1 << difficulty) != 0 && highlight == rank as i32 {
+                let mut upos = pos;
+                upos.x += ((title.replay_name_cursor + 4) * 9) as f32;
+                title.ascii.add_bytes(upos, b"_");
+            }
             if let Some(record) = score.record(bank, difficulty, rank) {
                 let raw_name = replay_c_bytes(&record.name);
                 let name = &raw_name[..raw_name.len().min(8)];
@@ -4513,7 +4769,395 @@ fn draw_result(title: &mut TitleScreen, score: &ScoreData) {
             pos.y += 16.0;
         }
     }
+    if title.current_screen == TITLE_SCREEN_RESULT_NAME_ENTRY
+        && title.name_slot_index < 5
+        && title.current_screen_state >= 1
+    {
+        draw_name_keyboard(title, 348.0, 336.0);
+    }
     title.ascii.color = 0xFFFF_FFFF;
+    title.ascii.scale_x = 1.0;
+    title.ascii.scale_y = 1.0;
+}
+
+fn name_keyboard_move(
+    title: &mut TitleScreen,
+    input: &crate::core::input::ReplayInputState,
+    events: &mut Vec<TitleEvent>,
+) {
+    let mut sel = title.keyboard_selection;
+    if input.is_pressed_scrolling(UP) {
+        title.play_se(events, SOUND_MOVE_MENU, 0);
+        sel -= NAME_KEY_COLUMNS;
+        if sel < 0 {
+            sel += NAME_KEY_COUNT;
+        }
+        if sel == NAME_KEY_GAP {
+            sel = 77;
+        }
+        title.state_timer = 0;
+    }
+    if input.is_pressed_scrolling(DOWN) {
+        title.play_se(events, SOUND_MOVE_MENU, 0);
+        sel += NAME_KEY_COLUMNS;
+        if sel >= NAME_KEY_COUNT {
+            sel -= NAME_KEY_COUNT;
+        }
+        if sel == NAME_KEY_GAP {
+            sel = 13;
+        }
+        title.state_timer = 0;
+    }
+    if input.is_pressed_scrolling(LEFT) {
+        title.play_se(events, SOUND_MOVE_MENU, 0);
+        if sel % NAME_KEY_COLUMNS == 0 {
+            sel += NAME_KEY_CONFIRM_COLUMN;
+        } else {
+            sel -= 1;
+            if sel == NAME_KEY_GAP {
+                sel = 92;
+            }
+        }
+        title.state_timer = 0;
+    }
+    if input.is_pressed_scrolling(RIGHT) {
+        title.play_se(events, SOUND_MOVE_MENU, 0);
+        if sel % NAME_KEY_COLUMNS == NAME_KEY_CONFIRM_COLUMN {
+            sel -= NAME_KEY_CONFIRM_COLUMN;
+        } else {
+            sel += 1;
+            if sel == NAME_KEY_GAP {
+                sel = 94;
+            }
+        }
+        title.state_timer = 0;
+    }
+    title.keyboard_selection = sel;
+}
+
+fn replay_save_slot_line(title: &TitleScreen, index: usize) -> Vec<u8> {
+    let mut out = Vec::new();
+    out.extend_from_slice(format!("No.{:02} ", index + 1).as_bytes());
+    let slot = title.replay_slots.get(index).and_then(|s| s.as_ref());
+    let name = match slot {
+        Some(replay) => {
+            let raw = replay_c_bytes(&replay.payload.player_name);
+            raw[..raw.len().min(8)].to_vec()
+        }
+        None => b"--------".to_vec(),
+    };
+    let time = match slot {
+        Some(replay) => replay_field8(&replay.payload.play_time),
+        None => b"--/--/--".to_vec(),
+    };
+    out.extend_from_slice(&name);
+    out.push(b' ');
+    out.extend_from_slice(&time);
+    out
+}
+
+fn draw_name_keyboard(title: &mut TitleScreen, base_x: f32, base_y: f32) {
+    let mut pos_y = base_y;
+    for row in 0..NAME_KEY_ROWS {
+        let mut pos_x = base_x;
+        for col in 0..NAME_KEY_COLUMNS {
+            pos_x += 12.0;
+            let index = col + row * NAME_KEY_COLUMNS;
+            let (mut offset_x, mut offset_y) = (0.0f32, 0.0f32);
+            if title.keyboard_selection == index {
+                title.ascii.color = 0xFFFF_FFC0;
+                let t = title.state_timer.rem_euclid(64);
+                let scale = if t < 32 {
+                    (t % 32) as f32 * 0.025 + 1.2
+                } else {
+                    2.0 - (t % 32) as f32 * 0.025
+                };
+                title.ascii.scale_x = scale;
+                title.ascii.scale_y = scale;
+                offset_x = (scale - 1.0) * -8.0;
+                offset_y = offset_x;
+            } else {
+                title.ascii.color = 0xC0C0_C0C0;
+                title.ascii.scale_x = 1.0;
+                title.ascii.scale_y = 1.0;
+            }
+            let mut byte = TITLE_ALPHABET[index.clamp(0, 95) as usize];
+            if row == NAME_KEY_ROWS - 1 {
+                if col == NAME_KEY_SPACE_COLUMN {
+                    byte = 0x7F;
+                } else if col == NAME_KEY_CONFIRM_COLUMN {
+                    byte = 0x80;
+                }
+            }
+            title.ascii.add_bytes(
+                Float3::new(pos_x + offset_x, pos_y + offset_y, 0.0),
+                &[byte],
+            );
+        }
+        pos_y += 16.0;
+    }
+}
+
+fn switch_replay_save(
+    title: &mut TitleScreen,
+    manager: &mut AnmManager,
+    input: &crate::core::input::ReplayInputState,
+    score: &mut ScoreData,
+    rng: &mut Rng,
+    events: &mut Vec<TitleEvent>,
+) -> i32 {
+    let mut early = false;
+    match title.current_screen_state {
+        0 => {
+            if title.state_timer2 == 0 {
+                if title.gm.flags & 0x2000 != 0 {
+                    title.state_timer = 0;
+                    title.change_current_screen(TITLE_SCREEN_START_MENU);
+                    title.keyboard_selection = 0;
+                    return 1;
+                }
+                title.ensure_surface("title/replay00.png", events);
+                manager.set_interrupt_array(&mut title.vms, 19);
+                manager.execute_script_array(&mut title.vms, rng);
+                title.keyboard_selection = 0;
+                title.replay_name = score.last_name.name;
+                title.current_screen_state = 0;
+                title.state_timer = 0;
+                if title.gm.game_mode == 2 {
+                    title.current_screen_state = 2;
+                    title.state_timer2 = 0;
+                    title.keyboard_selection = 0;
+                    events.push(TitleEvent::ReloadReplays);
+                    manager.set_interrupt_array(&mut title.vms, 22);
+                    manager.execute_script_array(&mut title.vms, rng);
+                } else {
+                    title.menu_vm_start = 125;
+                    title.menu_item_count = 2;
+                    title.update_menu_selection(manager);
+                }
+            }
+            if title.state_timer2 == 8 && title.current_screen_state == 0 {
+                title.current_screen_state = 1;
+            }
+        }
+        1 => {
+            if move_cursor_horizontal_keys(title, input, 2, events) != 0 {
+                title.update_menu_selection(manager);
+            }
+            let mut cancel_break = false;
+            if input.word_06 & 0x000A != 0 {
+                if title.keyboard_selection == 0 {
+                    title.play_se(events, SOUND_BACK, 0);
+                    title.keyboard_selection = 1;
+                    title.update_menu_selection(manager);
+                    cancel_break = true;
+                } else {
+                    title.play_se(events, SOUND_BACK, 0);
+                    title.state_timer = 0;
+                    title.change_current_screen(TITLE_SCREEN_START_MENU);
+                    title.keyboard_selection = 0;
+                    if let Some(rec) = score.record(
+                        title.name_bank_index.clamp(0, 15) as usize,
+                        title.gm.difficulty.clamp(0, 4) as usize,
+                        title.name_slot_index.clamp(0, 4) as usize,
+                    ) {
+                        score.last_name.name = rec.name;
+                    }
+                    return 1;
+                }
+            }
+            if !cancel_break && input.word_06 & 0x1001 != 0 {
+                let cancel = title.keyboard_selection == 1;
+                if cancel {
+                    title.play_se(events, SOUND_BACK, 0);
+                    title.state_timer = 0;
+                    title.change_current_screen(TITLE_SCREEN_START_MENU);
+                    title.keyboard_selection = 0;
+                    if let Some(rec) = score.record(
+                        title.name_bank_index.clamp(0, 15) as usize,
+                        title.gm.difficulty.clamp(0, 4) as usize,
+                        title.name_slot_index.clamp(0, 4) as usize,
+                    ) {
+                        score.last_name.name = rec.name;
+                    }
+                    return 1;
+                }
+                title.current_screen_state = 2;
+                title.state_timer2 = 0;
+                title.keyboard_selection = 0;
+                events.push(TitleEvent::ReloadReplays);
+                manager.set_interrupt_array(&mut title.vms, 22);
+                manager.execute_script_array(&mut title.vms, rng);
+            }
+        }
+        2 => {
+            if title.state_timer2 >= 6 {
+                if title.move_cursor_vertical(input, 25, events) != 0 {
+                    title.update_menu_selection(manager);
+                }
+                if input.word_06 & 0x000A != 0 {
+                    title.play_se(events, SOUND_BACK, 0);
+                    title.keyboard_selection = 0;
+                    title.state_timer2 = 0;
+                    title.current_screen_state = 1;
+                    manager.set_interrupt_array(&mut title.vms, 19);
+                    manager.execute_script_array(&mut title.vms, rng);
+                    title.menu_vm_start = 125;
+                    title.menu_item_count = 2;
+                    title.update_menu_selection(manager);
+                } else if input.word_06 & 0x1001 != 0 {
+                    title.play_se(events, SOUND_SELECT, 0);
+                    title.selected_replay = title.keyboard_selection;
+                    title.keyboard_selection = 0;
+                    let occupied = title
+                        .replay_slots
+                        .get(title.selected_replay.clamp(0, 24) as usize)
+                        .and_then(|s| s.as_ref())
+                        .is_some();
+                    if occupied {
+                        title.current_screen_state = 3;
+                        manager.set_interrupt_array(&mut title.vms, 21);
+                        manager.execute_script_array(&mut title.vms, rng);
+                        title.menu_vm_start = 129;
+                        title.menu_item_count = 2;
+                        title.update_menu_selection(manager);
+                    } else {
+                        title.keyboard_selection = NAME_KEY_CONFIRM;
+                        title.current_screen_state = 4;
+                        manager.set_interrupt_array(&mut title.vms, 23);
+                        manager.execute_script_array(&mut title.vms, rng);
+                    }
+                    title.state_timer2 = 0;
+                    title.replay_name = score.last_name.name;
+                }
+            }
+        }
+        3 => {
+            if title.state_timer2 >= 10 {
+                if move_cursor_horizontal_keys(title, input, 2, events) != 0 {
+                    title.update_menu_selection(manager);
+                }
+                let flags = input.word_06;
+                if flags & 0x000A != 0 || (flags & 0x1001 != 0 && title.keyboard_selection == 1) {
+                    title.play_se(events, SOUND_BACK, 0);
+                    title.current_screen_state = 2;
+                    title.keyboard_selection = 0;
+                    manager.set_interrupt_array(&mut title.vms, 22);
+                    manager.execute_script_array(&mut title.vms, rng);
+                } else if flags & 0x1001 != 0 {
+                    title.play_se(events, SOUND_SELECT, 0);
+                    title.keyboard_selection = NAME_KEY_CONFIRM;
+                    title.current_screen_state = 4;
+                    manager.set_interrupt_array(&mut title.vms, 23);
+                    manager.execute_script_array(&mut title.vms, rng);
+                }
+            }
+        }
+        4 if title.state_timer2 >= 10 => {
+            name_keyboard_move(title, input, events);
+            if input.word_06 & 0x1001 != 0 {
+                if title.keyboard_selection == NAME_KEY_CONFIRM {
+                    title.play_se(events, SOUND_SELECT, 0);
+                    let path = format!(
+                        "replay/th9_{:02}.rpy",
+                        title.selected_replay.clamp(0, 49) + 1
+                    );
+                    events.push(TitleEvent::SaveReplay {
+                        path,
+                        name: title.replay_name,
+                    });
+                    title.state_timer = 0;
+                    title.change_current_screen(TITLE_SCREEN_START_MENU);
+                    title.keyboard_selection = 0;
+                    score.last_name.name = title.replay_name;
+                    early = true;
+                } else {
+                    let value = if title.keyboard_selection == NAME_KEY_SPACE {
+                        b' '
+                    } else {
+                        TITLE_ALPHABET[title.keyboard_selection.clamp(0, 95) as usize]
+                    };
+                    let cursor = title.replay_name_cursor.clamp(0, 8) as usize;
+                    title.replay_name[cursor] = value;
+                    title.play_se(events, SOUND_SELECT, 0);
+                    if title.replay_name_cursor < 7 {
+                        title.replay_name_cursor += 1;
+                    } else {
+                        title.keyboard_selection = NAME_KEY_CONFIRM;
+                    }
+                    title.state_timer = 0;
+                }
+            }
+            if input.word_06 & 0x000A != 0 {
+                title.play_se(events, SOUND_BACK, 0);
+                if title.replay_name_cursor == 7 && title.replay_name[7] != b' ' {
+                    title.replay_name[7] = b' ';
+                } else if title.replay_name_cursor > 0 {
+                    title.replay_name_cursor -= 1;
+                    let cursor = title.replay_name_cursor.clamp(0, 8) as usize;
+                    title.replay_name[cursor] = b' ';
+                } else {
+                    title.keyboard_selection = 0;
+                    title.current_screen_state = 2;
+                    manager.set_interrupt_array(&mut title.vms, 22);
+                    manager.execute_script_array(&mut title.vms, rng);
+                    title.state_timer2 = 0;
+                }
+                title.state_timer = 0;
+            }
+        }
+        _ => {}
+    }
+    if early {
+        return 1;
+    }
+    title.state_timer = title.state_timer.wrapping_add(1);
+    title.screen_frame_counter = title.screen_frame_counter.wrapping_add(1);
+    title.state_timer2 = title.state_timer2.wrapping_add(1);
+    1
+}
+
+fn draw_replay_save(title: &mut TitleScreen) {
+    let state = title.current_screen_state;
+    if state == 2 {
+        let mut pos = Float3::new(32.0, 90.0, 0.0);
+        for i in 0..25usize {
+            title.ascii.color = if i as i32 == title.keyboard_selection {
+                0xFFFF_FFFF
+            } else {
+                0xFF80_8080
+            };
+            let line = replay_save_slot_line(title, i);
+            title.ascii.add_bytes(pos, &line);
+            pos.y += 13.0;
+        }
+    } else if state == 3 || state == 4 {
+        let row = title.selected_replay.clamp(0, 49);
+        let mut pos = Float3::new(32.0, row as f32 * 13.0 + 90.0, 0.0);
+        let end = Float3::new(224.0, 224.0, 0.0);
+        if title.state_timer2 < 10 {
+            let t = title.state_timer2 as f32 * 0.1;
+            pos = pos + (end - pos) * t;
+        } else {
+            pos = end;
+        }
+        title.ascii.color = 0xFFFF_FFFF;
+        let mut line = Vec::new();
+        line.extend_from_slice(format!("No.{:02} ", row + 1).as_bytes());
+        let raw_name = replay_c_bytes(&title.replay_name);
+        line.extend_from_slice(&raw_name[..raw_name.len().min(8)]);
+        line.push(b' ');
+        line.extend_from_slice(&replay_field8(&title.result_score_record.date));
+        title.ascii.add_bytes(pos, &line);
+        let mut upos = pos;
+        upos.x += ((title.replay_name_cursor + 6) * 9) as f32;
+        title.ascii.add_bytes(upos, b"_");
+        if state == 4 {
+            draw_name_keyboard(title, 224.0, 320.0);
+        }
+    }
+    title.ascii.color = 0xFFFF_FFFF;
+    title.ascii.is_selected = 0;
     title.ascii.scale_x = 1.0;
     title.ascii.scale_y = 1.0;
 }
@@ -4849,6 +5493,102 @@ mod tests {
         h.tap(PAUSE);
         assert_eq!(h.title.current_screen, TITLE_SCREEN_START_MENU);
         assert_eq!(h.title.keyboard_selection, 4);
+    }
+
+    #[test]
+    fn result_name_entry_edits_score_name_saves_and_opens_replay_save() {
+        let mut h = Harness::new();
+        h.title.gm.sides[0].character_id = 0;
+        h.title.gm.difficulty = 1;
+        let mut record = ScoreRecord::default_for(0, 1, 0);
+        record.score = 999_999;
+        record.magic = crate::formats::score::MAGIC_HSCR;
+        h.title.set_result_score_record(record);
+        h.title.current_screen = TITLE_SCREEN_RESULT_NAME_ENTRY;
+        h.title.previous_screen = TITLE_SCREEN_RESULT_VIEW;
+        h.title.vms = vec![AnmVm::default(); 223];
+        h.run(12);
+        assert_eq!(h.title.current_screen_state, TITLE_SUBSCREEN_STATE_ACTIVE);
+        assert_eq!(h.title.name_slot_index, 0);
+        h.title.draw(&h.mgr, &h.score, &mut h.rec);
+        assert!(h.title.ascii.strings.len() > 100);
+        assert!(h.title.ascii.strings.iter().any(|s| s.text == [0x80]));
+        h.title.keyboard_selection = 0;
+        h.tap(ENTER);
+        assert_eq!(h.score.record(0, 1, 0).unwrap().name[0], b'A');
+        assert_eq!(h.title.replay_name_cursor, 1);
+        h.tap(PAUSE);
+        assert_eq!(h.score.record(0, 1, 0).unwrap().name[0], b' ');
+        assert_eq!(h.title.replay_name_cursor, 0);
+        h.tap(ENTER);
+        h.title.keyboard_selection = 95;
+        h.tap(ENTER);
+        assert_eq!(h.title.current_screen, TITLE_SCREEN_REPLAY_SAVE);
+        assert_eq!(h.score.last_name.name[0], b'A');
+        assert!(h.events.iter().any(|e| matches!(e, TitleEvent::SaveScore(bytes) if !bytes.is_empty())));
+    }
+
+    #[test]
+    fn replay_save_selects_slots_overwrites_and_emits_save_request() {
+        let cfg = GameConfig::initialize();
+        let mut replay = Replay::new(cfg);
+        replay.payload.player_name[..7].copy_from_slice(b"TESTER\0");
+        replay.payload.play_time.copy_from_slice(b"07/04/12\0\0");
+        let mut h = Harness::new();
+        h.title.gm.game_mode = 0;
+        h.title
+            .set_replay_slots(vec![(0, "./replay/th9_01.rpy".into(), replay)]);
+        h.title.current_screen = TITLE_SCREEN_REPLAY_SAVE;
+        h.title.previous_screen = TITLE_SCREEN_RESULT_NAME_ENTRY;
+        h.title.vms = vec![AnmVm::default(); 223];
+        h.title.selected_replay = 0;
+        h.title.name_bank_index = 0;
+        h.title.name_slot_index = 0;
+        h.title.gm.difficulty = 0;
+        h.title.result_score_record = ScoreRecord::default_for(0, 0, 0);
+        h.run(12);
+        assert_eq!(h.title.current_screen_state, 1);
+        // Prompt: accept on Yes loads the slot list.
+        assert_eq!(h.title.keyboard_selection, 0);
+        h.tap(ENTER);
+        assert_eq!(h.title.current_screen_state, 2);
+        assert!(h.events.contains(&TitleEvent::ReloadReplays));
+        h.run(8);
+        h.title.draw(&h.mgr, &h.score, &mut h.rec);
+        assert_eq!(h.title.ascii.strings.len(), 25);
+        assert!(h.title.ascii.strings[0].text.starts_with(b"No.01 TESTER"));
+        assert!(h.title.ascii.strings[0].text.windows(8).any(|w| w == b"07/04/12"));
+        // Occupied slot opens overwrite confirmation; cancel returns to slot list.
+        h.tap(ENTER);
+        assert_eq!(h.title.current_screen_state, 3);
+        h.run(12);
+        h.title.draw(&h.mgr, &h.score, &mut h.rec);
+        assert!(h.title.ascii.strings[0].text.starts_with(b"No.01 "));
+        h.tap(PAUSE);
+        assert_eq!(h.title.current_screen_state, 2);
+        // Free slot opens the name keyboard.
+        h.tap(DOWN);
+        assert_eq!(h.title.keyboard_selection, 1);
+        h.tap(ENTER);
+        assert_eq!(h.title.current_screen_state, 4);
+        h.title.replay_name = *b"--------\0";
+        h.title.replay_name_cursor = 0;
+        h.run(12);
+        h.title.keyboard_selection = 0;
+        h.tap(ENTER);
+        assert_eq!(h.title.replay_name[0], b'A');
+        assert_eq!(h.title.replay_name_cursor, 1);
+        h.title.draw(&h.mgr, &h.score, &mut h.rec);
+        assert!(h.title.ascii.strings.iter().any(|s| s.text == [0x80]));
+        h.title.keyboard_selection = NAME_KEY_CONFIRM;
+        h.tap(ENTER);
+        assert_eq!(h.title.current_screen, TITLE_SCREEN_START_MENU);
+        assert_eq!(h.title.keyboard_selection, 0);
+        assert_eq!(h.score.last_name.name[0], b'A');
+        assert!(h.events.iter().any(|e| matches!(
+            e,
+            TitleEvent::SaveReplay { path, .. } if path == "replay/th9_02.rpy"
+        )));
     }
 
 }

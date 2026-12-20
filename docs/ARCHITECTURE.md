@@ -141,6 +141,10 @@ and 25 user replay files with the pure-Rust T9RP parser and hands parsed
 replays to the title selector. Player Data Result rankings reuse the same
 ASCII queue with per-difficulty score tables from `ScoreData`, an inactive
 cursor over result-specific character order, and the 10-step unlock sequence.
+The post-game Result name-entry and Replay save screens share a 6×16 alphabet
+keyboard, insert the finished game's score into the descending score table,
+emit `SaveScore`/`SaveReplay` events, and draw the replay-save slot list or
+selected replay name over `replay00.png`.
 
 ## Current milestone behaviour
 

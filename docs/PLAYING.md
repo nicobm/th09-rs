@@ -11,8 +11,9 @@ required.
 > select, Match character/stage select, with BGM/SFX and menu VM animations.
 > Confirming a game reaches a pending-game summary screen for now (the
 > GameManager/ECL gameplay runtime is the next translation step). The Music
-> Room, Replay browser and Player Data Result rankings are playable; post-game
-> name entry/replay save are still pending.
+> Room, Replay browser and Player Data Result rankings are playable; the
+> post-game name-entry and replay-save screens are translated and open from the
+> gameplay result/replay-recording flow, which is still pending.
 
 ## Install
 

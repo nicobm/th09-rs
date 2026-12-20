@@ -391,6 +391,20 @@ fn frame(r: &mut Running) -> Frame {
                 }
                 TitleEvent::PauseMusic(paused) => r.audio.pause_bgm(paused),
                 TitleEvent::FadeOutMusic => r.audio.fade_out_bgm(20.0),
+                TitleEvent::SaveScore(bytes) => {
+                    if let Err(e) = r.data.write_save("score.dat", &bytes) {
+                        log::warn!("score.dat: {e}");
+                    }
+                }
+                TitleEvent::SaveReplay { path, name } => {
+                    log::warn!(
+                        "replay save requested ({path}, {:?}) but replay recording runtime is pending",
+                        String::from_utf8_lossy(&name)
+                    );
+                }
+                TitleEvent::ReloadReplays => {
+                    r.title.set_replay_slots(load_replay_slots(&r.data.dir));
+                }
                 TitleEvent::StartGame(info) => {
                     log::info!("title requested game start: {info:?}");
                     r.pending_game = Some(info);

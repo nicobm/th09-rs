@@ -72,6 +72,16 @@ Milestone M0 — **translation foundation** + M1 title menus/selection slice (cu
       unlock-code state machine (D×3, S×4, Q, Reset×2) updating `play_stats`
       unlocks, 5-difficulty score tables drawn through `AsciiManager` with
       fade alpha/colors/9-digit scores and character-bank switching.
+- [x] Post-game Result name entry (screen 14): stop-audio/result00 surface,
+      score-table insertion by descending score, 6×16 alphabet keyboard with
+      gap/space/confirm keys and cursor wrap rules, per-character editing,
+      backspace, Confirm emits encoded `score.dat` save and records last name,
+      then transitions to Replay save; match mode redirects straight there.
+- [x] Replay save subscreen (screen 15): replay00 surface and Yes/No prompt,
+      fixed-slot reload/25-row list, vertical slot selection, overwrite
+      confirmation for occupied slots, slide animation, 6×16 replay-name
+      keyboard, cancel/backspace, save request event with `replay/th9_NN.rpy`
+      path and last-name update (replay recorder itself pending).
 - [x] Music Room subscreen: parses `sprt/musiccmt.txt`, builds the 159+ track
       VMs/text strips, unlock-aware list visibility with scrolling, timed song
       comments/warnings via `embeddedVms[49..56]`, track playback/pause/reset/
@@ -83,7 +93,7 @@ Milestone M0 — **translation foundation** + M1 title menus/selection slice (cu
 - [x] Text rasteriser updated to TH09 `TextHelper` semantics (gentle falloff
       only for the shadowless path) and CJK font fallback order prefers static
       Regular faces (WenQuanYi / Droid) over Thin-default Noto VF.
-- [x] 95 unit tests + 12 CLI integration tests = 107 passing; clippy clean.
+- [x] 97 unit tests + 12 CLI integration tests = 109 passing; clippy clean.
 - [x] Smoke-tested against a user-supplied Japanese v1.50a ZIP
       (`th09.dat` SHA-256 `73a344a2...5ea0`, `thbgm.dat` present): `verify`
       accepts it; `inspect_assets` parses all 256 archive entries — 59 ANM
@@ -96,10 +106,10 @@ Milestone M0 — **translation foundation** + M1 title menus/selection slice (cu
 
 ## Next milestones
 
-1. **M1 — Title/menu + game manager setup (in progress):** finish remaining
-   post-game screens (Result name entry, Replay save), `GameManager` dual-side
-   states, stage setup/threads, `Supervisor` state machine, replay manager
-   (`RecordInputAndFps`, `PlaybackInputAndFps`), score.dat save flow.
+1. **M1 — Title/menu + game manager setup (in progress):** title screens are
+   translated; next are `GameManager` dual-side states, stage setup/threads,
+   `Supervisor` state machine and replay manager (`RecordInputAndFps`,
+   `PlaybackInputAndFps`, including wiring the Replay save event to it).
 2. **M2 — ECL VM + stage/enemy runtime:** full 187-opcode `EclManager::RunEcl`
    dispatch, `EnemyManager` pools (128+1 per side), timelines, spawn/schedule,
    bullets/lasers/Etama controller, collision, effects.
