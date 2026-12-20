@@ -168,6 +168,9 @@ pub enum EclBulletEvent {
     SpawnBulletPattern {
         descriptor: BulletSpawnDescriptor,
     },
+    SpawnBulletPatternPrimary {
+        descriptor: BulletSpawnDescriptor,
+    },
     SpawnLaserPattern {
         slot_index: i32,
         descriptor: BulletSpawnDescriptor,

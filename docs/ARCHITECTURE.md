@@ -99,7 +99,11 @@ spawn requests for the EnemyManager pool. `core::enemy_manager` owns the
 128-slot enemy pool, spawn-template defaults, timeline/ECL spawn allocation,
 initial-context bank copy, initial ECL frame execution/failure, reward fields
 and gameplay-cleanup reset. It also owns the 256-entry schedule table,
-schedule runtime/timeline host, and manager-side schedule fetch/spawn drain. Enemy motion helpers live on `EclRuntime` and are invoked at the end of every
+schedule runtime/timeline host, manager-side schedule fetch/spawn drain and
+the core `EnemyManager::update` active-pool simulation loop (draw gating,
+counts, special/pause branches, ECL+motion+trail, death modes/callbacks,
+timers, priority/draw heads); player damage/collision, ANM script execution
+and reward callbacks are emitted/host-layer pending. Enemy motion helpers live on `EclRuntime` and are invoked at the end of every
 `RunEcl` frame: movement-bound clamp, IntegrateMotion, world-position refresh,
 orbit/polar/interpolated movement modes, facing-script selection as
 `EclAnmEvent`s, and shoot-interval ticking with pending-shot instruction

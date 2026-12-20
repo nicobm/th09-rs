@@ -211,6 +211,14 @@ impl Default for EclChildBlock {
     }
 }
 
+/// One native `EnemyTrailSample` history record (0x1C bytes).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct EnemyTrailSample {
+    pub position: Float3,
+    pub velocity: Float3,
+    pub angle: f32,
+}
+
 /// Runtime fields of one ECL `Enemy` used by operand resolution and
 /// interpolation callbacks. Other subsystems will attach to this state as the
 /// full `EnemyManager`/`Enemy` runtime is translated.
@@ -306,6 +314,7 @@ pub struct EclRuntime {
     pub trail_history_length: i16,
     pub trail_collision_length: i16,
     pub trail_sample_stride: i16,
+    pub trail_samples: [EnemyTrailSample; 96],
     pub attached_effect_distance: f32,
     pub attached_effect_count: i32,
     pub primary_anm_rotation_z: f32,
@@ -406,6 +415,7 @@ impl Default for EclRuntime {
             trail_history_length: 0,
             trail_collision_length: 0,
             trail_sample_stride: 0,
+            trail_samples: std::array::from_fn(|_| EnemyTrailSample::default()),
             attached_effect_distance: 0.0,
             attached_effect_count: 0,
             primary_anm_rotation_z: 0.0,

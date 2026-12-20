@@ -1,7 +1,8 @@
 //! Enemy spawn pool and lifecycle foundation (`EnemyManager::Initialize`,
 //! `ResetForGameplayCleanup`, `SpawnEnemy`, `SpawnEnemyRecord`).
 
-use crate::core::ecl_runtime::{EclContext, EclRuntime};
+use crate::core::bullet::EclBulletEvent;
+use crate::core::ecl_runtime::{EclContext, EclRuntime, EclHostEvent};
 use crate::core::ecl_vm::EclTiming;
 use crate::core::enemy_timeline::{
     EnemyScheduleRuntime, EnemyTimelineHost, EnemyTimelineSpawn,
@@ -10,12 +11,48 @@ use crate::core::enemy_timeline::{
 use crate::core::game_manager::GameManagerState;
 use crate::core::rng::Rng;
 use crate::core::timer::ZunTimer;
-use crate::core::types::Float3;
+use crate::core::types::{Float3, PI};
 use crate::formats::ecl::EclFile;
 
 pub const ENEMY_PHYSICAL_SLOTS: usize = 129;
 pub const ENEMY_ACTIVE_SLOTS: usize = ENEMY_PHYSICAL_SLOTS - 1;
 pub const ENEMY_FAILURE_SENTINEL_INDEX: usize = ENEMY_ACTIVE_SLOTS;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct EnemyUpdateInputs {
+    pub player_focus_active: bool,
+    pub player_update_state: i32,
+    pub front_transition_active: bool,
+}
+
+fn cleanup_after_deactivation(
+    enemy: &mut Enemy,
+    remote_slots: &mut [Option<usize>; 9],
+) {
+    let runtime = &mut enemy.runtime;
+    let death_mode = (runtime.primary_flags >> 17) & 7;
+    if death_mode == 0 {
+        runtime.primary_flags &= !1;
+    }
+    if runtime.primary_flags & (1 << 1) != 0 {
+        let slot = usize::from(runtime.boss_slot);
+        if slot < 4 {
+            if let Some(remote) = remote_slots.get_mut(slot) {
+                *remote = None;
+            }
+            runtime.primary_flags &= !(1 << 1);
+        }
+    }
+    runtime.attached_effect_count = 0;
+    runtime.life_callback_thresholds = [-1; 4];
+    runtime.timer_callback_threshold = -1;
+    runtime.child_ecl_blocks = std::array::from_fn(|_| None);
+    if runtime.primary_flags & (1 << 1) != 0
+        && let Some(remote) = remote_slots.get_mut(usize::from(runtime.boss_slot))
+    {
+        *remote = None;
+    }
+}
 
 /// One enemy pool record. Runtime ECL/operand state lives in `runtime`; the
 /// spawn/reward fields that are not ECL operands yet live alongside it.
@@ -93,6 +130,9 @@ impl Enemy {
         runtime.trail_history_length = 0;
         runtime.trail_collision_length = 0;
         runtime.trail_sample_stride = 0;
+        for sample in &mut runtime.trail_samples {
+            sample.position = Float3::new(-999.0, 0.0, 0.0);
+        }
         runtime.attached_effect_distance = 0.0;
         runtime.attached_effect_count = 0;
         runtime.primary_anm_rotation_z = 0.0;
@@ -155,6 +195,11 @@ pub struct EnemyManager {
     pub schedule_runtime: EnemyScheduleRuntime,
     pub timeline_host: EnemyTimelineHost,
     pub special_attack_threshold: i32,
+    pub priority_enemy: Option<usize>,
+    pub first_active_enemy: Option<usize>,
+    pub draw_group_heads: [Vec<usize>; 4],
+    pub timeline_spawns_suppressed: i32,
+    pub frame_timer: ZunTimer,
 }
 
 impl EnemyManager {
@@ -175,6 +220,11 @@ impl EnemyManager {
             schedule_runtime: EnemyScheduleRuntime::default(),
             timeline_host: EnemyTimelineHost::default(),
             special_attack_threshold: 0,
+            priority_enemy: None,
+            first_active_enemy: None,
+            draw_group_heads: [Vec::new(), Vec::new(), Vec::new(), Vec::new()],
+            timeline_spawns_suppressed: 0,
+            frame_timer: ZunTimer::default(),
         }
     }
 
@@ -245,6 +295,325 @@ impl EnemyManager {
                 program.timelines.get(timeline_index).copied();
             self.schedule_runtime.timer00.set_current(0);
         }
+    }
+
+    /// `EnemyManager::OnUpdate` core simulation slice: schedule update, active
+    /// slot scan, side-flag draw-only gating, counts, special attack branch,
+    /// pause branch, ECL/motion/trail update, death state machine/tail timers
+    /// and draw-group heads. Player damage/collision, ANM script execution,
+    /// rewards and attached-effect objects remain in their host layers.
+    pub fn update(
+        &mut self,
+        program: &mut EclFile,
+        game_manager: &mut GameManagerState,
+        rng: &mut Rng,
+        timing: EclTiming,
+        inputs: EnemyUpdateInputs,
+    ) -> i32 {
+        if game_manager.flags & 0x1800 != 0 {
+            return 1;
+        }
+        if !inputs.front_transition_active {
+            self.update_schedule(program, game_manager, rng, timing);
+        }
+        let side_index = self.side_index;
+        let side_flags = usize::try_from(side_index)
+            .ok()
+            .and_then(|index| game_manager.sides.get(index))
+            .map_or(0, |side| side.flags);
+        let side_character_id = usize::try_from(side_index)
+            .ok()
+            .and_then(|index| game_manager.sides.get(index))
+            .map_or(0, |side| side.character_id);
+        let special_attack_threshold = self.special_attack_threshold;
+        let mut active_enemy_count = 0i32;
+        let mut normal_enemy_count = 0i32;
+        let mut special_enemy_count = 0i32;
+        let mut reward_enemy_count = 0i32;
+        let mut priority_enemy: Option<usize> = None;
+        let mut first_active_enemy: Option<usize> = None;
+        let mut draw_group_heads: [Vec<usize>; 4] =
+            [Vec::new(), Vec::new(), Vec::new(), Vec::new()];
+        let mut remote_slots = self.remote_slots;
+        let template_bullet_descriptor =
+            self.spawn_template.runtime.bullet_descriptor.clone();
+        if inputs.player_focus_active {
+            self.side_timer = 0;
+        } else {
+            self.side_timer = self.side_timer.wrapping_add(1);
+        }
+
+        for (index, enemy) in self
+            .enemies
+            .iter_mut()
+            .enumerate()
+            .take(ENEMY_ACTIVE_SLOTS)
+        {
+            if !enemy.is_active() {
+                continue;
+            }
+            {
+                let primary_flags = enemy.runtime.primary_flags;
+                if side_flags & 1 != 0 {
+                    let category = (enemy.runtime.secondary_flags >> 10) & 3;
+                    if category != 1 && category != 2 {
+                        if primary_flags & (1 << 4) != 0 {
+                            continue;
+                        }
+                        let group = usize::from(enemy.runtime.draw_group);
+                        if let Some(head) = draw_group_heads.get_mut(group) {
+                            head.insert(0, index);
+                        }
+                        continue;
+                    }
+                }
+
+                let damage_occurred = false;
+                let mut process_death = primary_flags & (1 << 8) != 0;
+                if process_death {
+                    enemy.runtime.update_world_position();
+                } else {
+                    active_enemy_count = active_enemy_count.wrapping_add(1);
+                    let secondary = enemy.runtime.secondary_flags;
+                    if (secondary & 0x1C0) == 0
+                        && ((secondary >> 10) & 3) == 0
+                        && (secondary & (1 << 14)) == 0
+                    {
+                        normal_enemy_count = normal_enemy_count.wrapping_add(1);
+                    }
+                    if ((secondary >> 10) & 3) != 0 {
+                        special_enemy_count = special_enemy_count.wrapping_add(1);
+                    }
+                    if (secondary & 0x1C0) != 0 {
+                        reward_enemy_count = reward_enemy_count.wrapping_add(1);
+                    }
+                    if secondary & (1 << 12) != 0 {
+                        let timer = enemy.runtime.special_attack_timer;
+                        if timer.current != timer.previous
+                            && timer.current % 2 == 0
+                        {
+                            enemy.runtime.host_events.push(EclHostEvent::SpawnEffect {
+                                id: 9,
+                                position: enemy.runtime.position,
+                                argument1: 1,
+                                argument2: u32::MAX,
+                                velocity: None,
+                            });
+                        }
+                        if enemy.runtime.special_attack_timer.current
+                            > special_attack_threshold
+                        {
+                            let descriptor = crate::core::bullet::BulletSpawnDescriptor {
+                                transform_sound: -1,
+                                position: enemy.runtime.position,
+                                aim_mode: 0,
+                                bullet_type: 1,
+                                count1: if side_character_id == 13 { 1 } else { 3 },
+                                speed1: game_manager.rank_level as f32 * 0.1 + 1.0,
+                                count2: 1,
+                                angle: 0.0,
+                                angle_step: PI / 20.0,
+                                speed2: 0.0,
+                                unknown_1fa: 0,
+                                transform_flags: 4,
+                                color: 2,
+                                ..Default::default()
+                            };
+                            enemy.runtime.bullet_events.push(
+                                EclBulletEvent::SpawnBulletPatternPrimary { descriptor },
+                            );
+                            enemy.runtime.primary_flags &= !1;
+                            cleanup_after_deactivation(enemy, &mut remote_slots);
+                            continue;
+                        }
+                    }
+                    if (primary_flags & (1 << 27) != 0 && inputs.player_update_state != 0)
+                        || (secondary & (1 << 4)) != 0
+                    {
+                        enemy.runtime.boss_timer.decrement_i(
+                            1,
+                            timing.framerate_multiplier,
+                            timing.volatile_flags,
+                        );
+                    } else {
+                        if enemy
+                            .runtime
+                            .run_ecl(program, game_manager, rng, timing)
+                            == -1
+                        {
+                            enemy.runtime.primary_flags &= !1;
+                            cleanup_after_deactivation(enemy, &mut remote_slots);
+                            continue;
+                        }
+                        if enemy.runtime.primary_flags & (1 << 26) == 0 {
+                            enemy.runtime.clamp_position_to_movement_bounds();
+                            enemy.runtime.integrate_motion(timing.framerate_multiplier);
+                            enemy.runtime.clamp_position_to_movement_bounds();
+                            enemy.runtime.update_world_position();
+                        } else {
+                            enemy.runtime.update_world_position();
+                        }
+                        if enemy.runtime.trail_flags != 0 {
+                            let history = i32::from(enemy.runtime.trail_history_length);
+                            for trail_index in (1..history).rev() {
+                                if let (Ok(dst), Ok(src)) = (
+                                    usize::try_from(trail_index),
+                                    usize::try_from(trail_index - 1),
+                                ) && dst < enemy.runtime.trail_samples.len()
+                                    && src < enemy.runtime.trail_samples.len()
+                                {
+                                    enemy.runtime.trail_samples[dst] =
+                                        enemy.runtime.trail_samples[src];
+                                }
+                            }
+                            if let Some(sample) = enemy.runtime.trail_samples.first_mut() {
+                                sample.position = enemy.runtime.world_position;
+                                sample.velocity = enemy.runtime.velocity;
+                                sample.angle = enemy.runtime.movement_angle;
+                            }
+                        }
+                    }
+                }
+
+                if !process_death {
+                    let secondary = enemy.runtime.secondary_flags;
+                    if secondary & 1 != 0 && enemy.runtime.life > 0 {
+                        enemy.runtime.secondary_flags &= !1;
+                    }
+                    let secondary = enemy.runtime.secondary_flags;
+                    process_death = enemy.runtime.life <= 0
+                        && !(secondary & 1 != 0 || secondary & (1 << 3) != 0);
+                }
+
+                if process_death {
+                    enemy.runtime.secondary_flags |= 1;
+                    let timer_delta = (enemy.runtime.timer_callback_threshold as u32)
+                        .wrapping_sub(enemy.runtime.boss_timer.current as u32)
+                        .cast_signed();
+                    enemy.runtime.phase_end_seconds = timer_delta / 60;
+                    enemy.runtime.timer_callback_threshold = -1;
+                    enemy.runtime.life_callback_thresholds = [-1; 4];
+                    enemy.runtime.child_ecl_blocks = std::array::from_fn(|_| None);
+                    let death_mode = (enemy.runtime.primary_flags >> 17) & 7;
+                    match death_mode {
+                        3 => {
+                            enemy.runtime.primary_flags &= !(1 << 3);
+                            enemy.runtime.primary_flags &= !(7 << 17);
+                            enemy.runtime.life = 1;
+                            if enemy.runtime.death_effect_variant0 >= 0 {
+                                let id = i32::from(enemy.runtime.death_effect_variant0) + 20;
+                                for _ in 0..3 {
+                                    enemy.runtime.host_events.push(EclHostEvent::SpawnEffect {
+                                        id,
+                                        position: enemy.runtime.world_position,
+                                        argument1: 1,
+                                        argument2: u32::MAX,
+                                        velocity: None,
+                                    });
+                                }
+                            }
+                            enemy.runtime.primary_flags &= !(1 << 27);
+                            enemy.runtime.primary_flags &= !(1 << 28);
+                        }
+                        1 => {
+                            if let Ok(side) = usize::try_from(side_index)
+                                && let Some(side) = game_manager.sides.get_mut(side)
+                            {
+                                side.add_score(enemy.runtime.score);
+                            }
+                            enemy.runtime.primary_flags &= !(1 << 2);
+                            enemy.runtime.primary_flags &= !(1 << 3);
+                            enemy.runtime.primary_flags &= !(1 << 6);
+                            enemy.runtime.primary_flags |= 1 << 20;
+                            if enemy.runtime.primary_flags & (1 << 1) != 0 {
+                                enemy.runtime.attached_effect_count = 0;
+                            }
+                            enemy.runtime.life = 0;
+                        }
+                        0 => {
+                            if let Ok(side) = usize::try_from(side_index)
+                                && let Some(side) = game_manager.sides.get_mut(side)
+                            {
+                                side.add_score(enemy.runtime.score);
+                            }
+                            enemy.runtime.primary_flags &= !1;
+                            if enemy.runtime.primary_flags & (1 << 1) != 0 {
+                                enemy.runtime.attached_effect_count = 0;
+                            }
+                            enemy.runtime.life = 0;
+                        }
+                        2 => enemy.runtime.life = 0,
+                        _ => {}
+                    }
+                    if enemy.runtime.primary_flags & (1 << 8) == 0 {
+                        // HandleDeathRewards(hit_kind) is emitted by the reward
+                        // host layer; damageOccurred remains false until
+                        // player collision is wired in.
+                        let _ = damage_occurred;
+                    }
+                    if enemy.runtime.death_callback_sub_id >= 0 {
+                        enemy.runtime.bullet_rank_speed_low = -0.5;
+                        enemy.runtime.bullet_rank_speed_high = 0.5;
+                        enemy.runtime.bullet_rank_count1_low = 0;
+                        enemy.runtime.bullet_rank_count1_high = 0;
+                        enemy.runtime.bullet_rank_count2_low = 0;
+                        enemy.runtime.bullet_rank_count2_high = 0;
+                        enemy.runtime.active_call_depth = 0;
+                        enemy.runtime.life_callback_thresholds = [-1; 4];
+                        enemy.runtime.timer_callback_threshold = -1;
+                        enemy.runtime.child_ecl_blocks = std::array::from_fn(|_| None);
+                        enemy.runtime.bullet_descriptor = template_bullet_descriptor.clone();
+                        enemy.runtime.shoot_interval_frames = 0;
+                        let subroutine = enemy.runtime.death_callback_sub_id;
+                        let _ = enemy.runtime.initialize_subroutine(program, subroutine);
+                        enemy.runtime.death_callback_sub_id = -1;
+                    }
+                }
+
+                if enemy.damage_flash_timer != 0 {
+                    enemy.damage_flash_timer -= 1;
+                }
+                let secondary = enemy.runtime.secondary_flags;
+                if (((secondary >> 9) & 1) != 0 && priority_enemy.is_none())
+                    || (secondary & (1 << 12)) != 0
+                {
+                    priority_enemy = Some(index);
+                }
+                if first_active_enemy.is_none() {
+                    first_active_enemy = Some(index);
+                }
+                if ((secondary >> 10) & 3) == 3 || secondary & (1 << 13) != 0 {
+                    priority_enemy = Some(index);
+                }
+                enemy.runtime.boss_timer.tick(timing.framerate_multiplier);
+                if enemy.runtime.damage_reduction_timer.current > 0 {
+                    enemy.runtime.damage_reduction_timer.decrement_i(
+                        1,
+                        timing.framerate_multiplier,
+                        timing.volatile_flags,
+                    );
+                }
+                if enemy.runtime.primary_flags & (1 << 4) == 0
+                    && enemy.runtime.primary_flags & 1 != 0
+                {
+                    let group = usize::from(enemy.runtime.draw_group);
+                    if let Some(head) = draw_group_heads.get_mut(group) {
+                        head.insert(0, index);
+                    }
+                }
+            }
+        }
+
+        self.active_enemy_count = active_enemy_count;
+        self.normal_enemy_count = normal_enemy_count;
+        self.special_enemy_count = special_enemy_count;
+        self.reward_enemy_count = reward_enemy_count;
+        self.priority_enemy = priority_enemy;
+        self.first_active_enemy = first_active_enemy;
+        self.draw_group_heads = draw_group_heads;
+        self.remote_slots = remote_slots;
+        self.frame_timer.tick(timing.framerate_multiplier);
+        1
     }
 
     /// `EnemyManager::ResetForGameplayCleanup`: clear all active enemy slots.
@@ -928,6 +1297,203 @@ mod tests {
         assert_eq!(manager.schedule_runtime.instruction_offset, expected_offset);
         assert_eq!(manager.schedule_runtime.mirror_movement_x18, i32::from(next_entry >> 7));
         assert_eq!(manager.schedule_runtime.timer00.current, 0);
+    }
+
+    #[test]
+    fn manager_update_runs_ecl_motion_counts_draw_groups_and_trails() {
+        let mut program = working_enemy_program();
+        let mut manager = EnemyManager::new(0);
+        let (mut gm, mut rng, timing) = defaults();
+        let spawn = request(0, 5.0, 6.0, 10);
+        let index = manager
+            .spawn_enemy_record(&mut program, &mut gm, &mut rng, timing, &spawn)
+            .expect("spawn");
+        assert_eq!(index, 0);
+        assert_eq!(manager.enemies[0].runtime.context.int_variables_1c[0], 77);
+        assert_eq!(manager.enemies[0].runtime.context.time.current, 1);
+        manager.enemies[0].runtime.trail_flags = 1;
+        manager.enemies[0].runtime.trail_history_length = 3;
+        manager.enemies[0].runtime.trail_samples[0].position = Float3::new(1.0, 1.0, 0.0);
+        manager.enemies[0].runtime.trail_samples[1].position = Float3::new(2.0, 2.0, 0.0);
+        manager.enemies[0].runtime.update_world_position();
+        let inputs = EnemyUpdateInputs {
+            player_focus_active: false,
+            player_update_state: 0,
+            front_transition_active: true,
+        };
+        assert_eq!(
+            manager.update(&mut program, &mut gm, &mut rng, timing, inputs),
+            1
+        );
+        let enemy = &manager.enemies[0];
+        assert_eq!(enemy.runtime.context.int_variables_1c[0], 88);
+        assert_eq!(enemy.runtime.context.time.current, 2);
+        assert_eq!(manager.side_timer, 1);
+        assert_eq!(manager.active_enemy_count, 1);
+        assert_eq!(manager.normal_enemy_count, 1);
+        assert_eq!(manager.special_enemy_count, 0);
+        assert_eq!(manager.reward_enemy_count, 0);
+        assert_eq!(manager.first_active_enemy, Some(0));
+        assert_eq!(manager.draw_group_heads[0], vec![0]);
+        assert_eq!(manager.enemies[0].runtime.trail_samples[1].position, Float3::new(1.0, 1.0, 0.0));
+        assert_eq!(manager.enemies[0].runtime.trail_samples[2].position, Float3::new(2.0, 2.0, 0.0));
+        assert_eq!(manager.enemies[0].runtime.trail_samples[0].position, Float3::new(5.0, 6.0, 0.0));
+        assert_eq!(manager.frame_timer.current, 1);
+
+        assert_eq!(
+            manager.update(&mut program, &mut gm, &mut rng, timing, inputs),
+            1
+        );
+        assert!(!manager.enemies[0].is_active());
+        // Counters are incremented before RunEcl; TERMINATE's continue leaves
+        // the current-frame active count at 1 while skipping draw registration.
+        assert_eq!(manager.active_enemy_count, 1);
+        assert!(manager.draw_group_heads[0].is_empty());
+    }
+
+    #[test]
+    fn manager_update_side_flag_draw_only_gate_skips_simulation() {
+        let mut program = working_enemy_program();
+        let mut manager = EnemyManager::new(0);
+        let (mut gm, mut rng, timing) = defaults();
+        manager.enemies[0] = Enemy::spawn_template();
+        manager.enemies[0].runtime.side_index = 0;
+        manager.enemies[0].runtime.life = 10;
+        manager.enemies[0]
+            .runtime
+            .initialize_subroutine(&program, 0);
+        gm.sides[0].flags = 1;
+        let inputs = EnemyUpdateInputs {
+            front_transition_active: true,
+            ..Default::default()
+        };
+        assert_eq!(manager.update(&mut program, &mut gm, &mut rng, timing, inputs), 1);
+        assert_eq!(manager.enemies[0].runtime.context.int_variables_1c[0], 0);
+        assert_eq!(manager.active_enemy_count, 0);
+        assert_eq!(manager.draw_group_heads[0], vec![0]);
+        assert!(manager.enemies[0].is_active());
+
+        // Side categories 1/2 still simulate under the time-stop side flag.
+        manager.enemies[0].runtime.secondary_flags |= 1 << 10;
+        manager.enemies[0].runtime.context.time.set_current(0);
+        assert_eq!(manager.update(&mut program, &mut gm, &mut rng, timing, inputs), 1);
+        assert_eq!(manager.enemies[0].runtime.context.int_variables_1c[0], 77);
+        assert_eq!(manager.active_enemy_count, 1);
+        assert_eq!(manager.special_enemy_count, 1);
+    }
+
+    #[test]
+    fn manager_update_death_modes_score_effects_and_death_callback() {
+        let mut program = working_enemy_program();
+        let (mut gm, mut rng, timing) = defaults();
+        let inputs = EnemyUpdateInputs {
+            front_transition_active: true,
+            ..Default::default()
+        };
+        let mut manager = EnemyManager::new(0);
+        manager.enemies[0] = Enemy::spawn_template();
+        manager.enemies[0].runtime.side_index = 0;
+        manager.enemies[0].runtime.life = 0;
+        manager.enemies[0].runtime.score = 500;
+        manager.enemies[0].runtime.primary_flags |= 1 << 17;
+        manager.enemies[0].runtime.update_world_position();
+        manager.enemies[0]
+            .runtime
+            .initialize_subroutine(&program, 0);
+        assert_eq!(manager.update(&mut program, &mut gm, &mut rng, timing, inputs), 1);
+        assert_eq!(gm.sides[0].runtime.score, 50);
+        assert_eq!(manager.enemies[0].runtime.life, 0);
+        assert_eq!(manager.enemies[0].runtime.primary_flags & (1 << 2), 0);
+        assert_eq!(manager.enemies[0].runtime.primary_flags & (1 << 3), 0);
+        assert_eq!(manager.enemies[0].runtime.primary_flags & (1 << 6), 0);
+        assert_ne!(manager.enemies[0].runtime.primary_flags & (1 << 20), 0);
+
+        let mut manager3 = EnemyManager::new(0);
+        manager3.enemies[0] = Enemy::spawn_template();
+        manager3.enemies[0].runtime.life = 1;
+        manager3.enemies[0].runtime.death_effect_variant0 = 1;
+        manager3.enemies[0].runtime.primary_flags |= (3 << 17) | (1 << 8);
+        manager3.enemies[0].runtime.position = Float3::new(9.0, 8.0, 0.0);
+        manager3.enemies[0]
+            .runtime
+            .initialize_subroutine(&program, 0);
+        assert_eq!(manager3.update(&mut program, &mut gm, &mut rng, timing, inputs), 1);
+        assert_eq!(manager3.enemies[0].runtime.life, 1);
+        assert_eq!((manager3.enemies[0].runtime.primary_flags >> 17) & 7, 0);
+        assert_eq!(manager3.enemies[0].runtime.primary_flags & (1 << 3), 0);
+        let effect_count = manager3.enemies[0]
+            .runtime
+            .host_events
+            .iter()
+            .filter(|event| matches!(event, EclHostEvent::SpawnEffect { id: 21, .. }))
+            .count();
+        assert_eq!(effect_count, 3);
+
+        let mut manager_cb = EnemyManager::new(0);
+        manager_cb.enemies[0] = Enemy::spawn_template();
+        manager_cb.enemies[0].runtime.life = 0;
+        manager_cb.enemies[0].runtime.score = 300;
+        manager_cb.enemies[0].runtime.death_callback_sub_id = 0;
+        manager_cb.enemies[0].runtime.shoot_interval_frames = 5;
+        manager_cb.enemies[0].runtime.bullet_descriptor.spawn_sound = 99;
+        manager_cb.enemies[0]
+            .runtime
+            .initialize_subroutine(&program, 0);
+        let expected_desc = manager_cb.spawn_template.runtime.bullet_descriptor.clone();
+        assert_eq!(
+            manager_cb.update(&mut program, &mut gm, &mut rng, timing, inputs),
+            1
+        );
+        let cb = &manager_cb.enemies[0].runtime;
+        assert_eq!(cb.bullet_rank_speed_low, -0.5);
+        assert_eq!(cb.bullet_rank_speed_high, 0.5);
+        assert_eq!(cb.death_callback_sub_id, -1);
+        assert_eq!(cb.shoot_interval_frames, 0);
+        assert_eq!(cb.bullet_descriptor, expected_desc);
+        assert_eq!(cb.life_callback_thresholds, [-1; 4]);
+        assert_eq!(cb.timer_callback_threshold, -1);
+        assert!(cb.context.current_instruction.is_some());
+    }
+
+    #[test]
+    fn manager_update_special_attack_branch_spawns_primary_pattern_and_deactivates() {
+        let mut program = working_enemy_program();
+        let mut manager = EnemyManager::new(0);
+        let (mut gm, mut rng, timing) = defaults();
+        manager.special_attack_threshold = 10;
+        manager.enemies[0] = Enemy::spawn_template();
+        manager.enemies[0].runtime.side_index = 0;
+        manager.enemies[0].runtime.life = 10;
+        manager.enemies[0].runtime.position = Float3::new(4.0, 5.0, 0.0);
+        manager.enemies[0].runtime.secondary_flags |= 1 << 12;
+        manager.enemies[0].runtime.special_attack_timer.set_current(11);
+        gm.rank_level = 5;
+        gm.sides[0].character_id = 0;
+        manager.enemies[0]
+            .runtime
+            .initialize_subroutine(&program, 0);
+        let inputs = EnemyUpdateInputs {
+            front_transition_active: true,
+            ..Default::default()
+        };
+        assert_eq!(manager.update(&mut program, &mut gm, &mut rng, timing, inputs), 1);
+        assert!(!manager.enemies[0].is_active());
+        let primary = manager.enemies[0]
+            .runtime
+            .bullet_events
+            .iter()
+            .filter_map(|event| match event {
+                EclBulletEvent::SpawnBulletPatternPrimary { descriptor } => Some(descriptor),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(primary.len(), 1);
+        assert_eq!(primary[0].position, Float3::new(4.0, 5.0, 0.0));
+        assert_eq!(primary[0].bullet_type, 1);
+        assert_eq!(primary[0].count1, 3);
+        assert!((primary[0].speed1 - 1.5).abs() < 1e-6);
+        assert_eq!(primary[0].transform_flags, 4);
+        assert_eq!(primary[0].color, 2);
     }
 
 }

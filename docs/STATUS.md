@@ -117,6 +117,16 @@ Milestone M0 — **translation foundation** + M1 title menus/selection slice (cu
       resolution, reversed score/drop/life read order, local-position
       relative add, opposing-ECL flag and initial-variable banks) as
       `SpawnEnemyRequest` events, and KillAllNonBossEnemies(8000,0) event.
+- [x] `EnemyManager::update` core simulation slice: schedule update gate,
+      side-flag draw-only gating by side category, active/normal/special/
+      reward counters, special-attack timer branch (effect event + primary
+      bullet descriptor event + deactivation), pause/boss-timer handling,
+      per-enemy ECL/frame, motion clamp/integrate/world position, trail sample
+      history shift, force/life death state machine with modes 0/1/2/3,
+      AddScore, death effect events, bullet-rank reset/death callback
+      subroutine/bullet descriptor restore, damage flash/boss/damage timers,
+      priority/first-active/draw-group heads and frame timer tick; player
+      damage/collision/ANM script execution/reward callbacks remain host-layer.
 - [x] `core::ecl_runtime`: EclContext/EclInterpolationSlot/EclRuntime state,
       EclManager::InitializeSubroutine, ResolveInt/ResolveFloat over all
       operand IDs (local/enemy/call/extra/shared banks, positions, movement,
@@ -200,7 +210,7 @@ Milestone M0 — **translation foundation** + M1 title menus/selection slice (cu
 - [x] Text rasteriser updated to TH09 `TextHelper` semantics (gentle falloff
       only for the shadowless path) and CJK font fallback order prefers static
       Regular faces (WenQuanYi / Droid) over Thin-default Noto VF.
-- [x] 144 unit tests + 12 CLI integration tests = 156 passing; clippy clean.
+- [x] 148 unit tests + 12 CLI integration tests = 160 passing; clippy clean.
 - [x] Smoke-tested against a user-supplied Japanese v1.50a ZIP
       (`th09.dat` SHA-256 `73a344a2...5ea0`, `thbgm.dat` present): `verify`
       accepts it; `inspect_assets` parses all 256 archive entries — 59 ANM
@@ -222,9 +232,9 @@ Milestone M0 — **translation foundation** + M1 title menus/selection slice (cu
    on top of the control/arithmetic/movement VM core; enemy spawn schedule
    timeline runtime is translated.
    Enemy pool/spawn template + timeline spawn consumer are now translated.
-   Next: manager-side remote slot binding and spawn-event consumption, enemy
-   per-frame collision update, player runtime and Front HUD/rendering of
-   FrontMessage events. `EnemyManager` pools (128+1 per side), timelines, spawn/schedule,
+   Next: manager-side remote-slot binding/spawn-event consumption, player
+   runtime and collision/damage integration, ANM script execution for enemies,
+   Front HUD/rendering of FrontMessage events. `EnemyManager` pools (128+1 per side), timelines, spawn/schedule,
    bullets/lasers/Etama controller, collision, effects.
 3. **M3 — Player + PvP:** player movement/shots/options, SHT parser, charge
    attack, 27 ExAttack families, CardAttack, items, round/HUD state, rewards,
