@@ -140,7 +140,7 @@ impl AnmRuntimeFile {
 
 /// Runtime VM state. Fields mirror `AnmVmBase`/`AnmVm` semantics without
 /// reproducing the native byte layout.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct AnmVm {
     pub rotation: Float3,
     pub angle_vel: Float3,

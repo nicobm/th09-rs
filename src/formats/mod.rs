@@ -15,6 +15,7 @@ pub mod lzss;
 pub mod reader;
 pub mod replay;
 pub mod score;
+pub mod sht;
 pub mod sjis;
 pub mod std;
 pub mod thbgm;

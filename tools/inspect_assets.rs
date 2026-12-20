@@ -104,6 +104,30 @@ fn main() {
     }
     println!("MSG: {msg_files} files, {msg_entries} table entries");
 
+    let mut sht_files = 0usize;
+    let mut sht_levels = 0usize;
+    let mut sht_descriptors = 0usize;
+    for n in &names {
+        if !n.to_ascii_lowercase().ends_with(".sht") {
+            continue;
+        }
+        sht_files += 1;
+        match archive.read(n).map_err(|e| format!("{n}: {e}")).and_then(|b| {
+            th09::formats::sht::ShtFile::parse(&b).map_err(|e| format!("{n}: {e}"))
+        }) {
+            Ok(sht) => {
+                sht_levels += sht.levels.len();
+                sht_descriptors += sht
+                    .levels
+                    .iter()
+                    .map(|level| level.descriptors.len())
+                    .sum::<usize>();
+            }
+            Err(e) => errors.push(e),
+        }
+    }
+    println!("SHT: {sht_files} files, {sht_levels} power levels, {sht_descriptors} descriptors");
+
     match archive.read("bgm/thbgm.fmt") {
         Ok(b) => println!("thbgm.fmt: {} tracks", th09::formats::thbgm::parse_fmt(&b).len()),
         Err(e) => errors.push(format!("bgm/thbgm.fmt: {e}")),

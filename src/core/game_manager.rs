@@ -78,6 +78,7 @@ pub struct GameManagerState {
     pub rank_elapsed_frames: u32,
     pub rank_level: i32,
     pub rank_tier: i32,
+    pub rank_min: i32,
     pub value_bc: i32,
     pub rank_tier_frames: u32,
     pub rank_step_interval: u32,

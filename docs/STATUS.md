@@ -127,6 +127,38 @@ Milestone M0 — **translation foundation** + M1 title menus/selection slice (cu
       subroutine/bullet descriptor restore, damage flash/boss/damage timers,
       priority/first-active/draw-group heads and frame timer tick; player
       damage/collision/ANM script execution/reward callbacks remain host-layer.
+- [x] `formats::sht`: `plXX.sht` parser: 0x42C header (hurtbox/graze/item
+      sizes, normal/focused axis speeds and sin(pi/4)-derived diagonals,
+      charge rate/shot duration, three Shift-JIS mode paths), per-power-level
+      descriptor offsets and 0x38-byte descriptors including the real 4-byte
+      `fireInterval = -1` terminator, callback indices and bounds checks.
+      Real v1.50a archive verifies 16 files / 35 power levels / 501 descriptors.
+- [x] `core::player` foundation:
+      - `PlayerState` initialization (AddedCallback tables/life settings/
+        difficulty phase, AddedState position/collision pool/shots/movement
+        multipliers/history/owner reset).
+      - `UpdateMovementAndOptions`: diagonal input precedence, focus mode
+        (config bit vs auxiliary2A), focus fixed-slot effect events,
+        focused/normal axis+diagonal speeds, directional animation script
+        transitions, framerate-scaled velocity, playfield clamp, collision/
+        graze/item bounds, option callback events/timers and position history.
+      - `UpdateShots` / `SpawnShots` / `InitializeShot`: 128-shot pool, SHT
+        power-level descriptor traversal, spawn callbacks 1–7 (transition shot,
+        angle-only, half-speed, fixed-slot effect, inactive-slot gate, fixed
+        position, tracking aim), update callbacks 1–7 (homing/accelerating,
+        transition trail/region spawn, angle retarget, bounce/region spawn,
+        stop, rotate pairs), draw-state preparation callbacks 1/2, shot hit
+        state/collision callbacks, shot script/sound events.
+      - `UpdateChargeAttack`: press/hold/release modes 0/1, retry/cooldown
+        timers, charge meter/shot duration/auto-release, min-hold sound/meter
+        events, tiered CardAttack requests (100/200/300 cost) and
+        ConfigureState3Effect13/14/15 regions/effects.
+      - Collision pool (512 + sentinel): create rect/circle types 0/1/2/4,
+        delay/lifetime/growth/expiry/recycling/compaction, sentinel linking;
+        query records (box/laser/circle) and FindCollision/FindCollisionAtPlayer;
+        item-box/circle/laser/item-collection tests; `CalcDamageToEnemy` shot
+        and timed-region damage with hit caps/secondary accumulation and shot-4
+        ring explosion.
 - [x] `core::ecl_runtime`: EclContext/EclInterpolationSlot/EclRuntime state,
       EclManager::InitializeSubroutine, ResolveInt/ResolveFloat over all
       operand IDs (local/enemy/call/extra/shared banks, positions, movement,
@@ -210,7 +242,7 @@ Milestone M0 — **translation foundation** + M1 title menus/selection slice (cu
 - [x] Text rasteriser updated to TH09 `TextHelper` semantics (gentle falloff
       only for the shadowless path) and CJK font fallback order prefers static
       Regular faces (WenQuanYi / Droid) over Thin-default Noto VF.
-- [x] 148 unit tests + 12 CLI integration tests = 160 passing; clippy clean.
+- [x] 157 unit tests + 12 CLI integration tests = 169 passing; clippy clean.
 - [x] Smoke-tested against a user-supplied Japanese v1.50a ZIP
       (`th09.dat` SHA-256 `73a344a2...5ea0`, `thbgm.dat` present): `verify`
       accepts it; `inspect_assets` parses all 256 archive entries — 59 ANM
@@ -236,9 +268,11 @@ Milestone M0 — **translation foundation** + M1 title menus/selection slice (cu
    runtime and collision/damage integration, ANM script execution for enemies,
    Front HUD/rendering of FrontMessage events. `EnemyManager` pools (128+1 per side), timelines, spawn/schedule,
    bullets/lasers/Etama controller, collision, effects.
-3. **M3 — Player + PvP:** player movement/shots/options, SHT parser, charge
-   attack, 27 ExAttack families, CardAttack, items, round/HUD state, rewards,
-   pause/retry menus.
+3. **M3 — Player + PvP:** movement/shots/options, SHT parser, charge attack,
+   collision queries and shot damage are translated. Next: Player OnUpdate/
+   death/bomb/state transitions, owner reward/tail states, pattern selector,
+   CardAttack, 27 ExAttack families, bullet-cancel/graze collision, items,
+   round/HUD state and pause/retry menus.
 4. **M4 — Front HUD, dialogue, endings:** FrontSide/FrontManager rendering,
    24-opcode FrontMessage interpreter, spell cut-ins, result screens, endings,
    staff roll.

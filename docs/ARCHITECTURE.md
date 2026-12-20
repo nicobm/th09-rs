@@ -13,8 +13,8 @@ formats ──► core ──► app (winit Wayland + wgpu + oxisound-pulse)
 
 | Module | Owns | Does not touch |
 | :--- | :--- | :--- |
-| `src/formats` | Pure parsers/writers: PBGZ archive, cipher table, LZSS, `th09.cfg`, replay `T9RP`, `score.dat`, `thbgm.fmt`, ANM, ECL (corrected timeline/subroutine table order), STD, FrontMessage, Shift-JIS, PNG/JPEG header dims | filesystem, GPU, audio, `unsafe` |
-| `src/core` | Platform-free logic: input/replay state, RNG, ZunTimer, priority chain, vectors/colors/angles, pinned math, `.std` background script/camera/fog, ANM VM, `AnmManager` draw/text runtime, `AsciiManager` screen text, `TitleScreen` state machine, `GameManagerState` (runtime fields, coordinate bounds, opponent-selection tables/logic), session state | window, GPU, audio device, filesystem |
+| `src/formats` | Pure parsers/writers: PBGZ archive, cipher table, LZSS, `th09.cfg`, replay `T9RP`, `score.dat`, `thbgm.fmt`, ANM, ECL (corrected timeline/subroutine table order), STD, FrontMessage, SHT player shot descriptors, Shift-JIS, PNG/JPEG header dims | filesystem, GPU, audio, `unsafe` |
+| `src/core` | Platform-free logic: input/replay state, RNG, ZunTimer, priority chain, vectors/colors/angles, pinned math, `.std` background script/camera/fog, ANM VM, `AnmManager` draw/text runtime, `AsciiManager` screen text, `TitleScreen` state machine, `GameManagerState` (runtime fields, coordinate bounds, opponent-selection tables/logic), `core::player` (movement/options, SHT shot spawn/update callbacks, charge attack, collision regions/queries and damage helpers), session state | window, GPU, audio device, filesystem |
 | `src/out` | `Recorder`, `DrawCmd`, `ResCmd` command lists and texture handles | game state |
 | `src/render` | `Gfx` (wgpu Vulkan only, 640×480 frame, scaled blit, device-loss reupload) and CPU text rasterizer | game state |
 | `src/audio` | `Audio` on `oxisound-core`/`oxisound-pulse`, WAV parsing, streaming BGM ring, 54 SFX slots | game state |
@@ -113,6 +113,15 @@ repeating per-frame callback path. Remote/spawn opcodes 86–95 use an
 `EclRemoteHost` bridge (`run_ecl_with_remote`) for cross-enemy operands/calls
 and emit typed `SpawnEnemyRequest`/`KillAllNonBossEnemies` host events with
 compact `EclVariableBanks` snapshots.
+`core::player` owns the translated Player foundation: SHT-backed movement
+(focus effect fixed slots, input direction precedence, speed multipliers,
+animation script transitions, playfield clamp, hurtbox/graze/item bounds and
+position history), four option records with callback/script events and timers,
+charge input/hold/auto-release meter with tiered CardAttack requests and
+state-3 effect regions, the 128-shot pool with all SHT spawn callbacks (1–7),
+update callbacks (1–7), draw-state preparation and collision callbacks,
+shot/region damage aggregation, collision region pool recycling (512 + sentinel)
+and collision query records. All host effects are typed `PlayerEvent`s.
 `core::front_message` owns the dialogue runtime: weighted message selection,
 text-line/portrait state, wait/skip input handling and the 24-opcode message
 script interpreter emitting `FrontMessageEvent`s for ANM text/portrait, music,

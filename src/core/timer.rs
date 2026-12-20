@@ -80,6 +80,12 @@ impl ZunTimer {
         self.current != self.previous
     }
 
+    /// `ZunTimer::HasTickedEvery(interval)`: current advanced and sits on a
+    /// multiple of `interval`. Callers pass a non-zero interval.
+    pub const fn has_ticked_every(&self, interval: i32) -> bool {
+        self.current != self.previous && self.current % interval == 0
+    }
+
     pub const fn value_i32(&self) -> i32 {
         self.current
     }
