@@ -283,6 +283,24 @@ fn frame(r: &mut Running) -> Frame {
     }
     let size = r.window.inner_size();
     r.gfx.resize(size.width, size.height);
+    if r
+        .settings
+        .shot
+        .is_some_and(|frame| r.session.frame >= frame)
+    {
+        draw_boot_screen(r);
+        let image = r.gfx.capture(&mut r.rec, None);
+        let path = r
+            .settings
+            .shot_path
+            .clone()
+            .unwrap_or_else(|| std::path::PathBuf::from("/tmp/th09_shot.png"));
+        match image.save(&path) {
+            Ok(()) => log::info!("screenshot written to {}", path.display()),
+            Err(e) => log::error!("cannot save {}: {e}", path.display()),
+        }
+        return Frame::Exit;
+    }
     draw_boot_screen(r);
     r.rec.present();
     r.gfx.submit(&mut r.rec);
@@ -342,7 +360,7 @@ fn draw_boot_screen(r: &mut Running) {
     let inputs = r.session.inputs.shared();
     let lines = [
         "東方花映塚 ～ Phantasmagoria of Flower View".to_owned(),
-        "th09-rs — pure safe Rust 2024 / Wayland / Vulkan / oxisound-pulse".to_owned(),
+        "th09-rs - pure safe Rust 2024 / Wayland / Vulkan / oxisound-pulse".to_owned(),
         format!(
             "assets: th09.dat OK ({} entries), thbgm.dat: {}",
             r.data.archive.entries().len(),
@@ -370,12 +388,12 @@ fn draw_boot_screen(r: &mut Running) {
             inputs.history_pressed,
             inputs.history_current != 0
         ),
-        "translation status: platform + formats + input + ANM VM + STD script; Esc/Q quits, F11 fullscreen".to_owned(),
+        "status: platform + formats + input + ANM VM + STD script; gameplay pending".to_owned(),
     ];
     let mut y = 44u32;
     for (i, line) in lines.iter().enumerate() {
         let color = if i == 0 { [255, 235, 180] } else { [220, 245, 235] };
-        let size = if i == 0 { 28 } else { 18 };
+        let size = if i == 0 { 24 } else { 15 };
         r.rec.text(TextCmd {
             dst: tex,
             y,
@@ -387,7 +405,7 @@ fn draw_boot_screen(r: &mut Running) {
             edge: SCREEN_W,
             outline: 2,
         });
-        y += size + 10;
+        y += size + 9;
     }
     r.rec.image(tex, 0.0, 0.0);
 }

@@ -84,6 +84,8 @@ menu/pause). No `libudev` or external gamepad library is used.
 | `TH09_SEED=<u16>` | Fix the RNG boot seed |
 | `TH09_TURBO=<n>` | Run `n` logic frames per drawn frame without pacing |
 | `TH09_INPUT=<script>` | Reserved scripted-input switch (field parsed; wiring next milestone) |
+| `TH09_SHOT=<frame>` | Render the diagnostic frame at `<frame>` to `TH09_SHOT_PATH` (default `/tmp/th09_shot.png`) and exit; captures the app's own 640×480 framebuffer, not the desktop |
+| `TH09_SHOT_PATH=<file>` | PNG output path for `TH09_SHOT` |
 | `RUST_LOG=debug` | Verbose log (`th09.log` records warnings and errors) |
 
 Diagnostics: `th09.log` and `last_error.txt` are written to the game data

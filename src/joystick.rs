@@ -125,6 +125,15 @@ impl LinuxJsDevice {
         .map(|s| joydev_button_map_from_key_bits(&parse_linux_bitmask(&s)))
         .unwrap_or_default();
         let semantic_gamepad = button_map.contains(&BTN_A);
+        // Skip pointer/tablet joydev nodes (e.g. SPICE vdagent tablet) that
+        // expose only BTN_MISC mouse buttons and no joystick/gamepad buttons.
+        if !button_map.is_empty()
+            && !button_map
+                .iter()
+                .any(|&code| (BTN_JOYSTICK..=KEY_MAX).contains(&code))
+        {
+            return None;
+        }
         log::info!("gamepad connected: {name} ({path})");
         Some(Self {
             path: path.to_owned(),

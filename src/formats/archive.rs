@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use crate::formats::crypt::{block_decrypt, decrypt_entry, row};
+use crate::formats::crypt::{CryptRow, block_decrypt, decrypt_entry};
 use crate::formats::lzss;
 
 #[derive(Debug, thiserror::Error)]
@@ -26,8 +26,20 @@ const MAGIC: &[u8; 4] = b"PBGZ";
 const COUNT_BIAS: u32 = 123_456;
 const TABLE_OFF_BIAS: u32 = 345_678;
 const TABLE_SIZE_BIAS: u32 = 567_891;
-const HEADER_CIPHER: crate::formats::crypt::CryptRow = row(0x1B, 0x37, 0, 12, 0x400);
-const TABLE_CIPHER: crate::formats::crypt::CryptRow = row(0x3E, 0x9B, 0x80, 0x80, 0x400);
+const HEADER_CIPHER: CryptRow = CryptRow {
+    key: 0,
+    xor_value: 0x1B,
+    xor_inc: 0x37,
+    chunk_size: 0x0C,
+    max_bytes: 0x400,
+};
+const TABLE_CIPHER: CryptRow = CryptRow {
+    key: 0,
+    xor_value: 0x3E,
+    xor_inc: 0x9B,
+    chunk_size: 0x80,
+    max_bytes: 0x400,
+};
 
 #[derive(Clone, Debug)]
 pub struct Entry {
@@ -62,7 +74,13 @@ impl Archive {
         if data.len() < 16 || &data[..4] != MAGIC {
             return Err(ArchiveError::NotPbgz);
         }
-        let hdr = block_decrypt(&data[4..16], HEADER_CIPHER.xor_value, HEADER_CIPHER.xor_inc, 12, 0x400);
+        let hdr = block_decrypt(
+            &data[4..16],
+            HEADER_CIPHER.xor_value,
+            HEADER_CIPHER.xor_inc,
+            HEADER_CIPHER.chunk_size,
+            HEADER_CIPHER.max_bytes,
+        );
         let count = u32_at(&hdr, 0)
             .unwrap_or(0)
             .wrapping_sub(COUNT_BIAS)
@@ -239,6 +257,21 @@ mod tests {
         );
         assert_eq!(ar.read("empty.bin").expect("empty"), b"");
         assert!(matches!(ar.read("missing"), Err(ArchiveError::NotFound(_))));
+    }
+
+    #[test]
+    fn cipher_table_constants_match_th09() {
+        // These exact (xor, increment, chunk, limit) tuples were recovered from
+        // th09.exe; transposing xor/step silently breaks real th09.dat loading
+        // while self-consistent round trips still pass.
+        assert_eq!(
+            (HEADER_CIPHER.xor_value, HEADER_CIPHER.xor_inc, HEADER_CIPHER.chunk_size, HEADER_CIPHER.max_bytes),
+            (0x1B, 0x37, 0x0C, 0x400)
+        );
+        assert_eq!(
+            (TABLE_CIPHER.xor_value, TABLE_CIPHER.xor_inc, TABLE_CIPHER.chunk_size, TABLE_CIPHER.max_bytes),
+            (0x3E, 0x9B, 0x80, 0x400)
+        );
     }
 
     #[test]

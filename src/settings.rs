@@ -12,6 +12,9 @@ pub struct Settings {
     pub turbo: u32,
     pub input: Option<String>,
     pub no_audio: bool,
+    /// Debug `TH09_SHOT=<frame>`: capture the rendered frame and exit.
+    pub shot: Option<u64>,
+    pub shot_path: Option<PathBuf>,
 }
 
 fn env(name: &str) -> Option<String> {
@@ -46,6 +49,8 @@ impl Settings {
             turbo: env_parse("TH09_TURBO").unwrap_or(0),
             input: env("TH09_INPUT"),
             no_audio: env_bool("TH09_NO_AUDIO"),
+            shot: env_parse("TH09_SHOT"),
+            shot_path: env("TH09_SHOT_PATH").map(PathBuf::from),
         }
     }
 

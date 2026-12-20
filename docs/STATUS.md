@@ -42,7 +42,14 @@ Milestone M0 — **translation foundation** (current tree).
       Float2/Float3/Angle/D3dColor, pinned `libm` fmath (incl. AMD rsqrt table).
 - [x] Boot diagnostic screen loading assets/config/score/BGM/SFX and showing
       live input/pipeline state.
-- [x] 85 unit tests + 12 CLI integration tests = 97 passing; clippy clean.
+- [x] 86 unit tests + 12 CLI integration tests = 98 passing; clippy clean.
+- [x] Smoke-tested against a user-supplied Japanese v1.50a ZIP
+      (`th09.dat` SHA-256 `73a344a2...5ea0`, `thbgm.dat` present): `verify`
+      accepts it; `inspect_assets` parses all 256 archive entries — 59 ANM
+      (870 entries, 1818 scripts), 17 ECL, 15 STD (661 instructions), 30 MSG
+      (6,222 table entries), 19 `thbgm.fmt` tracks and all 3 demo replays —
+      cleanly; boot screen renders its 640×480 RGBA frame with real assets and
+      `TH09_SHOT` capture; `th09.cfg` is written on exit.
 
 ## Next milestones
 

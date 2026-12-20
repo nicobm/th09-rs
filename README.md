@@ -63,7 +63,7 @@ See [docs/PLAYING.md](docs/PLAYING.md) for installation layout, saves, controls 
 | Boot diagnostic screen | Working | Loads `th09.cfg`, `score.dat`, `thbgm.fmt`, SE WAVs; renders live pipeline status; proves input → wgpu → audio end-to-end |
 | Full gameplay | **Pending** | Title/menus, GameManager dual-side setup, ECL VM execution, players/shots/charge/ExAttack, enemies/bullets/lasers/items, effects, HUD/dialogue `FrontMessage` update, replay recording/playback manager, result/music room/endings, netplay |
 
-**Verification:** `cargo test` passes **85 unit tests + 12 CLI integration tests = 97 tests**; `cargo clippy --all-targets -- -D warnings` is warning-free. No game data is needed for any test (synthetic fixtures are built in-memory).
+**Verification:** `cargo test` passes **86 unit tests + 12 CLI integration tests = 98 tests**; `cargo clippy --all-targets -- -D warnings` is warning-free. No game data is needed for any test (synthetic fixtures are built in-memory). Also smoke-tested against a real Japanese v1.50a ZIP: `tools/inspect_assets` parses all 256 archive members cleanly (59 ANM, 17 ECL, 15 STD, 30 MSG, 19 thbgm tracks, 3 demo replays), and `TH09_SHOT` captures the app's own 640×480 RGBA frame with real assets.
 
 ## Usage and controls
 
@@ -124,7 +124,8 @@ th09-rs/
 │   ├── out/drawlist.rs       # draw/resource command recorder
 │   ├── formats/              # archive, crypt, lzss, cfg, replay, score, thbgm, anm, ecl, std, frontmsg, sjis, img
 │   └── core/                 # input, rng, timer, chain, types, fmath, background, anmvm, game
-└── tools/cli.rs              # end-to-end CLI/installer tests
+├── tools/cli.rs              # end-to-end CLI/installer tests
+└── tools/inspect_assets.rs   # parses all ANM/ECL/STD/MSG/fmt/replay members of a real th09.dat
 ```
 
 ## License
