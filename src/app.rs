@@ -407,7 +407,7 @@ fn frame(r: &mut Running) -> Frame {
                 }
                 TitleEvent::StartGame(info) => {
                     log::info!("title requested game start: {info:?}");
-                    r.pending_game = Some(info);
+                    r.pending_game = Some(*info);
                 }
                 TitleEvent::Quit => return Frame::Exit,
             }

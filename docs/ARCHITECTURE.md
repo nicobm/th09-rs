@@ -14,7 +14,7 @@ formats ──► core ──► app (winit Wayland + wgpu + oxisound-pulse)
 | Module | Owns | Does not touch |
 | :--- | :--- | :--- |
 | `src/formats` | Pure parsers/writers: PBGZ archive, cipher table, LZSS, `th09.cfg`, replay `T9RP`, `score.dat`, `thbgm.fmt`, ANM, ECL, STD, FrontMessage, Shift-JIS, PNG/JPEG header dims | filesystem, GPU, audio, `unsafe` |
-| `src/core` | Platform-free logic: input/replay state, RNG, ZunTimer, priority chain, vectors/colors/angles, pinned math, `.std` background script/camera/fog, ANM VM, `AnmManager` draw/text runtime, `AsciiManager` screen text, `TitleScreen` state machine, `GameManagerState`, session state | window, GPU, audio device, filesystem |
+| `src/core` | Platform-free logic: input/replay state, RNG, ZunTimer, priority chain, vectors/colors/angles, pinned math, `.std` background script/camera/fog, ANM VM, `AnmManager` draw/text runtime, `AsciiManager` screen text, `TitleScreen` state machine, `GameManagerState` (runtime fields, coordinate bounds, opponent-selection tables/logic), session state | window, GPU, audio device, filesystem |
 | `src/out` | `Recorder`, `DrawCmd`, `ResCmd` command lists and texture handles | game state |
 | `src/render` | `Gfx` (wgpu Vulkan only, 640×480 frame, scaled blit, device-loss reupload) and CPU text rasterizer | game state |
 | `src/audio` | `Audio` on `oxisound-core`/`oxisound-pulse`, WAV parsing, streaming BGM ring, 54 SFX slots | game state |
@@ -122,7 +122,13 @@ whose loaded sprite has a texture) and `ExecuteScriptArray`. Drawing emits
 `Draw2D` (x87-style `sin_cos_f`); text uses `DrawTextLeft`/`DrawTextCentered`
 into the 512×256 `text.anm` render-target texture via `ResCmd::Text`.
 
-`core::title::TitleScreen` translates the title state machine: start menu,
+`core::game_manager::GameManagerState` carries the native runtime fields now
+used by setup/gameplay translation: coordinate bounds (`-144,0` offset and
+288x448 playfield), popup transforms, mode/flag checks, side score/gauge
+operations, and the complete Story/Extra opponent list tables, Match entries,
+parameter/mode tables with weighted selection, used-character skipping and
+stat decile increments. `formats::score::PlayStatsRecord` exposes the PLST
+unlock/stat helpers. `core::title::TitleScreen` translates the title state machine: start menu,
 Options, Key Config (side/device/focus/pad-button mapping), difficulty/mode
 select, Story/Extra character select, Match character select (mode 0 and
 mode 1/2/3 paths), stage select screen 16, 57 embedded help/card VMs, selected

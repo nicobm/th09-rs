@@ -280,6 +280,66 @@ impl Default for PlayStatsRecord {
 }
 
 impl PlayStatsRecord {
+    /// `PlayStatsRecordView::IncrementCharacterStat` (capped at 999999).
+    pub fn increment_character_stat(&mut self, character: i32, stat_index: usize) {
+        let Ok(character) = usize::try_from(character) else {
+            return;
+        };
+        if let Some(value) = self
+            .character_stats
+            .get_mut(character)
+            .and_then(|row| row.get_mut(stat_index))
+            && *value < 999_999
+        {
+            *value += 1;
+        }
+    }
+
+    pub fn set_character_unlocked0(&mut self, character: i32) {
+        if let Ok(index) = usize::try_from(character)
+            && let Some(slot) = self.character_unlocked[0].get_mut(index)
+        {
+            *slot = 1;
+        }
+    }
+
+    pub fn set_character_unlocked1(&mut self, character: i32) {
+        if let Ok(index) = usize::try_from(character)
+            && let Some(slot) = self.character_unlocked[1].get_mut(index)
+        {
+            *slot = 1;
+        }
+    }
+
+    pub fn set_character_unlocked2(&mut self, character: i32) {
+        if let Ok(index) = usize::try_from(character)
+            && let Some(slot) = self.character_unlocked[2].get_mut(index)
+        {
+            *slot = 1;
+        }
+    }
+
+    pub fn has_any_primary_character_stat(&self, character: i32) -> bool {
+        let Ok(character) = usize::try_from(character) else {
+            return false;
+        };
+        self.character_stats.get(character).is_some_and(|row| {
+            row[0] != 0 || row[1] != 0 || row[2] != 0 || row[3] != 0 || row[4] != 0
+        })
+    }
+
+    pub fn get_character_stat5(&self, character: i32) -> i32 {
+        usize::try_from(character)
+            .ok()
+            .and_then(|index| self.character_stats.get(index))
+            .map_or(0, |row| row[5])
+    }
+
+    /// `PlayStatsRecordView::IncrementCharacterStat5` (capped at 999999).
+    pub fn increment_character_stat5(&mut self, character: i32) {
+        self.increment_character_stat(character, 5);
+    }
+
     pub fn parse(b: &[u8]) -> Option<Self> {
         if b.len() < PLAY_STATS_SIZE {
             return None;

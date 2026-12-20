@@ -165,7 +165,7 @@ pub struct MusicRoomTrack {
 }
 
 /// Side effects emitted by the title state machine to the app/audio layer.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum TitleEvent {
     PlaySe { id: usize, pan: i32 },
     PlayMusic(i32),
@@ -179,7 +179,7 @@ pub enum TitleEvent {
     SaveScore(Vec<u8>),
     SaveReplay { path: String, name: [u8; 9] },
     ReloadReplays,
-    StartGame(GameManagerState),
+    StartGame(Box<GameManagerState>),
     Quit,
 }
 
@@ -1832,7 +1832,7 @@ fn setting_indicator_value(score: &ScoreData, character: i32, difficulty: u8) ->
 fn start_game(title: &mut TitleScreen, events: &mut Vec<TitleEvent>, extra: bool) {
     title.gm.difficulty = title.gm.difficulty.max(0);
     let _ = extra;
-    events.push(TitleEvent::StartGame(title.gm.clone()));
+    events.push(TitleEvent::StartGame(Box::new(title.gm.clone())));
 }
 
 #[allow(clippy::too_many_arguments)]

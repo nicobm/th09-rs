@@ -45,6 +45,13 @@ Milestone M0 — **translation foundation** + M1 title menus/selection slice (cu
       scaling, script-array execution/interrupt dispatch, `DrawNoRotation` and
       `Draw2D` quads with frndint half-pixel rounding, and `DrawTextLeft` /
       `DrawTextCentered` strip rendering through `Raster`.
+- [x] `GameManagerState` runtime core: reset/coordinate bounds, popup
+      coordinate transforms, playfield bounds test, mode/flag helpers,
+      side `AddScore`, saturating EX gauge subtract, full 14 opponent lists +
+      17-entry match table + 225-entry parameter table + 80-entry mode/color
+      table, Story/Extra weighted opponent selection with used-character
+      skipping/stat increments/variant parameters and Match selector
+      -1/-2/direct paths; PlayStats unlock/stat helpers.
 - [x] `TitleScreen` start menu (all 223 title VMs, help text, selected/locked
       animations, BGM/SE events, quit flow) and Options subscreen (starting
       lives, color depth, BGM mode, BGM/SFX volume with live mixer gain,
@@ -93,7 +100,7 @@ Milestone M0 — **translation foundation** + M1 title menus/selection slice (cu
 - [x] Text rasteriser updated to TH09 `TextHelper` semantics (gentle falloff
       only for the shadowless path) and CJK font fallback order prefers static
       Regular faces (WenQuanYi / Droid) over Thin-default Noto VF.
-- [x] 97 unit tests + 12 CLI integration tests = 109 passing; clippy clean.
+- [x] 102 unit tests + 12 CLI integration tests = 114 passing; clippy clean.
 - [x] Smoke-tested against a user-supplied Japanese v1.50a ZIP
       (`th09.dat` SHA-256 `73a344a2...5ea0`, `thbgm.dat` present): `verify`
       accepts it; `inspect_assets` parses all 256 archive entries — 59 ANM
