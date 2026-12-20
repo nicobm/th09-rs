@@ -15,6 +15,7 @@ pub mod ecl_runtime;
 pub mod ecl_vm;
 pub mod enemy_manager;
 pub mod enemy_timeline;
+pub mod ex_attack;
 pub mod fmath;
 pub mod front_message;
 pub mod game;

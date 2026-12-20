@@ -134,6 +134,10 @@ callbacks are exposed with explicit range-source/enemy-state structures. All
 host effects are typed `PlayerEvent`s. `core::card_attack` translates the
 per-side CardAttack callback rows, spawn/presentation requests, header
 counters, duration/category-3 completion and text/VM draw preparation.
+`core::ex_attack` owns the 256+1 ExAttack record pool, per-character side
+limits, spawn/update/draw-list scheduling, interpolation and the type 0–14
+init/update/draw callbacks (bullet-pattern, enemy, ANM and effect requests are
+typed events; player collision queries/cancel rewards are applied directly).
 `core::front_message` owns the dialogue runtime: weighted message selection,
 text-line/portrait state, wait/skip input handling and the 24-opcode message
 script interpreter emitting `FrontMessageEvent`s for ANM text/portrait, music,
