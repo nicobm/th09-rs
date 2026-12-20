@@ -2,6 +2,7 @@
 //! opcodes 1..53, operand read/write helpers, interpolation slot lifecycle
 //! and the per-frame timing loop).
 
+use crate::core::bullet::{EclBulletEvent, Laser};
 use crate::core::ecl_runtime::{
     angle_to_player, EclAnmEvent, EclFloatLvalue, EclIntLvalue, EclRuntime,
     ECL_INTERPOLATION_SLOT_COUNT, ECL_MAIN_CALL_STACK_CAPACITY,
@@ -561,7 +562,10 @@ fn execute_control_opcode(
         54..=82 => {
             execute_movement_opcode(runtime, program, ins, rng, game_manager);
         }
-        // Bullet, remote, state, and late families are translated in
+        96..=123 | 138 | 154 | 163 | 167 | 170..=172 => {
+            execute_bullet_opcode(runtime, program, ins, rng, game_manager);
+        }
+        // Remote, state, and remaining late families are translated in
         // subsequent commits; inactive/default opcodes advance.
         _ => {}
     }
@@ -1030,6 +1034,460 @@ fn execute_movement_opcode(
         82 => {
             let magnitude = read_float(runtime, program, ins, 0, rng, game_manager);
             runtime.minimum_player_distance_squared = magnitude * magnitude;
+        }
+        _ => {}
+    }
+}
+
+fn wire_slice<'a>(program: &'a EclFile, ins: &Instruction, offset: usize, len: usize) -> &'a [u8] {
+    let start = ins
+        .off
+        .checked_add(crate::formats::ecl::INSTRUCTION_HEADER_BYTES)
+        .and_then(|base| base.checked_add(offset));
+    let Some(start) = start else {
+        return &[];
+    };
+    program
+        .data()
+        .get(start..start.saturating_add(len))
+        .unwrap_or(&[])
+}
+
+fn wire_u16(program: &EclFile, ins: &Instruction, offset: usize) -> u16 {
+    let bytes = wire_slice(program, ins, offset, 2);
+    if bytes.len() < 2 {
+        return 0;
+    }
+    u16::from_le_bytes([bytes[0], bytes[1]])
+}
+
+fn wire_i16(program: &EclFile, ins: &Instruction, offset: usize) -> i16 {
+    wire_u16(program, ins, offset) as i16
+}
+
+fn wire_u32(program: &EclFile, ins: &Instruction, offset: usize) -> u32 {
+    let bytes = wire_slice(program, ins, offset, 4);
+    if bytes.len() < 4 {
+        return 0;
+    }
+    u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]])
+}
+
+fn wire_i32(program: &EclFile, ins: &Instruction, offset: usize) -> i32 {
+    wire_u32(program, ins, offset).cast_signed()
+}
+
+fn wire_f32(program: &EclFile, ins: &Instruction, offset: usize) -> f32 {
+    f32::from_bits(wire_u32(program, ins, offset))
+}
+
+fn wire_u8(program: &EclFile, ins: &Instruction, offset: usize) -> u8 {
+    wire_slice(program, ins, offset, 1).first().copied().unwrap_or(0)
+}
+
+fn operand_mask_bit(ins: &Instruction, flag_index: usize) -> bool {
+    flag_index < 16 && (ins.parameter_mask & (1u16 << flag_index)) != 0
+}
+
+fn read_laser_float(
+    runtime: &EclRuntime,
+    program: &EclFile,
+    ins: &Instruction,
+    byte_offset: usize,
+    flag_index: usize,
+    rng: &mut Rng,
+    game_manager: &GameManagerState,
+) -> f32 {
+    let raw = wire_f32(program, ins, byte_offset);
+    if operand_mask_bit(ins, flag_index) {
+        runtime.resolve_float(raw, rng, game_manager)
+    } else {
+        raw
+    }
+}
+
+fn read_laser_int(
+    runtime: &EclRuntime,
+    program: &EclFile,
+    ins: &Instruction,
+    byte_offset: usize,
+    flag_index: usize,
+    rng: &mut Rng,
+    game_manager: &GameManagerState,
+) -> i32 {
+    let raw = wire_i32(program, ins, byte_offset);
+    if operand_mask_bit(ins, flag_index) {
+        runtime.resolve_int(raw, rng, game_manager)
+    } else {
+        raw
+    }
+}
+
+fn dispatch_shot_instruction(
+    runtime: &mut EclRuntime,
+    program: &EclFile,
+    ins: &Instruction,
+    rng: &mut Rng,
+    game_manager: &GameManagerState,
+) {
+    let mut descriptor = runtime.bullet_descriptor.clone();
+    descriptor.position = runtime.world_position + runtime.shoot_offset;
+    let raw_bullet_type = wire_i16(program, ins, 0);
+    descriptor.bullet_type = if operand_mask_bit(ins, 0) {
+        runtime.resolve_int(i32::from(raw_bullet_type), rng, game_manager) as i16
+    } else {
+        raw_bullet_type
+    };
+    descriptor.aim_mode = (ins.opcode - 96) as u16;
+    let raw_count1 = wire_i32(program, ins, 4);
+    descriptor.count1 = if operand_mask_bit(ins, 2) {
+        runtime.resolve_int(raw_count1, rng, game_manager) as i16
+    } else {
+        raw_count1 as i16
+    };
+    let raw_count2 = wire_i32(program, ins, 8);
+    descriptor.count2 = if operand_mask_bit(ins, 3) {
+        runtime.resolve_int(raw_count2, rng, game_manager) as i16
+    } else {
+        raw_count2 as i16
+    };
+    let raw_angle = wire_f32(program, ins, 20);
+    descriptor.angle = if operand_mask_bit(ins, 6) {
+        runtime.resolve_float(raw_angle, rng, game_manager)
+    } else {
+        raw_angle
+    };
+    let raw_speed1 = wire_f32(program, ins, 12);
+    descriptor.speed1 = if operand_mask_bit(ins, 4) {
+        runtime.resolve_float(raw_speed1, rng, game_manager)
+    } else {
+        raw_speed1
+    };
+    let raw_angle_step = wire_f32(program, ins, 24);
+    descriptor.angle_step = if operand_mask_bit(ins, 7) {
+        runtime.resolve_float(raw_angle_step, rng, game_manager)
+    } else {
+        raw_angle_step
+    };
+    let raw_speed2 = wire_f32(program, ins, 16);
+    descriptor.speed2 = if operand_mask_bit(ins, 5) {
+        runtime.resolve_float(raw_speed2, rng, game_manager)
+    } else {
+        raw_speed2
+    };
+    descriptor.unknown_1fa = 0;
+    descriptor.transform_flags = wire_u32(program, ins, 28);
+    let raw_color = i32::from(wire_i16(program, ins, 2));
+    descriptor.color = if operand_mask_bit(ins, 1) {
+        runtime.resolve_int(raw_color, rng, game_manager) as i16
+    } else {
+        raw_color as i16
+    };
+    runtime.bullet_descriptor = descriptor.clone();
+    runtime
+        .bullet_events
+        .push(EclBulletEvent::SpawnBulletPattern { descriptor });
+}
+
+fn execute_bullet_opcode(
+    runtime: &mut EclRuntime,
+    program: &EclFile,
+    ins: &Instruction,
+    rng: &mut Rng,
+    game_manager: &mut GameManagerState,
+) {
+    match ins.opcode {
+        96..=104 => {
+            if runtime.life > 0 {
+                if runtime.primary_flags & 0x4000 != 0 {
+                    runtime.pending_shot_instruction = [0; 0x2C];
+                    let bytes = program
+                        .data()
+                        .get(ins.off..ins.off.saturating_add(0x2C))
+                        .unwrap_or(&[]);
+                    let count = bytes.len().min(0x2C);
+                    runtime.pending_shot_instruction[..count].copy_from_slice(&bytes[..count]);
+                } else {
+                    dispatch_shot_instruction(runtime, program, ins, rng, game_manager);
+                }
+            }
+        }
+        105 => {
+            let frames = read_int(runtime, program, ins, 0, rng, game_manager);
+            runtime.shoot_interval_frames = frames;
+            if frames != 0 {
+                runtime.shoot_interval_timer.set_current(0);
+            }
+        }
+        106 => {
+            let frames = read_int(runtime, program, ins, 0, rng, game_manager);
+            runtime.shoot_interval_frames = frames;
+            if frames != 0 {
+                let offset = rng.u32_mod(frames as u32) as i32;
+                runtime.shoot_interval_timer.set_current(offset);
+            }
+        }
+        107 => runtime.primary_flags |= 0x4000,
+        108 => runtime.primary_flags &= !0x4000,
+        109 => {
+            runtime.bullet_descriptor.position = runtime.position + runtime.shoot_offset;
+            let descriptor = runtime.bullet_descriptor.clone();
+            runtime
+                .bullet_events
+                .push(EclBulletEvent::SpawnBulletPattern { descriptor });
+        }
+        110 => {
+            let x = read_float(runtime, program, ins, 0, rng, game_manager);
+            let y = read_float(runtime, program, ins, 1, rng, game_manager);
+            runtime.shoot_offset.x = x;
+            runtime.shoot_offset.y = y;
+            runtime.shoot_offset.z = 0.0;
+        }
+        111 => {
+            let index = read_int(runtime, program, ins, 0, rng, game_manager);
+            let kind = read_int(runtime, program, ins, 1, rng, game_manager) as u32;
+            let allow = read_int(runtime, program, ins, 2, rng, game_manager);
+            let int0 = read_int(runtime, program, ins, 3, rng, game_manager);
+            let int1 = read_int(runtime, program, ins, 4, rng, game_manager);
+            let float0 = read_float(runtime, program, ins, 5, rng, game_manager);
+            let float1 = read_float(runtime, program, ins, 6, rng, game_manager);
+            if let Ok(index) = usize::try_from(index)
+                && let Some(record) = runtime.bullet_descriptor.transforms.get_mut(index)
+            {
+                record.kind = kind;
+                record.allow_while_active = allow;
+                record.int0 = int0;
+                record.int1 = int1;
+                record.float0 = float0;
+                record.float1 = float1;
+            }
+        }
+        112 => runtime
+            .bullet_events
+            .push(EclBulletEvent::ClearBulletsForTransition),
+        113 => {
+            let sound = read_int(runtime, program, ins, 0, rng, game_manager);
+            if sound >= 0 {
+                runtime.bullet_descriptor.spawn_sound =
+                    read_int(runtime, program, ins, 0, rng, game_manager);
+                runtime.bullet_descriptor.transform_flags |= 0x200;
+            } else {
+                runtime.bullet_descriptor.transform_flags &= !0x200;
+            }
+            runtime.bullet_descriptor.transform_sound =
+                read_int(runtime, program, ins, 1, rng, game_manager);
+        }
+        114 | 115 => {
+            let mut descriptor = runtime.laser_descriptor.clone();
+            descriptor.position = runtime.world_position + runtime.shoot_offset;
+            descriptor.bullet_type = wire_u16(program, ins, 0) as i16;
+            let raw_color = i32::from(wire_i16(program, ins, 2));
+            descriptor.color = if operand_mask_bit(ins, 1) {
+                runtime.resolve_int(raw_color, rng, game_manager) as i16
+            } else {
+                raw_color as i16
+            };
+            descriptor.angle = read_laser_float(runtime, program, ins, 4, 2, rng, game_manager);
+            descriptor.speed1 = read_laser_float(runtime, program, ins, 8, 3, rng, game_manager);
+            descriptor.laser_start_offset =
+                read_laser_float(runtime, program, ins, 0x0C, 4, rng, game_manager);
+            descriptor.laser_end_offset =
+                read_laser_float(runtime, program, ins, 0x10, 5, rng, game_manager);
+            descriptor.laser_start_length =
+                read_laser_float(runtime, program, ins, 0x14, 6, rng, game_manager);
+            descriptor.laser_width =
+                read_laser_float(runtime, program, ins, 0x18, 7, rng, game_manager);
+            descriptor.laser_start_time =
+                read_laser_int(runtime, program, ins, 0x1C, 8, rng, game_manager);
+            descriptor.laser_duration =
+                read_laser_int(runtime, program, ins, 0x20, 9, rng, game_manager);
+            descriptor.laser_despawn_duration =
+                read_laser_int(runtime, program, ins, 0x24, 10, rng, game_manager);
+            descriptor.laser_hitbox_start_time = wire_i32(program, ins, 0x28);
+            descriptor.laser_hitbox_end_delay = wire_i32(program, ins, 0x2C);
+            descriptor.transform_flags = wire_u32(program, ins, 0x30);
+            descriptor.aim_mode = u16::from(ins.opcode != 115);
+            let laser = Laser::from_descriptor(&descriptor, runtime.side_player_position);
+            let slot = runtime.selected_laser_slot;
+            runtime.laser_descriptor = descriptor.clone();
+            if let Ok(index) = usize::try_from(slot)
+                && let Some(entry) = runtime.laser_slots.get_mut(index)
+            {
+                *entry = Some(laser);
+            }
+            runtime.bullet_events.push(EclBulletEvent::SpawnLaserPattern {
+                slot_index: slot,
+                descriptor,
+            });
+        }
+        116 => {
+            runtime.selected_laser_slot = read_int(runtime, program, ins, 0, rng, game_manager);
+        }
+        117 => {
+            let index = read_int(runtime, program, ins, 0, rng, game_manager);
+            let exists = usize::try_from(index)
+                .ok()
+                .and_then(|i| runtime.laser_slots.get(i))
+                .is_some_and(Option::is_some);
+            if exists {
+                let delta = read_float(runtime, program, ins, 1, rng, game_manager);
+                if let Some(laser) = usize::try_from(index)
+                    .ok()
+                    .and_then(|i| runtime.laser_slots.get_mut(i))
+                    .and_then(Option::as_mut)
+                {
+                    laser.angle = add_normalize_angle(laser.angle, delta);
+                }
+            }
+        }
+        118 => {
+            let index = read_int(runtime, program, ins, 0, rng, game_manager);
+            if let Some(laser) = usize::try_from(index)
+                .ok()
+                .and_then(|i| runtime.laser_slots.get(i))
+                .and_then(Option::as_ref)
+            {
+                let laser_position = laser.position;
+                let offset = read_float(runtime, program, ins, 1, rng, game_manager);
+                let aimed =
+                    angle_to_player(runtime.side_player_position, laser_position) + offset;
+                if let Some(laser) = usize::try_from(index)
+                    .ok()
+                    .and_then(|i| runtime.laser_slots.get_mut(i))
+                    .and_then(Option::as_mut)
+                {
+                    laser.angle = aimed;
+                }
+            }
+        }
+        119 => {
+            let index = read_int(runtime, program, ins, 0, rng, game_manager);
+            if runtime
+                .laser_slots
+                .get(usize::try_from(index).unwrap_or(usize::MAX))
+                .is_some_and(Option::is_some)
+            {
+                let x = read_float(runtime, program, ins, 1, rng, game_manager)
+                    + runtime.world_position.x;
+                let y = read_float(runtime, program, ins, 2, rng, game_manager)
+                    + runtime.world_position.y;
+                let z = read_float(runtime, program, ins, 3, rng, game_manager)
+                    + runtime.world_position.z;
+                if let Some(laser) = usize::try_from(index)
+                    .ok()
+                    .and_then(|i| runtime.laser_slots.get_mut(i))
+                    .and_then(Option::as_mut)
+                {
+                    laser.position = Float3::new(x, y, z);
+                }
+            }
+        }
+        120 => {
+            let index = read_int(runtime, program, ins, 0, rng, game_manager);
+            let active = usize::try_from(index)
+                .ok()
+                .and_then(|i| runtime.laser_slots.get(i))
+                .and_then(Option::as_ref)
+                .is_some_and(|laser| laser.in_use != 0);
+            runtime.context.int_variables_5c[2] = i32::from(active);
+        }
+        121 => {
+            let index = read_int(runtime, program, ins, 0, rng, game_manager);
+            if let Some(laser) = usize::try_from(index)
+                .ok()
+                .and_then(|i| runtime.laser_slots.get_mut(i))
+                .and_then(Option::as_mut)
+                && laser.in_use != 0
+                && laser.state < 2
+            {
+                laser.state = 2;
+                laser.timer.set_current(0);
+                laser.width = laser.current_width;
+            }
+        }
+        138 => {
+            runtime.death_effect_variant0 = wire_u8(program, ins, 0) as i8;
+            runtime.death_effect_variant1 = wire_u8(program, ins, 1);
+            runtime.death_effect_variant2 = wire_u8(program, ins, 2);
+        }
+        154 => {
+            runtime.laser_slots.fill(None);
+        }
+        163 => {
+            let value = read_int(runtime, program, ins, 0, rng, game_manager);
+            runtime
+                .bullet_events
+                .push(EclBulletEvent::SetManagerProtocolValue(value));
+        }
+        167 => {
+            let index = read_int(runtime, program, ins, 0, rng, game_manager);
+            if usize::try_from(index)
+                .ok()
+                .and_then(|i| runtime.laser_slots.get(i))
+                .is_some_and(Option::is_some)
+            {
+                let angle = read_float(runtime, program, ins, 1, rng, game_manager);
+                if let Some(laser) = usize::try_from(index)
+                    .ok()
+                    .and_then(|i| runtime.laser_slots.get_mut(i))
+                    .and_then(Option::as_mut)
+                {
+                    laser.angle = angle;
+                }
+            }
+        }
+        170 => {
+            let index = read_int(runtime, program, ins, 0, rng, game_manager);
+            if usize::try_from(index)
+                .ok()
+                .and_then(|i| runtime.laser_slots.get(i))
+                .is_some_and(Option::is_some)
+            {
+                let hide = read_int(runtime, program, ins, 1, rng, game_manager) as u8;
+                if let Some(laser) = usize::try_from(index)
+                    .ok()
+                    .and_then(|i| runtime.laser_slots.get_mut(i))
+                    .and_then(Option::as_mut)
+                {
+                    laser.hide_cap_during_startup = hide;
+                }
+            }
+        }
+        171 => {
+            let index = read_int(runtime, program, ins, 0, rng, game_manager);
+            if usize::try_from(index)
+                .ok()
+                .and_then(|i| runtime.laser_slots.get(i))
+                .is_some_and(Option::is_some)
+            {
+                let length = read_float(runtime, program, ins, 1, rng, game_manager);
+                if let Some(laser) = usize::try_from(index)
+                    .ok()
+                    .and_then(|i| runtime.laser_slots.get_mut(i))
+                    .and_then(Option::as_mut)
+                {
+                    laser.start_length = length;
+                }
+            }
+        }
+        172 => {
+            let index = read_int(runtime, program, ins, 0, rng, game_manager);
+            if usize::try_from(index)
+                .ok()
+                .and_then(|i| runtime.laser_slots.get(i))
+                .is_some_and(Option::is_some)
+            {
+                let start = read_float(runtime, program, ins, 1, rng, game_manager);
+                let end = read_float(runtime, program, ins, 2, rng, game_manager);
+                if let Some(laser) = usize::try_from(index)
+                    .ok()
+                    .and_then(|i| runtime.laser_slots.get_mut(i))
+                    .and_then(Option::as_mut)
+                {
+                    laser.start_offset = start;
+                    laser.end_offset = end;
+                }
+            }
         }
         _ => {}
     }
@@ -1645,6 +2103,255 @@ mod tests {
                 EclAnmEvent::ClearExtraScript { vm_index: 0 },
             ]
         );
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn pack_shot_args(
+        bullet_type: i16,
+        color: i16,
+        count1: i32,
+        count2: i32,
+        speed1: f32,
+        speed2: f32,
+        angle: f32,
+        angle_step: f32,
+        transform_flags: u32,
+    ) -> Vec<u32> {
+        let word0 = u32::from(bullet_type as u16) | (u32::from(color as u16) << 16);
+        vec![
+            word0,
+            count1 as u32,
+            count2 as u32,
+            fbits(speed1),
+            fbits(speed2),
+            fbits(angle),
+            fbits(angle_step),
+            transform_flags,
+        ]
+    }
+
+    #[test]
+    fn shoot_patterns_dispatch_descriptor_and_deferred_copy() {
+        let shot_args = pack_shot_args(3, 2, 5, 4, 1.5, 2.5, 0.5, 0.25, 0x123);
+        let program_ins = vec![
+            Ins::new(0, 110, &[fbits(0.5), fbits(-0.5)]),
+            Ins::new(0, 96, &shot_args),
+            Ins::new(0, 1, &[]),
+        ];
+        let mut program = build_ecl(&[program_ins]);
+        let mut rt = EclRuntime::default();
+        rt.life = 10;
+        rt.position = Float3::new(10.0, 20.0, 0.0);
+        rt.position_offset = Float3::new(1.0, 2.0, 0.0);
+        init_sub(&mut rt, &program, 0);
+        let (mut gm, mut rng) = defaults();
+        assert_eq!(rt.run_ecl(&mut program, &mut gm, &mut rng, EclTiming::default()), -1);
+        assert_eq!(rt.bullet_events.len(), 1);
+        let EclBulletEvent::SpawnBulletPattern { descriptor } = &rt.bullet_events[0] else {
+            return;
+        };
+        let descriptor = descriptor.clone();
+        assert_eq!(descriptor.bullet_type, 3);
+        assert_eq!(descriptor.color, 2);
+        assert_eq!(descriptor.count1, 5);
+        assert_eq!(descriptor.count2, 4);
+        assert_eq!(descriptor.speed1, 1.5);
+        assert_eq!(descriptor.speed2, 2.5);
+        assert_eq!(descriptor.angle, 0.5);
+        assert_eq!(descriptor.angle_step, 0.25);
+        assert_eq!(descriptor.aim_mode, 0);
+        assert_eq!(descriptor.transform_flags, 0x123);
+        assert_eq!(descriptor.position, Float3::new(11.5, 21.5, 0.0));
+        assert_eq!(rt.bullet_descriptor.count1, 5);
+
+        // Deferred shooting copies the raw 0x2C instruction bytes instead.
+        let program_ins = vec![
+            Ins::new(0, 107, &[]),
+            Ins::new(0, 96, &shot_args),
+            Ins::new(0, 1, &[]),
+        ];
+        let program = build_ecl(&[program_ins]);
+        let ins0_size = 12usize;
+        let shot_off = program.subroutine_offset(0).unwrap_or(0) + ins0_size;
+        let expected: Vec<u8> = program
+            .data()
+            .get(shot_off..shot_off + 0x2C)
+            .unwrap_or(&[])
+            .to_vec();
+        let mut deferred_program = build_ecl(&[vec![
+            Ins::new(0, 107, &[]),
+            Ins::new(0, 96, &shot_args),
+            Ins::new(0, 1, &[]),
+        ]]);
+        let mut rt = EclRuntime::default();
+        rt.life = 10;
+        init_sub(&mut rt, &deferred_program, 0);
+        let (mut gm, mut rng) = defaults();
+        assert_eq!(
+            rt.run_ecl(
+                &mut deferred_program,
+                &mut gm,
+                &mut rng,
+                EclTiming::default()
+            ),
+            -1
+        );
+        assert!(rt.bullet_events.is_empty());
+        assert_eq!(&rt.pending_shot_instruction[..expected.len()], &expected[..]);
+        assert_eq!(rt.primary_flags & 0x4000, 0x4000);
+    }
+
+    #[test]
+    fn shoot_interval_transform_shoot_now_and_sounds() {
+        let program_ins = vec![
+            Ins::new(0, 110, &[fbits(0.5), fbits(-0.5)]),
+            Ins::new(0, 111, &[2, 0x10, 1, 10, 20, fbits(1.5), fbits(2.5)]),
+            Ins::new(0, 105, &[30]),
+            Ins::new(0, 106, &[10]),
+            Ins::new(0, 109, &[]),
+            Ins::new(0, 113, &[7, 9]),
+            Ins::new(0, 1, &[]),
+        ];
+        let mut program = build_ecl(&[program_ins]);
+        let mut rt = EclRuntime::default();
+        rt.life = 10;
+        rt.position = Float3::new(3.0, 4.0, 0.0);
+        init_sub(&mut rt, &program, 0);
+        let (mut gm, mut rng) = defaults();
+        let mut expected_rng = Rng::new(1);
+        let expected_offset = expected_rng.u32_mod(10) as i32;
+        assert_eq!(rt.run_ecl(&mut program, &mut gm, &mut rng, EclTiming::default()), -1);
+        let transform = rt.bullet_descriptor.transforms[2];
+        assert_eq!(transform.kind, 0x10);
+        assert_eq!(transform.allow_while_active, 1);
+        assert_eq!(transform.int0, 10);
+        assert_eq!(transform.int1, 20);
+        assert_eq!(transform.float0, 1.5);
+        assert_eq!(transform.float1, 2.5);
+        assert_eq!(rt.shoot_interval_frames, 10);
+        assert_eq!(rt.shoot_interval_timer.current, expected_offset);
+        assert_eq!(rt.shoot_offset, Float3::new(0.5, -0.5, 0.0));
+        assert_eq!(rt.bullet_descriptor.spawn_sound, 7);
+        assert_eq!(rt.bullet_descriptor.transform_sound, 9);
+        assert_eq!(rt.bullet_descriptor.transform_flags & 0x200, 0x200);
+        assert_eq!(rt.bullet_events.len(), 1);
+        let EclBulletEvent::SpawnBulletPattern { descriptor } = &rt.bullet_events[0] else {
+            return;
+        };
+        // SHOOT_NOW uses local position + shoot offset.
+        assert_eq!(descriptor.position, Float3::new(3.5, 3.5, 0.0));
+    }
+
+    #[test]
+    fn laser_create_select_aim_move_and_slot_controls() {
+        let laser_args = vec![
+            u32::from(4u16) | (u32::from(3u16) << 16),
+            fbits(0.75),
+            fbits(1.25),
+            fbits(2.0),
+            fbits(3.0),
+            fbits(4.0),
+            fbits(5.0),
+            6,
+            7,
+            8,
+            9,
+            10,
+            0x55,
+        ];
+        let program_ins = vec![
+            Ins::new(0, 116, &[3]),
+            Ins::new(0, 115, &laser_args),
+            Ins::new(0, 118, &[3, fbits(PI / 2.0)]),
+            Ins::new(0, 117, &[3, fbits(-PI / 2.0)]),
+            Ins::new(0, 167, &[3, fbits(1.25)]),
+            Ins::new(0, 119, &[3, fbits(2.0), fbits(3.0), fbits(4.0)]),
+            Ins::new(0, 170, &[3, 1]),
+            Ins::new(0, 171, &[3, fbits(12.0)]),
+            Ins::new(0, 172, &[3, fbits(1.5), fbits(2.5)]),
+            Ins::new(0, 120, &[3]),
+            Ins::new(0, 121, &[3]),
+            Ins::new(0, 154, &[]),
+            Ins::new(0, 120, &[3]),
+            Ins::new(0, 112, &[]),
+            Ins::new(0, 138, &[0x0003_0201]),
+            Ins::new(0, 163, &[0x55]),
+            Ins::new(0, 1, &[]),
+        ];
+        let mut program = build_ecl(&[program_ins]);
+        let mut rt = EclRuntime::default();
+        rt.side_player_position = Float3::new(10.0, 0.0, 0.0);
+        init_sub(&mut rt, &program, 0);
+        let (mut gm, mut rng) = defaults();
+        assert_eq!(rt.run_ecl(&mut program, &mut gm, &mut rng, EclTiming::default()), -1);
+        assert_eq!(rt.laser_descriptor.bullet_type, 4);
+        assert_eq!(rt.laser_descriptor.color, 3);
+        assert_eq!(rt.laser_descriptor.aim_mode, 0);
+        assert_eq!(rt.laser_descriptor.laser_start_time, 6);
+        assert_eq!(rt.laser_descriptor.laser_hitbox_end_delay, 10);
+        assert_eq!(rt.laser_descriptor.transform_flags, 0x55);
+        assert_eq!(rt.laser_slots[3], None);
+        assert_eq!(rt.context.int_variables_5c[2], 0);
+        assert_eq!(rt.death_effect_variant0, 1);
+        assert_eq!(rt.death_effect_variant1, 2);
+        assert_eq!(rt.death_effect_variant2, 3);
+        let has_laser_spawn = rt
+            .bullet_events
+            .iter()
+            .any(|event| matches!(event, EclBulletEvent::SpawnLaserPattern { slot_index: 3, .. }));
+        assert!(has_laser_spawn);
+        assert!(rt.bullet_events.contains(&EclBulletEvent::ClearBulletsForTransition));
+        assert!(rt.bullet_events.contains(&EclBulletEvent::SetManagerProtocolValue(0x55)));
+    }
+
+    #[test]
+    fn created_laser_persists_control_values_until_cleared() {
+        let laser_args = vec![
+            u32::from(2u16) | (u32::from(1u16) << 16),
+            fbits(0.5),
+            fbits(1.0),
+            fbits(1.0),
+            fbits(2.0),
+            fbits(3.0),
+            fbits(4.0),
+            1,
+            20,
+            10,
+            2,
+            3,
+            0x10,
+        ];
+        let program_ins = vec![
+            Ins::new(0, 116, &[1]),
+            Ins::new(0, 115, &laser_args),
+            Ins::new(0, 118, &[1, fbits(0.5)]),
+            Ins::new(0, 117, &[1, fbits(0.25)]),
+            Ins::new(0, 119, &[1, fbits(2.0), fbits(3.0), fbits(4.0)]),
+            Ins::new(0, 170, &[1, 1]),
+            Ins::new(0, 171, &[1, fbits(12.0)]),
+            Ins::new(0, 172, &[1, fbits(1.5), fbits(2.5)]),
+            Ins::new(0, 121, &[1]),
+            Ins::new(0, 1, &[]),
+        ];
+        let mut program = build_ecl(&[program_ins]);
+        let mut rt = EclRuntime::default();
+        rt.side_player_position = Float3::new(0.0, 10.0, 0.0);
+        init_sub(&mut rt, &program, 0);
+        let (mut gm, mut rng) = defaults();
+        assert_eq!(rt.run_ecl(&mut program, &mut gm, &mut rng, EclTiming::default()), -1);
+        let Some(laser) = rt.laser_slots[1].as_ref() else {
+            return;
+        };
+        assert_eq!(laser.position, Float3::new(2.0, 3.0, 4.0));
+        assert!((laser.start_length - 12.0).abs() < 1e-6);
+        assert_eq!(laser.start_offset, 1.5);
+        assert_eq!(laser.end_offset, 2.5);
+        assert_eq!(laser.hide_cap_during_startup, 1);
+        assert_eq!(laser.state, 2);
+        assert_eq!(laser.timer.current, 0);
+        assert_eq!(laser.width, 0.0);
+        let aimed = atan2_f(10.0, 0.0) + 0.5 + 0.25;
+        assert!((laser.angle - add_normalize_angle(aimed, 0.0)).abs() < 1e-4);
     }
 
 }

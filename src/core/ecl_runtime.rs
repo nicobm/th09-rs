@@ -3,6 +3,7 @@
 //! `InterpolateLinear`, `InterpolateHermite`, `EclManager::InitializeSubroutine`).
 
 use crate::core::fmath::atan2_f;
+use crate::core::bullet::{BulletSpawnDescriptor, EclBulletEvent, Laser, LASER_SLOT_CAPACITY};
 use crate::core::game_manager::GameManagerState;
 use crate::core::rng::Rng;
 use crate::core::timer::ZunTimer;
@@ -166,6 +167,18 @@ pub struct EclRuntime {
     pub special_anm_script: i16,
     pub anm_direction: i8,
     pub anm_events: Vec<EclAnmEvent>,
+    pub bullet_descriptor: BulletSpawnDescriptor,
+    pub laser_descriptor: BulletSpawnDescriptor,
+    pub laser_slots: [Option<Laser>; LASER_SLOT_CAPACITY],
+    pub bullet_events: Vec<EclBulletEvent>,
+    pub pending_shot_instruction: [u8; 0x2C],
+    pub shoot_interval_frames: i32,
+    pub shoot_interval_timer: ZunTimer,
+    pub shoot_offset: Float3,
+    pub selected_laser_slot: i32,
+    pub death_effect_variant0: i8,
+    pub death_effect_variant1: u8,
+    pub death_effect_variant2: u8,
 }
 
 impl Default for EclRuntime {
@@ -226,6 +239,18 @@ impl Default for EclRuntime {
             special_anm_script: 0,
             anm_direction: 0,
             anm_events: Vec::new(),
+            bullet_descriptor: BulletSpawnDescriptor::default(),
+            laser_descriptor: BulletSpawnDescriptor::default(),
+            laser_slots: std::array::from_fn(|_| None),
+            bullet_events: Vec::new(),
+            pending_shot_instruction: [0; 0x2C],
+            shoot_interval_frames: 0,
+            shoot_interval_timer: ZunTimer::default(),
+            shoot_offset: Float3::default(),
+            selected_laser_slot: 0,
+            death_effect_variant0: 0,
+            death_effect_variant1: 0,
+            death_effect_variant2: 0,
         }
     }
 }

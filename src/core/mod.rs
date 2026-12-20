@@ -7,6 +7,7 @@ pub mod anm_manager;
 pub mod ascii;
 pub mod anmvm;
 pub mod background;
+pub mod bullet;
 pub mod chain;
 pub mod config;
 pub mod ecl_runtime;

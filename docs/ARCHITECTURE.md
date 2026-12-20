@@ -100,7 +100,11 @@ spawn requests for the EnemyManager pool. `core::enemy_manager` owns the
 initial-context bank copy, initial ECL frame execution/failure, reward fields
 and gameplay-cleanup reset. Enemy motion helpers translate `IntegrateMotion`,
 movement-bound clamping, world-position refresh, the post-ECL orbit/polar/
-interpolated movement modes and facing-script selection as `EclAnmEvent`s. `formats::std` parses the 0x490-byte header, object pointer table, variable
+interpolated movement modes and facing-script selection as `EclAnmEvent`s.
+`core::bullet` owns bullet/laser descriptors, 18-slot transforms, laser
+runtime state and `EclBulletEvent` requests consumed by the future
+EtamaController; ECL opcodes 96–123 populate descriptors and emit spawn/clear
+events. `formats::std` parses the 0x490-byte header, object pointer table, variable
 quad chains (type 0/1), instances and 0x14-byte script records.
 `core::background` runs the 35-opcode stage script: camera position/look-at/up/
 FOV interpolations (easing modes 0–6 + cubic Hermite mode 7), fog color/planes

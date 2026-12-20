@@ -32,19 +32,10 @@ pub struct Enemy {
     pub phase_starting_life: i32,
     pub item_drop_count: i32,
     pub item_drop_extra_count: i32,
-    pub death_effect_variant0: i8,
-    pub death_effect_variant1: u8,
-    pub death_effect_variant2: u8,
     pub death_callback_sub_id: i16,
-    pub shoot_interval_frames: i32,
-    pub shoot_interval_timer: ZunTimer,
-    pub shoot_offset: Float3,
-    pub selected_laser_slot: i32,
     pub damage_flash_timer: u8,
     pub bullet_rank_speed_low: f32,
     pub bullet_rank_speed_high: f32,
-    pub bullet_spawn_sound: i32,
-    pub bullet_transform_sound: i32,
     pub timer_callback_threshold: i32,
     pub display_color: u32,
     pub damage_reduction_timer: i32,
@@ -60,19 +51,10 @@ impl Default for Enemy {
             phase_starting_life: 0,
             item_drop_count: 0,
             item_drop_extra_count: 0,
-            death_effect_variant0: 0,
-            death_effect_variant1: 0,
-            death_effect_variant2: 0,
             death_callback_sub_id: 0,
-            shoot_interval_frames: 0,
-            shoot_interval_timer: ZunTimer::default(),
-            shoot_offset: Float3::default(),
-            selected_laser_slot: 0,
             damage_flash_timer: 0,
             bullet_rank_speed_low: 0.0,
             bullet_rank_speed_high: 0.0,
-            bullet_spawn_sound: 0,
-            bullet_transform_sound: 0,
             timer_callback_threshold: 0,
             display_color: 0,
             damage_reduction_timer: 0,
@@ -110,6 +92,20 @@ impl Enemy {
         runtime.life_callback_thresholds = [-1; 4];
         runtime.minimum_player_distance_squared = 1024.0;
         runtime.anm_events.clear();
+        runtime.bullet_descriptor = crate::core::bullet::BulletSpawnDescriptor::default();
+        runtime.bullet_descriptor.spawn_sound = 7;
+        runtime.bullet_descriptor.transform_sound = 25;
+        runtime.laser_descriptor = crate::core::bullet::BulletSpawnDescriptor::default();
+        runtime.laser_slots = std::array::from_fn(|_| None);
+        runtime.bullet_events.clear();
+        runtime.pending_shot_instruction = [0; 0x2C];
+        runtime.shoot_interval_frames = 0;
+        runtime.shoot_interval_timer = ZunTimer::default();
+        runtime.shoot_offset = Float3::default();
+        runtime.selected_laser_slot = 0;
+        runtime.death_effect_variant0 = 0;
+        runtime.death_effect_variant1 = 0;
+        runtime.death_effect_variant2 = 0;
 
         self.sequence_index = 0;
         self.defeat_token_type = 0;
@@ -117,19 +113,10 @@ impl Enemy {
         self.phase_starting_life = 0;
         self.item_drop_count = 0;
         self.item_drop_extra_count = 0;
-        self.death_effect_variant0 = 0;
-        self.death_effect_variant1 = 0;
-        self.death_effect_variant2 = 0;
         self.death_callback_sub_id = -1;
-        self.shoot_interval_frames = 0;
-        self.shoot_interval_timer = ZunTimer::default();
-        self.shoot_offset = Float3::default();
-        self.selected_laser_slot = 0;
         self.damage_flash_timer = 0;
         self.bullet_rank_speed_low = -0.15;
         self.bullet_rank_speed_high = 0.15;
-        self.bullet_spawn_sound = 7;
-        self.bullet_transform_sound = 25;
         self.timer_callback_threshold = -1;
         self.display_color = 0;
         self.damage_reduction_timer = 0;
@@ -585,8 +572,8 @@ mod tests {
         assert_eq!(t.timer_callback_threshold, -1);
         assert_eq!(t.bullet_rank_speed_low, -0.15);
         assert_eq!(t.bullet_rank_speed_high, 0.15);
-        assert_eq!(t.bullet_spawn_sound, 7);
-        assert_eq!(t.bullet_transform_sound, 25);
+        assert_eq!(t.runtime.bullet_descriptor.spawn_sound, 7);
+        assert_eq!(t.runtime.bullet_descriptor.transform_sound, 25);
         assert!(!manager.enemies[0].is_active());
     }
 
