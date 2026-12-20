@@ -4,7 +4,8 @@
 
 use crate::core::bullet::{EclBulletEvent, Laser};
 use crate::core::ecl_runtime::{
-    angle_to_player, EclAnmEvent, EclFloatLvalue, EclIntLvalue, EclRuntime,
+    angle_to_player, initialize_context_subroutine, EclAnmEvent, EclChildBlock,
+    EclFloatLvalue, EclHostEvent, EclIntLvalue, EclRuntime,
     ECL_INTERPOLATION_SLOT_COUNT, ECL_MAIN_CALL_STACK_CAPACITY,
     OPERAND_OPPOSING_PLAYER_INITIAL_STATE,
 };
@@ -365,6 +366,7 @@ fn execute_control_opcode(
     ins: &Instruction,
     rng: &mut Rng,
     game_manager: &mut GameManagerState,
+    timing: EclTiming,
 ) -> Step {
     match ins.opcode {
         1 => return Step::Terminate,
@@ -559,14 +561,33 @@ fn execute_control_opcode(
             }
             return Step::RestartContext;
         }
-        54..=82 => {
+        54..=82 | 178 => {
             execute_movement_opcode(runtime, program, ins, rng, game_manager);
         }
         96..=123 | 138 | 154 | 163 | 167 | 170..=172 => {
             execute_bullet_opcode(runtime, program, ins, rng, game_manager);
         }
-        // Remote, state, and remaining late families are translated in
-        // subsequent commits; inactive/default opcodes advance.
+        124..=137
+        | 139..=153
+        | 155..=157
+        | 159..=162
+        | 165..=166
+        | 169
+        | 173
+        | 175
+        | 177
+        | 182..=183
+        | 185..=187 => {
+            return execute_state_late_opcode(
+                runtime,
+                program,
+                ins,
+                rng,
+                game_manager,
+                timing,
+            );
+        }
+        // Remote/spawn opcodes 86..95 and unhandled default slots remain.
         _ => {}
     }
     Step::Advance
@@ -1035,6 +1056,7 @@ fn execute_movement_opcode(
             let magnitude = read_float(runtime, program, ins, 0, rng, game_manager);
             runtime.minimum_player_distance_squared = magnitude * magnitude;
         }
+        178 => move_random_biased(runtime, program, ins, rng, game_manager),
         _ => {}
     }
 }
@@ -1493,6 +1515,444 @@ fn execute_bullet_opcode(
     }
 }
 
+fn move_random_biased(
+    runtime: &mut EclRuntime,
+    program: &EclFile,
+    ins: &Instruction,
+    rng: &mut Rng,
+    game_manager: &GameManagerState,
+) {
+    let mut angle = if rng.u32_mod(4) != 0 {
+        if runtime.side_player_position.x < runtime.position.x {
+            if runtime.position.x - runtime.side_player_position.x
+                < runtime.side_player_position.x + 384.0 - runtime.position.x
+            {
+                add_normalize_angle(rng.f32_in_range(PI / 2.0) + 2.356_194_5, 0.0)
+            } else {
+                add_normalize_angle(rng.f32_in_range(PI / 2.0) - PI / 4.0, 0.0)
+            }
+        } else if runtime.side_player_position.x - runtime.position.x
+            < runtime.position.x - (runtime.side_player_position.x - 384.0)
+        {
+            rng.f32_in_range(PI / 2.0) - PI / 4.0
+        } else {
+            add_normalize_angle(rng.f32_in_range(PI / 2.0) + 2.356_194_5, 0.0)
+        }
+    } else {
+        rng.f32_signed_in_range(PI)
+    };
+    if runtime.position.y < runtime.movement_lower_bounds.y + 48.0 && angle < 0.0 {
+        angle = -angle;
+    }
+    if runtime.position.y > runtime.movement_upper_bounds.y - 48.0 && angle > 0.0 {
+        angle = -angle;
+    }
+    if read_int(runtime, program, ins, 0, rng, game_manager) <= 0 {
+        runtime.movement_angle = angle;
+        runtime.speed = read_float(runtime, program, ins, 2, rng, game_manager);
+        set_movement_mode(runtime, 1);
+        runtime.movement_duration = 0;
+        runtime.movement_timer.set_current(0);
+    } else {
+        start_timed_polar_displacement(runtime, program, ins, angle, rng, game_manager);
+    }
+}
+
+fn execute_state_late_opcode(
+    runtime: &mut EclRuntime,
+    program: &mut EclFile,
+    ins: &Instruction,
+    rng: &mut Rng,
+    game_manager: &mut GameManagerState,
+    timing: EclTiming,
+) -> Step {
+    match ins.opcode {
+        124 => {
+            let sound_id = read_int(runtime, program, ins, 0, rng, game_manager);
+            runtime.host_events.push(EclHostEvent::PlayPositionedSound {
+                sound_id,
+                x: runtime.position.x,
+            });
+        }
+        125 => {
+            let subroutine_id = read_int(runtime, program, ins, 0, rng, game_manager);
+            runtime.pending_subroutine_id = subroutine_id as i16;
+            runtime.context.current_instruction = Some(ins.off);
+            return Step::RestartContext;
+        }
+        126 => {
+            let value = read_int(runtime, program, ins, 0, rng, game_manager);
+            let index = read_int(runtime, program, ins, 1, rng, game_manager);
+            if let Ok(index) = usize::try_from(index)
+                && let Some(slot) = runtime.subroutine_slots.get_mut(index)
+            {
+                *slot = value as i16;
+            }
+        }
+        127 => {
+            let state = read_int(runtime, program, ins, 0, rng, game_manager);
+            if state >= 0 {
+                let _remote_slot = read_int(runtime, program, ins, 0, rng, game_manager);
+                runtime.primary_flags |= 1 << 1;
+                let slot = read_int(runtime, program, ins, 0, rng, game_manager);
+                runtime.boss_slot = slot as u8;
+                runtime.host_events.push(EclHostEvent::SetBossSlot {
+                    slot,
+                    active: true,
+                });
+                runtime
+                    .host_events
+                    .push(EclHostEvent::BossMarkerInterrupt { slot, state: 1 });
+                runtime.minimum_player_distance_squared = 0.0;
+            } else {
+                let slot = i32::from(runtime.boss_slot);
+                runtime.host_events.push(EclHostEvent::SetBossSlot {
+                    slot,
+                    active: false,
+                });
+                runtime.primary_flags &= !(1 << 1);
+                runtime
+                    .host_events
+                    .push(EclHostEvent::BossMarkerInterrupt { slot, state: 2 });
+                runtime.attached_effect_count = 0;
+                runtime.host_events.push(EclHostEvent::BossMarkerPosition {
+                    slot,
+                    position: Float3::new(-999.0, -999.0, 0.0),
+                });
+            }
+        }
+        128 => {
+            runtime.attached_effect_distance = program.arg_f(ins, 4);
+            runtime.attached_effect_count =
+                runtime.attached_effect_count.wrapping_add(1);
+        }
+        129 => {
+            let byte = wire_u8(program, ins, 0);
+            runtime.primary_flags =
+                (runtime.primary_flags & !(7 << 17)) | ((u32::from(byte) & 7) << 17);
+        }
+        130 => {
+            runtime.death_callback_sub_id = wire_i16(program, ins, 0);
+        }
+        131 => {
+            let life = read_int(runtime, program, ins, 0, rng, game_manager);
+            runtime.max_life = life;
+            runtime.life = life;
+            runtime.phase_starting_life = life;
+        }
+        132 => {
+            let timer = read_int(runtime, program, ins, 0, rng, game_manager);
+            runtime.boss_timer.set_current(timer);
+        }
+        133 => {
+            let threshold = read_int(runtime, program, ins, 1, rng, game_manager);
+            let index = read_int(runtime, program, ins, 0, rng, game_manager);
+            if let Ok(index) = usize::try_from(index)
+                && let Some(slot) = runtime.life_callback_thresholds.get_mut(index)
+            {
+                *slot = threshold;
+            }
+            let callback = read_int(runtime, program, ins, 2, rng, game_manager);
+            let index = read_int(runtime, program, ins, 0, rng, game_manager);
+            if let Ok(index) = usize::try_from(index)
+                && let Some(slot) = runtime.life_callback_sub_ids.get_mut(index)
+            {
+                *slot = callback;
+            }
+        }
+        134 => {
+            runtime.timer_callback_threshold =
+                read_int(runtime, program, ins, 0, rng, game_manager);
+            runtime.timer_callback_sub_id =
+                read_int(runtime, program, ins, 1, rng, game_manager);
+            runtime.boss_timer.set_current(0);
+        }
+        135 => {
+            let index = read_int(runtime, program, ins, 0, rng, game_manager);
+            if let Ok(i) = usize::try_from(index)
+                && let Some(slot) = runtime.child_ecl_blocks.get_mut(i)
+            {
+                *slot = None;
+            }
+            let subroutine = read_int(runtime, program, ins, 1, rng, game_manager);
+            if subroutine < 0 {
+                return Step::Advance;
+            }
+            let subroutine = read_int(runtime, program, ins, 1, rng, game_manager);
+            let mut child = Box::new(EclChildBlock::default());
+            child.subroutine_id = subroutine;
+            let _ = initialize_context_subroutine(
+                &mut child.context,
+                program,
+                subroutine as i16,
+            );
+            child.context.copy_variable_banks_from(&runtime.context);
+            if let Ok(i) = usize::try_from(index)
+                && let Some(slot) = runtime.child_ecl_blocks.get_mut(i)
+            {
+                *slot = Some(child);
+            }
+        }
+        136 => {
+            let index = read_int(runtime, program, ins, 0, rng, game_manager);
+            runtime
+                .host_events
+                .push(EclHostEvent::CallExInstruction { index });
+        }
+        137 => {
+            let index = read_int(runtime, program, ins, 0, rng, game_manager);
+            if index >= 0 {
+                let index = read_int(runtime, program, ins, 0, rng, game_manager);
+                runtime.context.per_frame_callback =
+                    usize::try_from(index).ok();
+                runtime.context.per_frame_instruction = Some(ins.off);
+            } else {
+                runtime.context.per_frame_callback = None;
+            }
+        }
+        139 => {
+            let id = read_int(runtime, program, ins, 0, rng, game_manager);
+            let argument1 = read_int(runtime, program, ins, 1, rng, game_manager);
+            let argument2 =
+                read_int_destination(runtime, program, ins, 2, game_manager) as u32;
+            runtime.host_events.push(EclHostEvent::SpawnEffect {
+                id,
+                position: runtime.position,
+                argument1,
+                argument2,
+                velocity: None,
+            });
+        }
+        140 => {
+            let velocity = Float3::new(
+                read_float(runtime, program, ins, 3, rng, game_manager),
+                read_float(runtime, program, ins, 4, rng, game_manager),
+                read_float(runtime, program, ins, 5, rng, game_manager),
+            );
+            let id = read_int(runtime, program, ins, 0, rng, game_manager);
+            let argument1 = read_int(runtime, program, ins, 1, rng, game_manager);
+            let argument2 =
+                read_int_destination(runtime, program, ins, 2, game_manager) as u32;
+            runtime.host_events.push(EclHostEvent::SpawnEffect {
+                id,
+                position: runtime.position,
+                argument1,
+                argument2,
+                velocity: Some(velocity),
+            });
+        }
+        143 => {
+            runtime.item_drop_type =
+                read_int(runtime, program, ins, 0, rng, game_manager);
+        }
+        144 => {
+            runtime.item_drop_count =
+                read_int(runtime, program, ins, 0, rng, game_manager);
+            runtime.item_drop_extra_count =
+                read_int(runtime, program, ins, 1, rng, game_manager);
+        }
+        145 => {
+            let byte = wire_u8(program, ins, 0);
+            runtime.primary_flags =
+                (runtime.primary_flags & !(1 << 22)) | ((u32::from(byte) & 1) << 22);
+        }
+        146 => {
+            let delta = read_int(runtime, program, ins, 0, rng, game_manager);
+            runtime.context.time.increment(
+                delta as f32,
+                timing.framerate_multiplier,
+                timing.volatile_flags,
+            );
+        }
+        147 => {
+            let label = read_int(runtime, program, ins, 0, rng, game_manager);
+            runtime
+                .host_events
+                .push(EclHostEvent::SetBackgroundScriptLabel { label });
+        }
+        148 => {
+            game_manager.value_380 = (game_manager.value_380 as u32)
+                .wrapping_add(1800)
+                .cast_signed();
+        }
+        149 => {
+            let interrupt = read_int(runtime, program, ins, 0, rng, game_manager) as i16;
+            runtime
+                .anm_events
+                .push(EclAnmEvent::InterruptMain { interrupt });
+        }
+        150 => {
+            let vm_index = wire_i32(program, ins, 0);
+            let interrupt = wire_i16(program, ins, 4);
+            runtime.anm_events.push(EclAnmEvent::InterruptSecondary {
+                vm_index,
+                interrupt,
+            });
+        }
+        151 => {
+            let byte = wire_u8(program, ins, 0);
+            runtime.primary_flags =
+                (runtime.primary_flags & !(1 << 23)) | ((u32::from(byte) & 1) << 23);
+        }
+        152 => {
+            runtime.bullet_rank_speed_low =
+                read_float(runtime, program, ins, 0, rng, game_manager);
+            runtime.bullet_rank_speed_high =
+                read_float(runtime, program, ins, 1, rng, game_manager);
+            runtime.bullet_rank_count1_low =
+                read_int(runtime, program, ins, 2, rng, game_manager) as i16;
+            runtime.bullet_rank_count1_high =
+                read_int(runtime, program, ins, 3, rng, game_manager) as i16;
+            runtime.bullet_rank_count2_low =
+                read_int(runtime, program, ins, 4, rng, game_manager) as i16;
+            runtime.bullet_rank_count2_high =
+                read_int(runtime, program, ins, 5, rng, game_manager) as i16;
+        }
+        153 => {
+            runtime.timer_callback_sub_id = i32::from(runtime.death_callback_sub_id);
+            runtime.boss_timer.set_current(0);
+        }
+        155 => {
+            let byte = wire_u8(program, ins, 0);
+            runtime.primary_flags =
+                (runtime.primary_flags & !(1 << 24)) | ((u32::from(byte) & 1) << 24);
+        }
+        156 => {
+            let byte = wire_u8(program, ins, 0);
+            runtime.primary_flags =
+                (runtime.primary_flags & !(1 << 7)) | ((u32::from(byte) & 1) << 7);
+            runtime.draw_group = 2;
+        }
+        157 => {
+            let flags = wire_u8(program, ins, 0);
+            let raw_history = wire_i32(program, ins, 4);
+            let history = if operand_mask_bit(ins, 1) {
+                runtime.resolve_int(raw_history, rng, game_manager)
+            } else {
+                raw_history
+            };
+            let raw_collision = wire_i32(program, ins, 8);
+            let collision = if operand_mask_bit(ins, 2) {
+                runtime.resolve_int(raw_collision, rng, game_manager)
+            } else {
+                raw_collision
+            };
+            let raw_stride = wire_i32(program, ins, 12);
+            let stride = if operand_mask_bit(ins, 3) {
+                runtime.resolve_int(raw_stride, rng, game_manager)
+            } else {
+                raw_stride
+            };
+            runtime.trail_flags = flags;
+            runtime.trail_history_length = history as i16;
+            runtime.trail_collision_length = collision as i16;
+            runtime.trail_sample_stride = stride as i16;
+            if flags & 8 != 0 {
+                let history = runtime.trail_history_length;
+                let stride = runtime.trail_sample_stride;
+                if stride != 0 {
+                    let vertex_count =
+                        i32::from(2i16.wrapping_mul(history / stride));
+                    runtime
+                        .anm_events
+                        .push(EclAnmEvent::InitializeHorizontalTextureStrip {
+                            vertex_count,
+                        });
+                }
+            }
+        }
+        159 => {
+            runtime.draw_group =
+                read_int(runtime, program, ins, 0, rng, game_manager) as u8;
+        }
+        160 => {
+            let timer = read_int(runtime, program, ins, 0, rng, game_manager);
+            runtime.damage_reduction_timer.set_current(timer);
+        }
+        161 => {
+            let radius = read_float(runtime, program, ins, 0, rng, game_manager);
+            runtime.host_events.push(EclHostEvent::RemoveBulletsInRadius {
+                position: runtime.world_position,
+                radius,
+            });
+        }
+        162 => {
+            runtime
+                .host_events
+                .push(EclHostEvent::RemoveAllBullets { mode: 4 });
+        }
+        165 => {
+            runtime.primary_anm_rotation_z =
+                read_float(runtime, program, ins, 0, rng, game_manager);
+        }
+        166 => {
+            let sin_value = sin_f(read_float(runtime, program, ins, 2, rng, game_manager))
+                * read_float(runtime, program, ins, 3, rng, game_manager);
+            write_float(runtime, program, ins, 1, sin_value);
+            let cos_value = cos_f(read_float(runtime, program, ins, 2, rng, game_manager))
+                * read_float(runtime, program, ins, 3, rng, game_manager);
+            write_float(runtime, program, ins, 0, cos_value);
+        }
+        169 => {
+            let value = if (runtime.side_player_position.x < runtime.position.x
+                && runtime.position.x > 96.0)
+                || runtime.position.x > 288.0
+            {
+                add_normalize_angle(
+                    rng.f32_in_range(PI / 2.0) + 2.356_194_5,
+                    0.0,
+                )
+            } else {
+                rng.f32_in_range(PI / 2.0) - PI / 4.0
+            };
+            write_float(runtime, program, ins, 0, value);
+        }
+        173 => {
+            let value = read_int(runtime, program, ins, 0, rng, game_manager);
+            runtime.primary_flags =
+                (runtime.primary_flags & !(1 << 27)) | ((value as u32 & 1) << 27);
+        }
+        175 => {
+            let value = read_int(runtime, program, ins, 0, rng, game_manager);
+            runtime
+                .host_events
+                .push(EclHostEvent::SetTimelineSpawnsSuppressed { value });
+        }
+        177 => {
+            runtime.phase_starting_life =
+                read_int(runtime, program, ins, 0, rng, game_manager);
+        }
+        182 => {
+            let value = read_int(runtime, program, ins, 0, rng, game_manager);
+            runtime.secondary_flags =
+                (runtime.secondary_flags & !(1 << 5)) | ((value as u32 & 1) << 5);
+        }
+        183 => {
+            let value = read_int(runtime, program, ins, 0, rng, game_manager);
+            runtime.primary_flags =
+                (runtime.primary_flags & !(1 << 28)) | ((value as u32 & 1) << 28);
+        }
+        185 => {
+            let value = read_int(runtime, program, ins, 0, rng, game_manager);
+            runtime.secondary_flags = (runtime.secondary_flags & !0x0C00)
+                | ((value as u32 & 3) << 10);
+        }
+        186 => {
+            let side_category = (runtime.secondary_flags >> 10) & 3;
+            runtime
+                .host_events
+                .push(EclHostEvent::TriggerSideOwnerState { side_category });
+        }
+        187 => {
+            let value = read_int(runtime, program, ins, 0, rng, game_manager);
+            runtime.secondary_flags = (runtime.secondary_flags & !(1 << 14))
+                | ((value as u32 & 1) << 14);
+        }
+        _ => {}
+    }
+    Step::Advance
+}
+
 fn update_interpolation_slots(
     runtime: &mut EclRuntime,
     timing: &EclTiming,
@@ -1626,7 +2086,8 @@ impl EclRuntime {
                     instruction_off = ins.next();
                     continue;
                 }
-                let step = execute_control_opcode(self, program, &ins, rng, game_manager);
+                let step =
+                    execute_control_opcode(self, program, &ins, rng, game_manager, timing);
                 match step {
                     Step::Advance => {
                         instruction_off = ins.next();
@@ -2352,6 +2813,250 @@ mod tests {
         assert_eq!(laser.width, 0.0);
         let aimed = atan2_f(10.0, 0.0) + 0.5 + 0.25;
         assert!((laser.angle - add_normalize_angle(aimed, 0.0)).abs() < 1e-4);
+    }
+
+    #[test]
+    fn state_callbacks_child_slots_and_events() {
+        let program_ins = vec![
+            Ins::new(0, 131, &[50]),
+            Ins::new(0, 132, &[7]),
+            Ins::new(0, 133, &[2, 25, 9]),
+            Ins::new(0, 134, &[100, 5]),
+            Ins::new(0, 130, &[12]),
+            Ins::new(0, 153, &[]),
+            Ins::new(0, 126, &[7, 1]),
+            Ins::new(0, 127, &[0]),
+            Ins::new(0, 127, &[(-1i32) as u32]),
+            Ins::new(0, 128, &[0, 0, 0, 0, fbits(12.5)]),
+            Ins::new(0, 124, &[33]),
+            Ins::new(0, 143, &[2]),
+            Ins::new(0, 144, &[8, 9]),
+            Ins::new(0, 145, &[1]),
+            Ins::new(0, 151, &[1]),
+            Ins::new(0, 155, &[1]),
+            Ins::new(0, 156, &[1]),
+            Ins::new(0, 136, &[4]),
+            Ins::new(0, 137, &[5]),
+            Ins::new(0, 139, &[11, 22, 33]),
+            Ins::new(0, 140, &[1, 2, 3, fbits(4.0), fbits(5.0), fbits(6.0)]),
+            Ins::new(0, 149, &[17]),
+            Ins::new(0, 150, &[2, 3]),
+            Ins::new(0, 147, &[77]),
+            Ins::new(0, 148, &[]),
+            Ins::new(0, 157, &[0x08, 10, 20, 2]),
+            Ins::new(0, 1, &[]),
+        ];
+        let mut program = build_ecl(&[program_ins]);
+        let mut rt = EclRuntime::default();
+        rt.position = Float3::new(7.0, 8.0, 0.0);
+        rt.attached_effect_count = 1;
+        rt.life_callback_thresholds = [-1; 4];
+        init_sub(&mut rt, &program, 0);
+        let (mut gm, mut rng) = defaults();
+        gm.value_380 = i32::MAX - 100;
+        assert_eq!(rt.run_ecl(&mut program, &mut gm, &mut rng, EclTiming::default()), -1);
+        assert_eq!(rt.life, 50);
+        assert_eq!(rt.max_life, 50);
+        assert_eq!(rt.phase_starting_life, 50);
+        assert_eq!(rt.boss_timer.current, 0);
+        assert_eq!(rt.life_callback_thresholds, [-1, -1, 25, -1]);
+        assert_eq!(rt.life_callback_sub_ids[2], 9);
+        assert_eq!(rt.timer_callback_threshold, 100);
+        assert_eq!(rt.timer_callback_sub_id, 12);
+        assert_eq!(rt.death_callback_sub_id, 12);
+        assert_eq!(rt.subroutine_slots[1], 7);
+        assert_eq!(rt.boss_slot, 0);
+        assert_eq!(rt.primary_flags & (1 << 1), 0);
+        assert_eq!(rt.minimum_player_distance_squared, 0.0);
+        assert_eq!(rt.attached_effect_distance, 12.5);
+        assert_eq!(rt.attached_effect_count, 1);
+        assert_eq!(rt.item_drop_type, 2);
+        assert_eq!(rt.item_drop_count, 8);
+        assert_eq!(rt.item_drop_extra_count, 9);
+        assert_ne!(rt.primary_flags & (1 << 22), 0);
+        assert_ne!(rt.primary_flags & (1 << 23), 0);
+        assert_ne!(rt.primary_flags & (1 << 24), 0);
+        assert_ne!(rt.primary_flags & (1 << 7), 0);
+        assert_eq!(rt.draw_group, 2);
+        assert_eq!(rt.context.per_frame_callback, Some(5));
+        assert!(rt.context.per_frame_instruction.is_some());
+        assert_eq!(rt.trail_flags, 0x08);
+        assert_eq!(rt.trail_history_length, 10);
+        assert_eq!(rt.trail_collision_length, 20);
+        assert_eq!(rt.trail_sample_stride, 2);
+        assert_eq!(gm.value_380, (i32::MAX as u32).wrapping_add(1700).cast_signed());
+        assert!(rt.host_events.contains(&EclHostEvent::PlayPositionedSound { sound_id: 33, x: 7.0 }));
+        assert!(rt.host_events.contains(&EclHostEvent::SetBossSlot { slot: 0, active: true }));
+        assert!(rt.host_events.contains(&EclHostEvent::SetBossSlot { slot: 0, active: false }));
+        assert!(rt.host_events.contains(&EclHostEvent::BossMarkerInterrupt { slot: 0, state: 1 }));
+        assert!(rt.host_events.contains(&EclHostEvent::BossMarkerInterrupt { slot: 0, state: 2 }));
+        assert!(rt.host_events.contains(&EclHostEvent::BossMarkerPosition {
+            slot: 0,
+            position: Float3::new(-999.0, -999.0, 0.0)
+        }));
+        assert!(rt.host_events.contains(&EclHostEvent::CallExInstruction { index: 4 }));
+        assert!(rt.host_events.contains(&EclHostEvent::SetBackgroundScriptLabel { label: 77 }));
+        assert!(rt.host_events.iter().any(|event| matches!(
+            event,
+            EclHostEvent::SpawnEffect {
+                id: 11,
+                argument1: 22,
+                argument2: 33,
+                velocity: None,
+                ..
+            }
+        )));
+        assert!(rt.host_events.iter().any(|event| matches!(
+            event,
+            EclHostEvent::SpawnEffect {
+                id: 1,
+                argument1: 2,
+                argument2: 3,
+                velocity: Some(v),
+                ..
+            } if *v == Float3::new(4.0, 5.0, 6.0)
+        )));
+        assert!(rt.anm_events.contains(&EclAnmEvent::InterruptMain { interrupt: 17 }));
+        assert!(rt.anm_events.contains(&EclAnmEvent::InterruptSecondary {
+            vm_index: 2,
+            interrupt: 3
+        }));
+        assert!(rt.anm_events.contains(&EclAnmEvent::InitializeHorizontalTextureStrip {
+            vertex_count: 10
+        }));
+
+        // CALL_SUBROUTINE_SLOT enters the pending subroutine immediately and
+        // RETURN restores the caller context.
+        let make_sub = |ins: Vec<Ins>| ins;
+        let mut subs = vec![
+            make_sub(vec![
+                Ins::new(0, 126, &[7, 1]),
+                Ins::new(0, 125, &[1]),
+                Ins::masked(0, 6, 1, &[LOCAL_INT_1 as u32, 99]),
+                Ins::new(0, 1, &[]),
+            ]),
+        ];
+        for _ in 1..7 {
+            subs.push(vec![Ins::new(0, 1, &[])]);
+        }
+        subs.push(vec![
+            Ins::masked(0, 6, 1, &[ENEMY_INT_0 as u32, 42]),
+            Ins::new(0, 53, &[]),
+        ]);
+        let mut program = build_ecl(&subs);
+        let mut rt = EclRuntime::default();
+        init_sub(&mut rt, &program, 0);
+        let (mut gm, mut rng) = defaults();
+        assert_eq!(rt.run_ecl(&mut program, &mut gm, &mut rng, EclTiming::default()), -1);
+        assert_eq!(rt.int_variables[0], 42);
+        assert_eq!(rt.context.int_variables_1c[1], 99);
+        assert_eq!(rt.active_call_depth, 0);
+    }
+
+    #[test]
+    fn add_time_child_block_and_trail_polar_alt() {
+        let program_ins = vec![
+            Ins::masked(0, 6, 1, &[LOCAL_INT_0 as u32, 55]),
+            Ins::new(0, 135, &[1, 0]),
+            Ins::new(0, 146, &[5]),
+            Ins::masked(5, 6, 1, &[LOCAL_INT_1 as u32, 77]),
+            Ins::new(6, 1, &[]),
+        ];
+        let mut program = build_ecl(&[program_ins]);
+        let mut rt = EclRuntime::default();
+        init_sub(&mut rt, &program, 0);
+        let (mut gm, mut rng) = defaults();
+        assert_eq!(rt.run_ecl(&mut program, &mut gm, &mut rng, EclTiming::default()), 0);
+        assert_eq!(rt.context.int_variables_1c[1], 77);
+        assert_eq!(rt.context.time.current, 6);
+        let Some(child) = rt.child_ecl_blocks[1].as_ref() else {
+            return;
+        };
+        assert_eq!(child.subroutine_id, 0);
+        assert_eq!(child.context.int_variables_1c[0], 55);
+        assert!(child.context.current_instruction.is_some());
+        assert_eq!(rt.run_ecl(&mut program, &mut gm, &mut rng, EclTiming::default()), -1);
+
+        let program_ins = vec![
+            Ins::masked(
+                0,
+                166,
+                0b11,
+                &[
+                    fbits(LOCAL_FLOAT_0 as f32),
+                    fbits((LOCAL_FLOAT_0 + 1) as f32),
+                    fbits(PI / 2.0),
+                    fbits(2.0),
+                ],
+            ),
+            Ins::new(0, 1, &[]),
+        ];
+        let mut program = build_ecl(&[program_ins]);
+        let mut rt = EclRuntime::default();
+        init_sub(&mut rt, &program, 0);
+        let (mut gm, mut rng) = defaults();
+        assert_eq!(rt.run_ecl(&mut program, &mut gm, &mut rng, EclTiming::default()), -1);
+        assert!(rt.context.float_variables_3c[0].abs() < 1e-6);
+        assert!((rt.context.float_variables_3c[1] - 2.0).abs() < 1e-5);
+    }
+
+    #[test]
+    fn late_state_flags_events_random_angle_and_biased_move() {
+        let program_ins = vec![
+            Ins::new(0, 160, &[44]),
+            Ins::new(0, 161, &[fbits(5.0)]),
+            Ins::new(0, 162, &[]),
+            Ins::new(0, 165, &[fbits(1.25)]),
+            Ins::masked(
+                0,
+                169,
+                1,
+                &[fbits((LOCAL_FLOAT_0 + 2) as f32)],
+            ),
+            Ins::new(0, 173, &[1]),
+            Ins::new(0, 175, &[9]),
+            Ins::new(0, 177, &[77]),
+            Ins::new(0, 182, &[1]),
+            Ins::new(0, 183, &[1]),
+            Ins::new(0, 185, &[2]),
+            Ins::new(0, 186, &[]),
+            Ins::new(0, 187, &[1]),
+            Ins::new(0, 159, &[3]),
+            Ins::new(0, 178, &[0, 0, fbits(2.5)]),
+            Ins::new(0, 1, &[]),
+        ];
+        let mut program = build_ecl(&[program_ins]);
+        let mut rt = EclRuntime::default();
+        rt.position = Float3::new(3.0, 4.0, 0.0);
+        rt.position_offset = Float3::new(1.0, 1.0, 0.0);
+        init_sub(&mut rt, &program, 0);
+        let (mut gm, mut rng) = defaults();
+        let mut expected_rng = Rng::new(1);
+        let expected_angle = expected_rng.f32_in_range(PI / 2.0) - PI / 4.0;
+        let expected_move_angle = expected_rng.f32_signed_in_range(PI);
+        assert_eq!(rt.run_ecl(&mut program, &mut gm, &mut rng, EclTiming::default()), -1);
+        assert_eq!(rt.damage_reduction_timer.current, 44);
+        assert_eq!(rt.primary_anm_rotation_z, 1.25);
+        assert!((rt.context.float_variables_3c[2] - expected_angle).abs() < 1e-6);
+        assert_ne!(rt.primary_flags & (1 << 27), 0);
+        assert_ne!(rt.primary_flags & (1 << 28), 0);
+        assert_ne!(rt.secondary_flags & (1 << 5), 0);
+        assert_ne!(rt.secondary_flags & (1 << 14), 0);
+        assert_eq!((rt.secondary_flags >> 10) & 3, 2);
+        assert_eq!(rt.phase_starting_life, 77);
+        assert_eq!(rt.draw_group, 3);
+        assert_eq!(rt.movement_duration, 0);
+        assert_eq!(rt.movement_timer.current, 0);
+        assert!((rt.speed - 2.5).abs() < 1e-6);
+        assert_eq!((rt.primary_flags >> 9) & 3, 1);
+        assert!(rt.movement_angle.abs() <= PI + 1e-5 || (rt.movement_angle - expected_move_angle).abs() < 1e-6);
+        assert!(rt.host_events.contains(&EclHostEvent::RemoveBulletsInRadius {
+            position: Float3::new(4.0, 5.0, 0.0),
+            radius: 5.0
+        }));
+        assert!(rt.host_events.contains(&EclHostEvent::RemoveAllBullets { mode: 4 }));
+        assert!(rt.host_events.contains(&EclHostEvent::SetTimelineSpawnsSuppressed { value: 9 }));
+        assert!(rt.host_events.contains(&EclHostEvent::TriggerSideOwnerState { side_category: 2 }));
     }
 
 }

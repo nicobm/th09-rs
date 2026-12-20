@@ -79,6 +79,20 @@ Milestone M0 — **translation foundation** + M1 title menus/selection slice (cu
       shoot interval/delayed RNG, shoot offset, bullet transforms, bullet
       sounds, SHOOT_NOW; laser create/aim/rotate/angle/position/cap/start
       length/offsets/active test/cancel/clear controls and descriptor fields.
+- [x] ECL state/late opcode families: boss selection/remote-slot events and
+      marker interrupts/positions, attached spell effect distance/count,
+      draw group, positioned sound, death mode/callback, life/boss timer/life
+      and timer callbacks, subroutine slots and immediate slot call, child ECL
+      blocks with context bank copy, effect spawn/velocity events, item drop
+      type/counts, ANM rotation enable, add time via ZunTimer, background
+      script label, GameManager value380 wrapping add, ANM interrupt events,
+      call stack disable, bullet rank influence, timeout/special interaction,
+      trail packet/angle strip event, damage reduction timer, bullet cleanup
+      events, main ANM rotation, polar-to-cartesian alt, random horizontal
+      angle, timer pause/no-damage-during-stop, timeline spawn suppression,
+      phase starting life, extra ANM fixed offset, side category and owner
+      trigger event, secondary flag 4000, and move-random-biased (178);
+      EclHostEvent/EclAnmEvent requests and runtime fields for all of these.
 - [x] `core::ecl_runtime`: EclContext/EclInterpolationSlot/EclRuntime state,
       EclManager::InitializeSubroutine, ResolveInt/ResolveFloat over all
       operand IDs (local/enemy/call/extra/shared banks, positions, movement,
@@ -155,7 +169,7 @@ Milestone M0 — **translation foundation** + M1 title menus/selection slice (cu
 - [x] Text rasteriser updated to TH09 `TextHelper` semantics (gentle falloff
       only for the shadowless path) and CJK font fallback order prefers static
       Regular faces (WenQuanYi / Droid) over Thin-default Noto VF.
-- [x] 132 unit tests + 12 CLI integration tests = 144 passing; clippy clean.
+- [x] 135 unit tests + 12 CLI integration tests = 147 passing; clippy clean.
 - [x] Smoke-tested against a user-supplied Japanese v1.50a ZIP
       (`th09.dat` SHA-256 `73a344a2...5ea0`, `thbgm.dat` present): `verify`
       accepts it; `inspect_assets` parses all 256 archive entries — 59 ANM
@@ -177,8 +191,8 @@ Milestone M0 — **translation foundation** + M1 title menus/selection slice (cu
    on top of the control/arithmetic/movement VM core; enemy spawn schedule
    timeline runtime is translated.
    Enemy pool/spawn template + timeline spawn consumer are now translated.
-   Next: remaining ECL state/effect/late opcodes, enemy per-frame collision
-   update, player runtime and Front HUD, `EnemyManager` pools (128+1 per side), timelines, spawn/schedule,
+   Next: remote/spawn opcodes 86–95 with manager slots, ExInstruction callbacks,
+   enemy per-frame collision update, player runtime and Front HUD, `EnemyManager` pools (128+1 per side), timelines, spawn/schedule,
    bullets/lasers/Etama controller, collision, effects.
 3. **M3 — Player + PvP:** player movement/shots/options, SHT parser, charge
    attack, 27 ExAttack families, CardAttack, items, round/HUD state, rewards,

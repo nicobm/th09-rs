@@ -51,6 +51,32 @@ pub enum EclAnmEvent {
     SetExtraScript { alternate: bool, vm_index: i32, script: i32 },
     ClearExtraScript { vm_index: i32 },
     PlaySpecial { alternate: bool, script: i16 },
+    InterruptMain { interrupt: i16 },
+    InterruptSecondary { vm_index: i32, interrupt: i16 },
+    InitializeHorizontalTextureStrip { vertex_count: i32 },
+}
+
+/// Side-effect requests emitted by ECL state/late opcodes for the manager,
+/// effect, sound and background runtimes.
+#[derive(Clone, Debug, PartialEq)]
+pub enum EclHostEvent {
+    PlayPositionedSound { sound_id: i32, x: f32 },
+    SetBossSlot { slot: i32, active: bool },
+    BossMarkerInterrupt { slot: i32, state: i32 },
+    BossMarkerPosition { slot: i32, position: Float3 },
+    SpawnEffect {
+        id: i32,
+        position: Float3,
+        argument1: i32,
+        argument2: u32,
+        velocity: Option<Float3>,
+    },
+    SetBackgroundScriptLabel { label: i32 },
+    SetTimelineSpawnsSuppressed { value: i32 },
+    RemoveBulletsInRadius { position: Float3, radius: f32 },
+    RemoveAllBullets { mode: i32 },
+    CallExInstruction { index: i32 },
+    TriggerSideOwnerState { side_category: u32 },
 }
 
 /// `EclContext`: 0x22C-byte ECL execution context.
@@ -104,6 +130,26 @@ impl EclContext {
         self.float_variables_6c = source.float_variables_6c;
         self.int_variables_74 = source.int_variables_74;
         self.float_variables_84 = source.float_variables_84;
+    }
+}
+
+/// One allocated child ECL context block (`ChildEclBlock`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct EclChildBlock {
+    pub subroutine_id: i32,
+    pub context: EclContext,
+    pub call_stack: [EclContext; ECL_MAIN_CALL_STACK_CAPACITY],
+    pub call_stack_depth: i16,
+}
+
+impl Default for EclChildBlock {
+    fn default() -> Self {
+        Self {
+            subroutine_id: 0,
+            context: EclContext::default(),
+            call_stack: std::array::from_fn(|_| EclContext::default()),
+            call_stack_depth: 0,
+        }
     }
 }
 
@@ -179,6 +225,33 @@ pub struct EclRuntime {
     pub death_effect_variant0: i8,
     pub death_effect_variant1: u8,
     pub death_effect_variant2: u8,
+    pub max_life: i32,
+    pub phase_starting_life: i32,
+    pub item_drop_count: i32,
+    pub item_drop_extra_count: i32,
+    pub death_callback_sub_id: i16,
+    pub life_callback_sub_ids: [i32; 4],
+    pub timer_callback_threshold: i32,
+    pub timer_callback_sub_id: i32,
+    pub bullet_rank_speed_low: f32,
+    pub bullet_rank_speed_high: f32,
+    pub bullet_rank_count1_low: i16,
+    pub bullet_rank_count1_high: i16,
+    pub bullet_rank_count2_low: i16,
+    pub bullet_rank_count2_high: i16,
+    pub damage_reduction_timer: ZunTimer,
+    pub draw_group: u8,
+    pub phase_end_seconds: i32,
+    pub special_attack_timer: ZunTimer,
+    pub trail_flags: u8,
+    pub trail_history_length: i16,
+    pub trail_collision_length: i16,
+    pub trail_sample_stride: i16,
+    pub attached_effect_distance: f32,
+    pub attached_effect_count: i32,
+    pub primary_anm_rotation_z: f32,
+    pub child_ecl_blocks: [Option<Box<EclChildBlock>>; 4],
+    pub host_events: Vec<EclHostEvent>,
 }
 
 impl Default for EclRuntime {
@@ -251,6 +324,33 @@ impl Default for EclRuntime {
             death_effect_variant0: 0,
             death_effect_variant1: 0,
             death_effect_variant2: 0,
+            max_life: 0,
+            phase_starting_life: 0,
+            item_drop_count: 0,
+            item_drop_extra_count: 0,
+            death_callback_sub_id: 0,
+            life_callback_sub_ids: [0; 4],
+            timer_callback_threshold: 0,
+            timer_callback_sub_id: 0,
+            bullet_rank_speed_low: 0.0,
+            bullet_rank_speed_high: 0.0,
+            bullet_rank_count1_low: 0,
+            bullet_rank_count1_high: 0,
+            bullet_rank_count2_low: 0,
+            bullet_rank_count2_high: 0,
+            damage_reduction_timer: ZunTimer::default(),
+            draw_group: 0,
+            phase_end_seconds: 0,
+            special_attack_timer: ZunTimer::default(),
+            trail_flags: 0,
+            trail_history_length: 0,
+            trail_collision_length: 0,
+            trail_sample_stride: 0,
+            attached_effect_distance: 0.0,
+            attached_effect_count: 0,
+            primary_anm_rotation_z: 0.0,
+            child_ecl_blocks: std::array::from_fn(|_| None),
+            host_events: Vec::new(),
         }
     }
 }
@@ -325,24 +425,33 @@ pub enum EclFloatLvalue {
     Literal,
 }
 
+/// Initialize a context to a code subroutine (`InitializeSubroutine`).
+pub fn initialize_context_subroutine(
+    context: &mut EclContext,
+    ecl: &EclFile,
+    subroutine_id: i16,
+) -> bool {
+    if subroutine_id < 0 {
+        return false;
+    }
+    let Ok(index) = usize::try_from(subroutine_id) else {
+        return false;
+    };
+    let Some(offset) = ecl.subroutine_offset(index) else {
+        return false;
+    };
+    context.current_instruction = Some(offset);
+    context.time.initialize();
+    context.secondary_time.initialize();
+    context.subroutine_id = subroutine_id;
+    true
+}
+
 impl EclRuntime {
     /// `EclManager::InitializeSubroutine`: install a code subroutine into the
     /// active context. Negative ids leave the context untouched.
     pub fn initialize_subroutine(&mut self, ecl: &EclFile, subroutine_id: i16) -> bool {
-        if subroutine_id < 0 {
-            return false;
-        }
-        let Ok(index) = usize::try_from(subroutine_id) else {
-            return false;
-        };
-        let Some(offset) = ecl.subroutine_offset(index) else {
-            return false;
-        };
-        self.context.current_instruction = Some(offset);
-        self.context.time.initialize();
-        self.context.secondary_time.initialize();
-        self.context.subroutine_id = subroutine_id;
-        true
+        initialize_context_subroutine(&mut self.context, ecl, subroutine_id)
     }
 
     /// `Th09EclRunControl::ResolveInt`.

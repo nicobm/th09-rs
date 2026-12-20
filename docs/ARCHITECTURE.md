@@ -104,7 +104,10 @@ interpolated movement modes and facing-script selection as `EclAnmEvent`s.
 `core::bullet` owns bullet/laser descriptors, 18-slot transforms, laser
 runtime state and `EclBulletEvent` requests consumed by the future
 EtamaController; ECL opcodes 96–123 populate descriptors and emit spawn/clear
-events. `formats::std` parses the 0x490-byte header, object pointer table, variable
+events. ECL state/late opcodes update boss/life/callback/child-context/trail/
+flag/timer fields and queue `EclHostEvent` requests (boss markers, effects,
+bullet cleanup, background labels, ex-instruction callbacks, side-owner
+triggers) alongside `EclAnmEvent` interrupt/strip requests. `formats::std` parses the 0x490-byte header, object pointer table, variable
 quad chains (type 0/1), instances and 0x14-byte script records.
 `core::background` runs the 35-opcode stage script: camera position/look-at/up/
 FOV interpolations (easing modes 0–6 + cubic Hermite mode 7), fog color/planes

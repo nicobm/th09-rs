@@ -23,43 +23,12 @@ const SECONDARY_INTERACTION_TRIGGERED: u32 = 0x0000_1000;
 
 /// One enemy pool record. Runtime ECL/operand state lives in `runtime`; the
 /// spawn/reward fields that are not ECL operands yet live alongside it.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Enemy {
     pub runtime: EclRuntime,
     pub sequence_index: i32,
-    pub defeat_token_type: i8,
-    pub max_life: i32,
-    pub phase_starting_life: i32,
-    pub item_drop_count: i32,
-    pub item_drop_extra_count: i32,
-    pub death_callback_sub_id: i16,
     pub damage_flash_timer: u8,
-    pub bullet_rank_speed_low: f32,
-    pub bullet_rank_speed_high: f32,
-    pub timer_callback_threshold: i32,
     pub display_color: u32,
-    pub damage_reduction_timer: i32,
-}
-
-impl Default for Enemy {
-    fn default() -> Self {
-        Self {
-            runtime: EclRuntime::default(),
-            sequence_index: 0,
-            defeat_token_type: 0,
-            max_life: 0,
-            phase_starting_life: 0,
-            item_drop_count: 0,
-            item_drop_extra_count: 0,
-            death_callback_sub_id: 0,
-            damage_flash_timer: 0,
-            bullet_rank_speed_low: 0.0,
-            bullet_rank_speed_high: 0.0,
-            timer_callback_threshold: 0,
-            display_color: 0,
-            damage_reduction_timer: 0,
-        }
-    }
 }
 
 impl Enemy {
@@ -106,20 +75,37 @@ impl Enemy {
         runtime.death_effect_variant0 = 0;
         runtime.death_effect_variant1 = 0;
         runtime.death_effect_variant2 = 0;
+        runtime.max_life = 0;
+        runtime.phase_starting_life = 0;
+        runtime.item_drop_count = 0;
+        runtime.item_drop_extra_count = 0;
+        runtime.death_callback_sub_id = -1;
+        runtime.life_callback_sub_ids = [0; 4];
+        runtime.timer_callback_threshold = -1;
+        runtime.timer_callback_sub_id = 0;
+        runtime.bullet_rank_speed_low = -0.15;
+        runtime.bullet_rank_speed_high = 0.15;
+        runtime.bullet_rank_count1_low = 0;
+        runtime.bullet_rank_count1_high = 0;
+        runtime.bullet_rank_count2_low = 0;
+        runtime.bullet_rank_count2_high = 0;
+        runtime.damage_reduction_timer = ZunTimer::default();
+        runtime.draw_group = 0;
+        runtime.phase_end_seconds = 0;
+        runtime.special_attack_timer = ZunTimer::default();
+        runtime.trail_flags = 0;
+        runtime.trail_history_length = 0;
+        runtime.trail_collision_length = 0;
+        runtime.trail_sample_stride = 0;
+        runtime.attached_effect_distance = 0.0;
+        runtime.attached_effect_count = 0;
+        runtime.primary_anm_rotation_z = 0.0;
+        runtime.child_ecl_blocks = std::array::from_fn(|_| None);
+        runtime.host_events.clear();
 
         self.sequence_index = 0;
-        self.defeat_token_type = 0;
-        self.max_life = 0;
-        self.phase_starting_life = 0;
-        self.item_drop_count = 0;
-        self.item_drop_extra_count = 0;
-        self.death_callback_sub_id = -1;
         self.damage_flash_timer = 0;
-        self.bullet_rank_speed_low = -0.15;
-        self.bullet_rank_speed_high = 0.15;
-        self.timer_callback_threshold = -1;
         self.display_color = 0;
-        self.damage_reduction_timer = 0;
     }
 
     pub fn is_active(&self) -> bool {
@@ -394,20 +380,20 @@ impl EnemyManager {
             return None;
         }
         enemy.display_color = 0;
-        enemy.defeat_token_type = spawn.defeat_token_type as i8;
+        enemy.runtime.item_drop_type = spawn.defeat_token_type as i8 as i32;
         if reapply_life && spawn.life >= 0 {
             enemy.runtime.life = spawn.life;
         }
         if spawn.score >= 0 {
             enemy.runtime.score = spawn.score;
         }
-        enemy.max_life = enemy.runtime.life;
-        enemy.phase_starting_life = enemy.runtime.life;
+        enemy.runtime.max_life = enemy.runtime.life;
+        enemy.runtime.phase_starting_life = enemy.runtime.life;
         if let Some(count) = spawn.item_drop_count {
-            enemy.item_drop_count = count;
+            enemy.runtime.item_drop_count = count;
         }
         if let Some(count) = spawn.item_drop_extra_count {
-            enemy.item_drop_extra_count = count;
+            enemy.runtime.item_drop_extra_count = count;
         }
         if spawn.set_movement_flag {
             enemy.runtime.secondary_flags |= 1 << 9;
@@ -568,10 +554,10 @@ mod tests {
         assert_eq!(t.runtime.move_right_anm, -1);
         assert_eq!(t.runtime.idle_initial_anm, -1);
         assert_eq!(t.runtime.minimum_player_distance_squared, 1024.0);
-        assert_eq!(t.death_callback_sub_id, -1);
-        assert_eq!(t.timer_callback_threshold, -1);
-        assert_eq!(t.bullet_rank_speed_low, -0.15);
-        assert_eq!(t.bullet_rank_speed_high, 0.15);
+        assert_eq!(t.runtime.death_callback_sub_id, -1);
+        assert_eq!(t.runtime.timer_callback_threshold, -1);
+        assert_eq!(t.runtime.bullet_rank_speed_low, -0.15);
+        assert_eq!(t.runtime.bullet_rank_speed_high, 0.15);
         assert_eq!(t.runtime.bullet_descriptor.spawn_sound, 7);
         assert_eq!(t.runtime.bullet_descriptor.transform_sound, 25);
         assert!(!manager.enemies[0].is_active());
@@ -599,12 +585,12 @@ mod tests {
         assert_eq!(enemy.runtime.position.y, 20.0);
         assert_eq!(enemy.runtime.primary_flags & (1 << 15), 1 << 15);
         assert_eq!(enemy.runtime.life, 30);
-        assert_eq!(enemy.max_life, 30);
-        assert_eq!(enemy.phase_starting_life, 30);
-        assert_eq!(enemy.defeat_token_type, 2);
+        assert_eq!(enemy.runtime.max_life, 30);
+        assert_eq!(enemy.runtime.phase_starting_life, 30);
+        assert_eq!(enemy.runtime.item_drop_type, 2);
         assert_eq!(enemy.runtime.score, 500);
-        assert_eq!(enemy.item_drop_count, 4);
-        assert_eq!(enemy.item_drop_extra_count, 5);
+        assert_eq!(enemy.runtime.item_drop_count, 4);
+        assert_eq!(enemy.runtime.item_drop_extra_count, 5);
         assert_eq!(enemy.runtime.secondary_flags & (1 << 9), 1 << 9);
         assert_eq!(enemy.runtime.context.int_variables_1c[0], 77);
         assert_eq!(enemy.runtime.context.time.current, 1);
