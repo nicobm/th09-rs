@@ -11,6 +11,7 @@ pub mod chain;
 pub mod config;
 pub mod ecl_runtime;
 pub mod ecl_vm;
+pub mod enemy_manager;
 pub mod enemy_timeline;
 pub mod fmath;
 pub mod game;

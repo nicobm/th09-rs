@@ -92,6 +92,20 @@ impl Default for EclContext {
     }
 }
 
+impl EclContext {
+    /// Copy the six contiguous context variable banks (0x78 bytes) exactly as
+    /// `EnemyManager::SpawnEnemy` copies `initialVariables` into a new
+    /// enemy's main context.
+    pub fn copy_variable_banks_from(&mut self, source: &EclContext) {
+        self.int_variables_1c = source.int_variables_1c;
+        self.float_variables_3c = source.float_variables_3c;
+        self.int_variables_5c = source.int_variables_5c;
+        self.float_variables_6c = source.float_variables_6c;
+        self.int_variables_74 = source.int_variables_74;
+        self.float_variables_84 = source.float_variables_84;
+    }
+}
+
 /// Runtime fields of one ECL `Enemy` used by operand resolution and
 /// interpolation callbacks. Other subsystems will attach to this state as the
 /// full `EnemyManager`/`Enemy` runtime is translated.

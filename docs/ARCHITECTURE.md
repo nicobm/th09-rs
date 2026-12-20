@@ -95,7 +95,10 @@ and post-dispatch slot ticking/position-velocity extraction. Movement opcodes
 secondary flag fields and queue `EclAnmEvent`s for the ANM runtime.
 `core::enemy_timeline` walks the ECL timeline-data stream (`EnemyScheduleRuntime::Run`),
 handles delay/timer/mask gating, remote-slot waits, event slots and emits typed
-spawn requests for the future EnemyManager pool. `formats::std` parses the 0x490-byte header, object pointer table, variable
+spawn requests for the EnemyManager pool. `core::enemy_manager` owns the
+128-slot enemy pool, spawn-template defaults, timeline/ECL spawn allocation,
+initial-context bank copy, initial ECL frame execution/failure, reward fields
+and gameplay-cleanup reset. `formats::std` parses the 0x490-byte header, object pointer table, variable
 quad chains (type 0/1), instances and 0x14-byte script records.
 `core::background` runs the 35-opcode stage script: camera position/look-at/up/
 FOV interpolations (easing modes 0–6 + cubic Hermite mode 7), fog color/planes
