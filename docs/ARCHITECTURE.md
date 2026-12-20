@@ -128,9 +128,13 @@ select, Story/Extra character select, Match character select (mode 0 and
 mode 1/2/3 paths), stage select screen 16, 57 embedded help/card VMs, selected
 sprite/help interrupts, config snapshot change detection and the title timing
 helpers. It emits platform-neutral `TitleEvent`s (SE/music/surface load/volume/
-fullscreen/start-game/quit) that `app::frame` forwards to `Audio`, `AnmManager`
-and the window; `GameManagerState` carries the chosen mode/characters/stage/
-life settings to the pending-game screen until the stage runtime is ported.
+fullscreen/audio/start-game/quit) that `app::frame` forwards to `Audio`,
+`AnmManager` and the window; `GameManagerState` carries the chosen mode/
+characters/stage/life settings to the pending-game screen until the stage
+runtime is ported. The Music Room parses `sprt/musiccmt.txt`, renders track
+rows into title01's `@` 512×512 blank entry strips, draws timed comment lines
+through `text.anm` VMs 49..56 and streams selected tracks by basename through
+the BGM mixer (pause/reset/fade included).
 
 ## Current milestone behaviour
 

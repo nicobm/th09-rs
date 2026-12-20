@@ -126,6 +126,13 @@ async fn load(
     let mut title = TitleScreen::new();
     title.setup_after_anm(&mut manager, &mut session.rng);
     title.loaded_surface = Some("title/title00.png");
+    match data.read("sprt/musiccmt.txt") {
+        Ok(bytes) => {
+            let count = title.load_music_comments(&bytes);
+            log::info!("music room: {count} track descriptors");
+        }
+        Err(e) => log::warn!("sprt/musiccmt.txt: {e}"),
+    }
 
     let input_script = settings.input.as_deref().and_then(|s| {
         let parsed = InputScript::parse(s);
@@ -372,6 +379,14 @@ fn frame(r: &mut Running) -> Frame {
                     r.window
                         .set_fullscreen(fullscreen.then_some(Fullscreen::Borderless(None)));
                 }
+                TitleEvent::PlayAudio(path) => {
+                    let stem = path.rsplit_once('.').map_or(path.as_str(), |(s, _)| s);
+                    let base = stem.rsplit(['/', '\\']).next().unwrap_or(stem);
+                    let wav = format!("{base}.wav");
+                    r.audio.play_bgm_by_name(&wav);
+                }
+                TitleEvent::PauseMusic(paused) => r.audio.pause_bgm(paused),
+                TitleEvent::FadeOutMusic => r.audio.fade_out_bgm(20.0),
                 TitleEvent::StartGame(info) => {
                     log::info!("title requested game start: {info:?}");
                     r.pending_game = Some(info);

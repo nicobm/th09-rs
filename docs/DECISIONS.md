@@ -39,7 +39,7 @@ Technical choices and why they were made.
 - **No game data in the repository.** Tests synthesize archives, ciphers, ANM
   scripts, `.std` files, WAVs, replays and score data in memory. Data-dependent
   checks skip cleanly unless the user supplies files.
-- **Temporary boot diagnostic screen.** Until the title/game manager/ECL VM are
-  translated, the window displays live pipeline status instead of a fake game
-  screen. It is clearly labelled and will be replaced by the real title/menu
-  flow.
+- **Temporary pending-game summary screen.** The real title/menu/select flow and
+  Music Room are translated; until the GameManager/ECL gameplay runtime is
+  translated, confirming a game shows a clearly labelled pending-game summary
+  (with return-to-title) instead of a fake match.

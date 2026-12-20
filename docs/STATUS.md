@@ -58,6 +58,10 @@ Milestone M0 — **translation foundation** + M1 title menus/selection slice (cu
 - [x] Key Config subscreen: P1/P2 side toggle, device assignment with conflict
       rules, Slow/Charge focus mode, pad-button capture with duplicate swap,
       reset defaults, `th09.cfg` commit and return to Options.
+- [x] Music Room subscreen: parses `sprt/musiccmt.txt`, builds the 159+ track
+      VMs/text strips, unlock-aware list visibility with scrolling, timed song
+      comments/warnings via `embeddedVms[49..56]`, track playback/pause/reset/
+      20-second fade, `music00.png` surface and DrawMusicRoom selected-row draw.
 - [x] Pending-game summary screen (own framebuffer text) showing the selected
       mode/characters/stage and returning to the title with Esc while the
       gameplay runtime is being translated.
@@ -65,7 +69,7 @@ Milestone M0 — **translation foundation** + M1 title menus/selection slice (cu
 - [x] Text rasteriser updated to TH09 `TextHelper` semantics (gentle falloff
       only for the shadowless path) and CJK font fallback order prefers static
       Regular faces (WenQuanYi / Droid) over Thin-default Noto VF.
-- [x] 92 unit tests + 12 CLI integration tests = 104 passing; clippy clean.
+- [x] 93 unit tests + 12 CLI integration tests = 105 passing; clippy clean.
 - [x] Smoke-tested against a user-supplied Japanese v1.50a ZIP
       (`th09.dat` SHA-256 `73a344a2...5ea0`, `thbgm.dat` present): `verify`
       accepts it; `inspect_assets` parses all 256 archive entries — 59 ANM
@@ -79,10 +83,9 @@ Milestone M0 — **translation foundation** + M1 title menus/selection slice (cu
 ## Next milestones
 
 1. **M1 — Title/menu + game manager setup (in progress):** finish remaining
-   title subscreens (Music Room, Replay menu/save, Result view/name entry),
-   `GameManager` dual-side states, stage setup/threads, `Supervisor` state
-   machine, replay manager (`RecordInputAndFps`, `PlaybackInputAndFps`),
-   score.dat save flow.
+   title subscreens (Replay menu/save, Result view/name entry), `GameManager`
+   dual-side states, stage setup/threads, `Supervisor` state machine, replay
+   manager (`RecordInputAndFps`, `PlaybackInputAndFps`), score.dat save flow.
 2. **M2 — ECL VM + stage/enemy runtime:** full 187-opcode `EclManager::RunEcl`
    dispatch, `EnemyManager` pools (128+1 per side), timelines, spawn/schedule,
    bullets/lasers/Etama controller, collision, effects.

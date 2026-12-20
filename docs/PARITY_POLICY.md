@@ -27,7 +27,7 @@
 5. **No `unsafe`, no C/C++ libraries.** Lints deny `unsafe_code`, `unwrap` and
    `panic` in library code. Any FFI or native dependency is a regression.
 6. **Truthful status.** No module is described as complete unless its
-   translation and tests exist. The boot diagnostic screen is documented as
+   translation and tests exist. The pending-game summary is documented as
    temporary scaffolding, not gameplay.
 7. **Tests without copyrighted data.** Unit/integration tests use synthetic
    in-memory fixtures that exercise the same byte layouts and edge cases; they

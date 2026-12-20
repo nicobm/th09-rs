@@ -10,8 +10,8 @@ required.
 > start menu, Options, Key Config, difficulty/mode select, Story/Extra character
 > select, Match character/stage select, with BGM/SFX and menu VM animations.
 > Confirming a game reaches a pending-game summary screen for now (the
-> GameManager/ECL gameplay runtime is the next translation step). Music Room,
-> Replay and Player Data title subscreens are also still pending.
+> GameManager/ECL gameplay runtime is the next translation step). The Music
+> Room is playable; Replay and Player Data title subscreens are still pending.
 
 ## Install
 
@@ -77,8 +77,10 @@ changes to `th09.cfg` on exit. In Options, cancel jumps to the Quit row; press
 cancel again to return to the main menu. Character select uses Left/Right
 (or Up/Down) to change characters, hold Focus (L/Shift) with Left/Right to
 change life settings, confirm with Z/J/Enter, and cancel to step back.
-The pending-game screen returns to the title with Esc (or Bomb). Main-menu Quit
-exits the application.
+In the Music Room, Up/Down selects a track, Z/J/Enter plays it, Q pauses,
+R restarts the selected track, Focus fades the music and cancel returns to the
+title. The pending-game screen returns to the title with Esc (or Bomb).
+Main-menu Quit exits the application.
 
 Gamepads: two Linux `/dev/input/js*` controllers are supported with an Xbox
 layout (left stick + D-pad move, A shoot, B bomb, RB focus, X skip, Start

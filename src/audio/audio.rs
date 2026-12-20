@@ -193,6 +193,8 @@ struct Mixer {
     out_rate: f64,
     volume: f32,
     sfx_volume: f32,
+    bgm_fade: f32,
+    bgm_fade_step: f32,
     stopped: bool,
 }
 
@@ -204,7 +206,10 @@ impl Mixer {
                 Some(m) if !m.samples.is_empty() && !self.stopped => m.next(step),
                 _ => (0.0, 0.0),
             };
-            let (mut l, mut r) = (l * self.volume, r * self.volume);
+            let (mut l, mut r) = (l * self.volume * self.bgm_fade, r * self.volume * self.bgm_fade);
+            if self.bgm_fade_step > 0.0 {
+                self.bgm_fade = (self.bgm_fade - self.bgm_fade_step).max(0.0);
+            }
             let sfx_volume = self.sfx_volume;
             for vc in self.voices.iter_mut().filter(|v| v.playing) {
                 let Some(w) = &vc.wave else { continue };
@@ -254,6 +259,8 @@ impl Audio {
         let mixer = Arc::new(Mutex::new(Mixer {
             volume: 1.0,
             sfx_volume: 1.0,
+            bgm_fade: 1.0,
+            bgm_fade_step: 0.0,
             out_rate: BGM_RATE,
             voices: vec![Voice::default(); 54],
             ..Default::default()
@@ -375,6 +382,8 @@ impl Audio {
             m.generation += 1;
             m.music = None;
             m.stopped = false;
+            m.bgm_fade = 1.0;
+            m.bgm_fade_step = 0.0;
             m.generation
         };
         let mixer = self.mixer.clone();
@@ -419,6 +428,14 @@ impl Audio {
 
     pub fn pause_bgm(&mut self, paused: bool) {
         lock(&self.mixer).stopped = paused;
+    }
+
+    /// `Supervisor::FadeOutMusic`: linearly fade the current BGM to silence.
+    pub fn fade_out_bgm(&mut self, seconds: f32) {
+        let mut m = lock(&self.mixer);
+        m.bgm_fade = 1.0;
+        let frames = seconds.max(0.001) as f64 * m.out_rate;
+        m.bgm_fade_step = (1.0 / frames) as f32;
     }
 
     pub fn release_bgm(&mut self) {
@@ -569,6 +586,7 @@ mod tests {
         let mut mixer = Mixer {
             volume: 1.0,
             sfx_volume: 1.0,
+            bgm_fade: 1.0,
             out_rate: 44100.0,
             voices: vec![Voice::default(); 54],
             ..Default::default()

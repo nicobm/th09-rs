@@ -103,6 +103,27 @@ const TITLE_OPTIONS_HELP: [&str; 9] = [
     "おいそれと終了します",
 ];
 
+
+const TITLE_BGM_NOT_UNLOCKED_WARNING: [&str; 8] = [
+    " ***** 注意 ***** ",
+    "  この曲はまだゲーム中で再生されたことがありません。",
+    "  一応聴くことは出来ますが、曲名とコメントは見ることができません。",
+    " ",
+    " ",
+    " ",
+    " ",
+    " ",
+];
+
+/// One `sprt/musiccmt.txt` descriptor.  `path`/`title` keep vanilla Shift-JIS
+/// bytes so formatting into the 512×512 text strips matches the original.
+#[derive(Clone, Debug, Default)]
+pub struct MusicRoomTrack {
+    pub path: Vec<u8>,
+    pub title: Vec<u8>,
+    pub descriptions: Vec<Vec<u8>>,
+}
+
 /// Side effects emitted by the title state machine to the app/audio layer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TitleEvent {
@@ -112,6 +133,9 @@ pub enum TitleEvent {
     LoadSurface(&'static str),
     VolumesChanged { bgm: u8, sfx: u8 },
     FullscreenChanged(bool),
+    PlayAudio(String),
+    PauseMusic(bool),
+    FadeOutMusic,
     StartGame(GameManagerState),
     Quit,
 }
@@ -155,6 +179,10 @@ pub struct TitleScreen {
     pub key_config_ui_ready: i32,
     pub key_config_mapping: [ControllerBinding; 6],
     pub last_controller_button: i16,
+    pub music_tracks: Vec<MusicRoomTrack>,
+    pub music_selected_song_index: i32,
+    pub music_listing_offset: i32,
+    pub music_paused: i32,
 }
 
 impl TitleScreen {
@@ -198,6 +226,10 @@ impl TitleScreen {
             key_config_ui_ready: 0,
             key_config_mapping: GameConfig::initialize().bindings,
             last_controller_button: 32,
+            music_tracks: Vec::new(),
+            music_selected_song_index: 0,
+            music_listing_offset: 0,
+            music_paused: 0,
         };
         title.current_screen = TITLE_SCREEN_START_MENU;
         title.previous_screen = 0;
@@ -241,6 +273,42 @@ impl TitleScreen {
         self.state_timer2 = 0;
         self.current_screen_state = TITLE_SUBSCREEN_STATE_INIT;
         self.screen_frame_counter = 0;
+    }
+
+    /// Load `sprt/musiccmt.txt` into the Music Room track descriptors,
+    /// following the original contiguous `@path/title/description...` parse.
+    pub fn load_music_comments(&mut self, data: &[u8]) -> usize {
+        let mut tracks = Vec::new();
+        let mut i = 0usize;
+        while i < data.len() && tracks.len() < 32 {
+            if data[i] != b'@' {
+                i += 1;
+                continue;
+            }
+            i += 1;
+            let path = take_music_line(data, &mut i, 64);
+            skip_music_newlines(data, &mut i);
+            let title = take_music_line(data, &mut i, 66);
+            skip_music_newlines(data, &mut i);
+            let mut descriptions = Vec::with_capacity(8);
+            for _ in 0..7 {
+                if i < data.len() && data[i] == b'@' {
+                    break;
+                }
+                descriptions.push(take_music_line(data, &mut i, 66));
+                skip_music_newlines(data, &mut i);
+            }
+            while descriptions.len() < 8 {
+                descriptions.push(Vec::new());
+            }
+            tracks.push(MusicRoomTrack {
+                path,
+                title,
+                descriptions,
+            });
+        }
+        self.music_tracks = tracks;
+        self.music_tracks.len()
     }
 
     fn play_se(&self, events: &mut Vec<TitleEvent>, id: usize, pan: i32) {
@@ -395,6 +463,14 @@ impl TitleScreen {
             TITLE_SCREEN_NETWORK_LOBBY => {
                 self.update_screen16(manager, inputs, config, score, rng, events)
             }
+            TITLE_SCREEN_MUSIC_ROOM => self.on_update_music_room(
+                manager,
+                inputs.shared(),
+                score,
+                rng,
+                rec,
+                events,
+            ),
             TITLE_SCREEN_KEY_CONFIG => self.on_update_key_config(
                 manager,
                 inputs.shared(),
@@ -460,6 +536,19 @@ impl TitleScreen {
     }
 
     #[allow(clippy::too_many_arguments)]
+    fn on_update_music_room(
+        &mut self,
+        manager: &mut AnmManager,
+        input: &crate::core::input::ReplayInputState,
+        score: &ScoreData,
+        rng: &mut Rng,
+        rec: &mut Recorder,
+        events: &mut Vec<TitleEvent>,
+    ) -> i32 {
+        switch_music_room(self, manager, input, score, rng, rec, events)
+    }
+
+    #[allow(clippy::too_many_arguments)]
     fn on_update_key_config(
         &mut self,
         manager: &mut AnmManager,
@@ -513,6 +602,23 @@ impl TitleScreen {
             && let Some(vm) = self.embedded_vms.get_mut(index)
         {
             manager.draw_no_rotation(vm, rec);
+        }
+        if self.current_screen == TITLE_SCREEN_MUSIC_ROOM && self.current_screen_state == 1 {
+            let song_index = (self.music_selected_song_index.clamp(0, 29) + 159) as usize;
+            if let Some(vm) = self.vms.get_mut(song_index) {
+                let saved_pos = vm.pos;
+                let saved_color = vm.color1;
+                vm.color1 = [0xFF; 4];
+                vm.pos = Float3::new(208.0, 293.0, 0.0);
+                manager.draw_no_rotation(vm, rec);
+                vm.pos = saved_pos;
+                vm.color1 = saved_color;
+            }
+            for index in 49..57 {
+                if let Some(vm) = self.embedded_vms.get_mut(index) {
+                    manager.draw_no_rotation(vm, rec);
+                }
+            }
         }
     }
 }
@@ -3504,6 +3610,266 @@ fn switch_key_config(
     1
 }
 
+fn take_music_line(data: &[u8], i: &mut usize, max: usize) -> Vec<u8> {
+    let mut out = Vec::new();
+    while *i < data.len() && data[*i] != b'\r' && data[*i] != b'\n' {
+        if out.len() < max {
+            out.push(data[*i]);
+        }
+        *i += 1;
+    }
+    out
+}
+
+fn skip_music_newlines(data: &[u8], i: &mut usize) {
+    while *i < data.len() && (data[*i] == b'\r' || data[*i] == b'\n') {
+        *i += 1;
+    }
+}
+
+fn music_locked_title(title: &[u8]) -> Vec<u8> {
+    let short = &title[..title.len().min(5)];
+    let mut out = Vec::new();
+    if short.len() < 5 {
+        out.extend(std::iter::repeat_n(b' ', 5 - short.len()));
+    }
+    out.extend_from_slice(short);
+    out.push(b' ');
+    for _ in 0..8 {
+        out.extend_from_slice(&[0x81, 0x48]);
+    }
+    out
+}
+
+fn set_music_range_interrupts(title: &mut TitleScreen, selected: i32, start: i32, count: i32) {
+    for index in start..start + count {
+        if let Some(vm) = title.vms.get_mut(index as usize) {
+            vm.pending_interrupt = 8;
+        }
+    }
+    if let Some(vm) = title.vms.get_mut((start + selected) as usize) {
+        vm.pending_interrupt = 7;
+    }
+}
+
+fn apply_music_listing(title: &mut TitleScreen, track_count: i32) {
+    let offset = title.music_listing_offset;
+    for i in 0..offset.min(30) {
+        if let Some(vm) = title.vms.get_mut(159 + i as usize) {
+            vm.flags &= !F_DRAW_ENABLED;
+        }
+    }
+    let visible_end = (offset + 10).min(track_count).max(offset);
+    for i in offset..visible_end {
+        if let Some(vm) = title.vms.get_mut(159 + i as usize) {
+            vm.flags |= F_DRAW_ENABLED;
+            vm.pos.y = ((i - offset + 1) * 18 + 104 - 20) as f32;
+        }
+    }
+    for hidden in visible_end..=29 {
+        if let Some(vm) = title.vms.get_mut(159 + hidden as usize) {
+            vm.flags &= !F_DRAW_ENABLED;
+        }
+    }
+}
+
+fn play_selected_music(title: &TitleScreen, events: &mut Vec<TitleEvent>) {
+    let selected = title.music_selected_song_index.clamp(0, 31) as usize;
+    if let Some(track) = title.music_tracks.get(selected) {
+        let path = String::from_utf8_lossy(&track.path).into_owned();
+        events.push(TitleEvent::PlayAudio(path));
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn switch_music_room(
+    title: &mut TitleScreen,
+    manager: &mut AnmManager,
+    input: &crate::core::input::ReplayInputState,
+    score: &ScoreData,
+    rng: &mut Rng,
+    rec: &mut Recorder,
+    events: &mut Vec<TitleEvent>,
+) -> i32 {
+    if title.current_screen_state == TITLE_SUBSCREEN_STATE_INIT {
+        if title.state_timer2 == 0 {
+            title.ensure_surface("title/music00.png", events);
+            manager.set_interrupt_array(&mut title.vms, 16);
+            manager.execute_script_array(&mut title.vms, rng);
+            title.keyboard_selection = 0;
+            title.music_listing_offset = 0;
+            title.current_screen_state = TITLE_SUBSCREEN_STATE_INIT;
+            title.state_timer = 0;
+            if title.music_tracks.is_empty() {
+                log::warn!("music room: sprt/musiccmt.txt was not loaded");
+            }
+            let track_count = title.music_tracks.len().min(32) as i32;
+            if track_count > 0 {
+                let mut row_y = 18i32;
+                for vm_index in 0..track_count as usize {
+                    let script_index = 159 + vm_index;
+                    let unlocked = score
+                        .play_stats
+                        .bgm_unlocked
+                        .get(vm_index)
+                        .is_some_and(|&v| v != 0);
+                    let text = if unlocked {
+                        title.music_tracks[vm_index].title.clone()
+                    } else {
+                        music_locked_title(&title.music_tracks[vm_index].title)
+                    };
+                    let (color, shadow) = if unlocked {
+                        (0x00D0_E0FFu32, 0x0030_2080u32)
+                    } else {
+                        (0x0080_A0A0u32, 0x0010_0040u32)
+                    };
+                    if let Some(vm) = title.vms.get_mut(script_index) {
+                        let _ = manager.set_and_execute_script_idx(
+                            TITLE_ANM_SLOT,
+                            vm,
+                            script_index,
+                            rng,
+                        );
+                        manager.draw_text_left(vm, color, shadow, &text, rec);
+                        vm.pos = Float3::new(93.0, (row_y + 104 - 20) as f32, 0.0);
+                        vm.flags = (vm.flags & !0x1800) | 0x1800;
+                    }
+                    row_y += 18;
+                }
+            }
+            set_music_range_interrupts(title, title.keyboard_selection, 159, track_count);
+            apply_music_listing(title, track_count);
+            title.music_selected_song_index = title.keyboard_selection;
+            for i in 0..8usize {
+                if let Some(vm) = title.embedded_vms.get_mut(49 + i) {
+                    let _ = manager.set_and_execute_script_idx(
+                        TEXT_ANM_SLOT,
+                        vm,
+                        6 + i,
+                        rng,
+                    );
+                }
+            }
+            title.music_paused = 0;
+        }
+        if title.state_timer2 == 8 {
+            title.current_screen_state = TITLE_SUBSCREEN_STATE_ACTIVE;
+            title.state_timer2 = 0;
+        }
+        for i in 0..8usize {
+            if let Some(vm) = title.embedded_vms.get_mut(49 + i) {
+                manager.execute_script(vm, rng);
+            }
+        }
+        title.state_timer = title.state_timer.wrapping_add(1);
+        title.screen_frame_counter = title.screen_frame_counter.wrapping_add(1);
+        title.state_timer2 = title.state_timer2.wrapping_add(1);
+        return 1;
+    }
+    if title.current_screen_state == TITLE_SUBSCREEN_STATE_ACTIVE {
+        let timer = title.state_timer2;
+        if (2..=16).contains(&timer) && timer % 2 == 0 {
+            let desc_index = ((timer / 2) - 1) as usize;
+            if desc_index < 8 {
+                let selected = title.music_selected_song_index.clamp(0, 31) as usize;
+                let unlocked = score
+                    .play_stats
+                    .bgm_unlocked
+                    .get(selected)
+                    .is_some_and(|&v| v != 0);
+                let text = if unlocked {
+                    title
+                        .music_tracks
+                        .get(selected)
+                        .and_then(|t| t.descriptions.get(desc_index))
+                        .cloned()
+                        .unwrap_or_default()
+                } else {
+                    sjis::encode(TITLE_BGM_NOT_UNLOCKED_WARNING[desc_index])
+                        .into_bytes()
+                };
+                if let Some(vm) = title.embedded_vms.get_mut(49 + desc_index) {
+                    vm.pending_interrupt = 1;
+                    manager.draw_text_left(vm, 0x00E0_E0FF, 0x0030_2080, &text, rec);
+                }
+            }
+        }
+        let track_count = title.music_tracks.len().min(32) as i32;
+        if title.move_cursor_vertical(input, track_count, events) != 0 {
+            if title.keyboard_selection < title.music_listing_offset {
+                title.music_listing_offset = title.keyboard_selection;
+            } else if title.keyboard_selection >= title.music_listing_offset + 10 {
+                title.music_listing_offset = title.keyboard_selection - 9;
+                if title.music_listing_offset < 0 {
+                    title.music_listing_offset = 0;
+                }
+            }
+            set_music_range_interrupts(title, title.keyboard_selection, 159, track_count);
+            apply_music_listing(title, track_count);
+        }
+        if input.word_06 & 0x0004 != 0 {
+            events.push(TitleEvent::FadeOutMusic);
+        }
+        if input.word_06 & 0x0200 != 0 {
+            let will_pause = title.music_paused == 0;
+            events.push(TitleEvent::PauseMusic(will_pause));
+            title.music_paused = 1 - title.music_paused;
+        }
+        if input.word_06 & 0x4000 != 0 {
+            if title.music_paused != 0 {
+                events.push(TitleEvent::PauseMusic(false));
+            }
+            title.music_paused = 0;
+            play_selected_music(title, events);
+        }
+        if input.word_06 & 0x1001 != 0 {
+            if title.music_paused != 0 {
+                events.push(TitleEvent::PauseMusic(false));
+            }
+            title.music_selected_song_index = title.keyboard_selection;
+            title.music_paused = 0;
+            play_selected_music(title, events);
+            title.state_timer2 = 0;
+            for i in 0..8usize {
+                if let Some(vm) = title.embedded_vms.get_mut(49 + i) {
+                    let _ = manager.set_and_execute_script_idx(
+                        TEXT_ANM_SLOT,
+                        vm,
+                        6 + i,
+                        rng,
+                    );
+                }
+            }
+            for i in 0..8usize {
+                if let Some(vm) = title.embedded_vms.get_mut(49 + i) {
+                    manager.execute_script(vm, rng);
+                }
+            }
+            title.state_timer = title.state_timer.wrapping_add(1);
+            title.screen_frame_counter = title.screen_frame_counter.wrapping_add(1);
+            title.state_timer2 = title.state_timer2.wrapping_add(1);
+            return 1;
+        }
+        if input.word_06 & 0x000A != 0 {
+            title.play_se(events, SOUND_BACK, 0);
+            title.state_timer = 0;
+            title.change_current_screen(TITLE_SCREEN_START_MENU);
+            title.keyboard_selection = 5;
+            return 1;
+        }
+        for i in 0..8usize {
+            if let Some(vm) = title.embedded_vms.get_mut(49 + i) {
+                manager.execute_script(vm, rng);
+            }
+        }
+        title.state_timer = title.state_timer.wrapping_add(1);
+        title.screen_frame_counter = title.screen_frame_counter.wrapping_add(1);
+        title.state_timer2 = title.state_timer2.wrapping_add(1);
+        return 1;
+    }
+    1
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3715,6 +4081,29 @@ mod tests {
         assert_eq!(h.title.current_screen, TITLE_SCREEN_OPTIONS);
         assert_eq!(h.title.keyboard_selection, TITLE_OPTIONS_ITEM_KEY_CONFIG);
         assert_eq!(h.config.bindings[0].words[0], 5);
+    }
+
+    #[test]
+    fn music_room_parses_comments_and_plays_selected_track() {
+        let comments = b"@bgm/th09_00.mid\r\nNo.1 Higan Retour\r\nline0\r\nline1\r\nline2\r\nline3\r\nline4\r\nline5\r\nline6\r\n@bgm/th09_01.mid\nNo.2 Second\n d0\n d1\n d2\n d3\n d4\n d5\n d6\n";
+        let mut h = Harness::new();
+        assert_eq!(h.title.load_music_comments(comments), 2);
+        assert_eq!(h.title.music_tracks[0].path, b"bgm/th09_00.mid");
+        assert_eq!(h.title.music_tracks[1].title, b"No.2 Second");
+        assert_eq!(h.title.music_tracks[0].descriptions[0], b"line0");
+        h.title.current_screen = TITLE_SCREEN_MUSIC_ROOM;
+        h.title.previous_screen = TITLE_SCREEN_START_MENU;
+        h.title.vms = vec![AnmVm::default(); 223];
+        h.run(14);
+        h.tap(DOWN);
+        assert_eq!(h.title.keyboard_selection, 1);
+        h.tap(ENTER);
+        assert!(h.events.contains(&TitleEvent::PlayAudio("bgm/th09_01.mid".into())));
+        h.tap(0x0200);
+        assert!(h.events.contains(&TitleEvent::PauseMusic(true)));
+        h.tap(PAUSE);
+        assert_eq!(h.title.current_screen, TITLE_SCREEN_START_MENU);
+        assert_eq!(h.title.keyboard_selection, 5);
     }
 
 }
