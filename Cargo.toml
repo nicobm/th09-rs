@@ -1,0 +1,66 @@
+[package]
+name = "th09"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.98"
+license = "GPL-3.0-only"
+description = "Pure-Rust Wayland/Vulkan translation of 東方花映塚 ～ Phantasmagoria of Flower View (v1.50a)"
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "th09"
+path = "src/bin/th09.rs"
+
+[[test]]
+name = "cli"
+path = "tools/cli.rs"
+
+[features]
+default = ["vulkan"]
+# Wayland-only window/input + Vulkan renderer. No X11, no SDL, no native toolchain: winit
+# uses libwayland via dlopen and wgpu loads libvulkan at runtime.
+vulkan = ["dep:winit", "dep:wgpu", "dep:pollster"]
+
+[dependencies]
+anyhow = "1.0.104"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+directories = "6"
+env_logger = { version = "0.11.11", default-features = false, features = ["auto-color", "humantime"] }
+log = "0.4.34"
+pollster = { version = "1.0.1", optional = true }
+wgpu = { version = "30", default-features = false, features = ["std", "parking_lot", "vulkan", "wgsl"], optional = true }
+winit = { version = "0.30", default-features = false, features = ["wayland", "wayland-dlopen", "wayland-csd-adwaita", "rwh_06"], optional = true }
+
+# Pure-Rust image/text/archive/audio stack. No C/C++ libraries are linked by the crate.
+ab_glyph = "0.2"
+bytemuck = { version = "1.25.2", features = ["derive"] }
+bitflags = "2.13.2"
+encoding_rs = "0.8"
+hound = "3.5.1"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+libm = "=0.2.16"
+oxisound-core = "0.2.1"
+oxisound-pulse = "0.2.1"
+sha2 = "0.10"
+thiserror = "2"
+zip = { version = "9", default-features = false, features = ["deflate"] }
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+unwrap_used = "deny"
+panic = "deny"
+
+[profile.dev]
+debug = "line-tables-only"
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.release]
+lto = "thin"
+codegen-units = 1

@@ -1,0 +1,95 @@
+# Playing th09-rs (initial milestone)
+
+This repository contains **no game data**. You need your own legal Japanese
+copy of **東方花映塚 ～ Phantasmagoria of Flower View v1.50a** and its
+`th09.dat` archive. `thbgm.dat` is optional; without it the port runs without
+BGM. The original `th09.exe` is never required.
+
+> **Status:** the full game loop is still being translated. Today the binary
+> boots the complete native pipeline, loads your assets/config/score/BGM/SFX,
+> and shows a diagnostic status screen. It is not yet possible to play a match.
+
+## Install
+
+```bash
+cargo build --release --bin th09
+./target/release/th09 verify "/path/to/TH09_folder_or_archive.zip"
+./target/release/th09 install "/path/to/TH09_folder_or_archive.zip"
+```
+
+`install` validates and stages everything before touching the destination,
+then writes:
+
+- `~/.local/bin/th09` (or `$XDG_BIN_HOME/th09`)
+- `~/.local/share/th09-rs/` (or `$XDG_DATA_HOME/th09-rs/`) with `th09.dat`,
+  optional `thbgm.dat`, optional `th09.cfg` / `score.dat` (existing saves are
+  never overwritten), and `replay/`
+- `~/.local/share/icons/hicolor/scalable/apps/th09-rs.svg`
+- `~/.local/share/applications/th09-rs.desktop`
+
+No `sudo` is required. File names match in any letter case. `.zip` archives are
+scanned securely; path traversal, symlinks, duplicate entries, encrypted
+entries and oversized files are rejected.
+
+## Game files
+
+| File | Required | Description |
+| :--- | :--- | :--- |
+| `th09.dat` | yes | PBGZ archive with ANM/ECL/STD/MSG/SHT, sprites, SE WAVs, MIDI, `bgm/thbgm.fmt` and version data |
+| `thbgm.dat` | no | ZWAV PCM BGM archive |
+| `th09.cfg` | no | 0xCC-byte original configuration; created/updated on exit |
+| `score.dat` | no | Original score data; parsed but not yet rewritten by gameplay |
+
+## Asset resolution (no launcher or chooser)
+
+`th09` launches directly and resolves the game folder in this order:
+
+1. `--assets <DIR>` (or `--assets=<DIR>`)
+2. `TH09_ASSETS_DIR`
+3. installed `$XDG_DATA_HOME/th09-rs` (default `~/.local/share/th09-rs`)
+4. current working directory
+
+Saves, logs and `replay/` live in the resolved game data directory. There is no
+`port.cfg`, no custom key-remap settings menu and no update/network code.
+
+## Controls (boot screen and wired input pipeline)
+
+| Action | Primary (WASD + JKLI) | Classic alternatives |
+| :--- | :--- | :--- |
+| Move | `W` / `A` / `S` / `D` | Arrow keys, Numpad `8`/`2`/`4`/`6` |
+| Shoot / Confirm | `J` | `Z` |
+| Bomb / Cancel | `K` | `X` |
+| Focus | `L` | Left/Right Shift |
+| Skip | `I` | Left/Right Ctrl |
+| Pause / Menu | `Esc` | — |
+| Enter | `Enter` | — |
+| Reset | `R` | — |
+| TH09 extra keys | `Q`, `S`, `P`/`Home`, `D` | same |
+| Fullscreen | `F11` or `Alt+Enter` | — |
+| Quit boot screen | `Esc` or `Q` | — |
+
+Gamepads: two Linux `/dev/input/js*` controllers are supported with an Xbox
+layout (left stick + D-pad move, A shoot, B bomb, RB focus, X skip, Start
+menu/pause). No `libudev` or external gamepad library is used.
+
+## Developer switches (environment only)
+
+| Variable | Effect |
+| :--- | :--- |
+| `TH09_DIR` | Game folder for tools/tests |
+| `TH09_ASSETS_DIR` | Alternative to `--assets` |
+| `TH09_FONT` | Font file used for game/boot text before the built-in CJK search list |
+| `TH09_NO_AUDIO=1` | Do not open PulseAudio/PipeWire or decode BGM |
+| `TH09_NO_GAMEPAD=1` | Do not scan `/dev/input/js*` |
+| `TH09_SEED=<u16>` | Fix the RNG boot seed |
+| `TH09_TURBO=<n>` | Run `n` logic frames per drawn frame without pacing |
+| `TH09_INPUT=<script>` | Reserved scripted-input switch (field parsed; wiring next milestone) |
+| `RUST_LOG=debug` | Verbose log (`th09.log` records warnings and errors) |
+
+Diagnostics: `th09.log` and `last_error.txt` are written to the game data
+directory.
+
+## Legal
+
+Unofficial fan project, not affiliated with Team Shanghai Alice. Play only with
+game files you legally own.

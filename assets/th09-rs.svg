@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#071a1a"/>
+      <stop offset="1" stop-color="#124b3f"/>
+    </linearGradient>
+    <radialGradient id="petal" cx="50%" cy="45%" r="60%">
+      <stop offset="0" stop-color="#fff2f7"/>
+      <stop offset="0.55" stop-color="#ff8fb1"/>
+      <stop offset="1" stop-color="#c92f68"/>
+    </radialGradient>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="44" fill="url(#bg)"/>
+  <g transform="translate(128 128)">
+    <g fill="url(#petal)" opacity="0.92">
+      <ellipse cx="0" cy="-58" rx="27" ry="46"/>
+      <ellipse cx="0" cy="-58" rx="27" ry="46" transform="rotate(72)"/>
+      <ellipse cx="0" cy="-58" rx="27" ry="46" transform="rotate(144)"/>
+      <ellipse cx="0" cy="-58" rx="27" ry="46" transform="rotate(216)"/>
+      <ellipse cx="0" cy="-58" rx="27" ry="46" transform="rotate(288)"/>
+    </g>
+    <circle cx="0" cy="0" r="18" fill="#ffe9a8"/>
+    <circle cx="0" cy="0" r="8" fill="#f2b84b"/>
+  </g>
+  <g fill="#d9ffe8" opacity="0.9">
+    <path d="M46 54 l4 12 12 4 -12 4 -4 12 -4 -12 -12 -4 12 -4z"/>
+    <path d="M206 180 l3 9 9 3 -9 3 -3 9 -3 -9 -9 -3 9 -3z"/>
+    <circle cx="200" cy="64" r="3"/>
+    <circle cx="62" cy="192" r="2.5"/>
+  </g>
+</svg>

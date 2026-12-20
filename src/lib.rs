@@ -1,0 +1,21 @@
+//! th09-rs: pure-Rust Wayland/Vulkan translation of 東方花映塚 ～ Phantasmagoria
+//! of Flower View v1.50a. All modules forbid `unsafe`.
+
+#![forbid(unsafe_code)]
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::panic))]
+
+pub mod app;
+pub mod audio;
+pub mod core;
+pub mod crashlog;
+pub mod formats;
+pub mod icon;
+pub mod installer;
+pub mod joystick;
+pub mod out;
+pub mod pacer;
+pub mod platform;
+pub mod render;
+pub mod settings;
+pub mod sources;
+pub mod startup;

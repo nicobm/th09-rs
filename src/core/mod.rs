@@ -1,0 +1,15 @@
+//! TH09 game logic core (platform-free): input/replay state, RNG, timers,
+//! priority chain, vectors/angles and background camera script.
+
+#![forbid(unsafe_code)]
+
+pub mod anmvm;
+pub mod background;
+pub mod chain;
+pub mod config;
+pub mod fmath;
+pub mod game;
+pub mod input;
+pub mod rng;
+pub mod timer;
+pub mod types;

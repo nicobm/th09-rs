@@ -1,0 +1,118 @@
+# Architecture
+
+`th09-rs` follows the Linux-native architecture of `th06-rs`, `th07-rs` and
+`th08-rs`, with a smaller clean core for the in-progress translation. It is one
+Cargo package (`th09`): library crate in `src/lib.rs`, game/CLI binary in
+`src/bin/th09.rs`, integration tests in `tools/cli.rs`.
+
+```
+formats ──► core ──► app (winit Wayland + wgpu + oxisound-pulse)
+   ▲          │
+   └──────────┴──► out::drawlist ──► render::gfx
+```
+
+| Module | Owns | Does not touch |
+| :--- | :--- | :--- |
+| `src/formats` | Pure parsers/writers: PBGZ archive, cipher table, LZSS, `th09.cfg`, replay `T9RP`, `score.dat`, `thbgm.fmt`, ANM, ECL, STD, FrontMessage, Shift-JIS, PNG/JPEG header dims | filesystem, GPU, audio, `unsafe` |
+| `src/core` | Platform-free logic: input/replay state, RNG, ZunTimer, priority chain, vectors/colors/angles, pinned math, `.std` background script/camera/fog, ANM VM, session boot state | window, GPU, audio device, filesystem |
+| `src/out` | `Recorder`, `DrawCmd`, `ResCmd` command lists and texture handles | game state |
+| `src/render` | `Gfx` (wgpu Vulkan only, 640×480 frame, scaled blit, device-loss reupload) and CPU text rasterizer | game state |
+| `src/audio` | `Audio` on `oxisound-core`/`oxisound-pulse`, WAV parsing, streaming BGM ring, 54 SFX slots | game state |
+| app modules | winit Wayland event loop, direct startup, rootless installer, XDG storage, settings, input mux, Linux gamepad, boot status screen | game rules |
+| `src/bin/th09.rs` | `--assets`, `verify`, `install`, `--help` | — |
+
+## Direct startup and install
+
+`th09 --help`, `verify` and `install` are completely headless. A normal launch
+resolves the game folder (`--assets` → `TH09_ASSETS_DIR` → installed XDG data
+dir → cwd), re-execs itself with `FONTCONFIG_FILE` when a CJK system font is
+needed for the Wayland CSD title, installs `th09.log`/panic hooks, then starts
+`app::run`.
+
+The loader opens `th09.dat` into a PBGZ `Archive`, reads/validates `th09.cfg`
+(or initializes defaults and probes `thbgm.dat` for WAV/MIDI mode), parses
+`score.dat` (or builds canonical defaults), initializes `oxisound-pulse` audio,
+loads SE WAVs and `bgm/thbgm.fmt`, and creates the wgpu Vulkan surface.
+
+## Input and replay state
+
+The original has three contiguous `0x8E`-byte `ReplayInputState` records:
+P1, P2 and the shared UI/dialogue/input state. Each record contains two word
+sets that must not be conflated:
+
+- **Live set** (`+0x00..+0x2A`): `currentInput`, previous word, repeat pulses,
+  pressed/released words (`word06`/`word08`), `heldFrames[16]` at `+0x0A`.
+  Menus/title read this set (`AsciiInputView` / `TitleInputView`).
+  Updated by `ReadButtons(0..3)` with keyboard layout per
+  `GameConfig::valueB7`/`valueB8` (pad1/pad2/full/left/right) plus assigned
+  pads. Shot-to-focus accumulation for `sideFocusMode == 1` uses `auxiliary2A`.
+- **History set** (`+0x2C..+0x58`): `historyCurrent/Previous/Pressed/Released`,
+  `historyRepeat`, `heldFrames[16]` at `+0x38`. Gameplay calls `IsHeld` /
+  `WasPressed` on this set; `CaptureFrameSyncState` copies live words in and
+  calls `Update()`.
+
+Faithfully preserved quirks: `history_repeat` only receives bit 0 via
+`|= 1`, `Update()` clears the live `repeatOutput`, and `heldFrames` repeat
+triggers at 26 held frames, subtracting 8. In Story/Extra modes
+`GameManagerSetup` copies the shared live words into the two side states; in
+Match mode each side keeps its own device poll.
+
+`platform::Keyboard` maps Wayland physical keys over a fixed TH09 table:
+WASD+JKLI plus classic arrows, numpad directions/diagonals, Z/X/Shift/Ctrl,
+Esc/Enter/Home/P/Q/R/S/D. `joystick::Joystick` drains up to two
+`/dev/input/js*` devices in non-blocking mode; `padmap` translates Xbox
+semantic buttons into the virtual DirectInput indexes in `th09.cfg`.
+
+## ANM VM
+
+`formats::anm` parses version-3 ANM files (chained entries, cumulative sprites
+and scripts, all five THTX pixel formats). `core::anmvm` implements the 90-opcode
+interpreter:
+
+- ZunTimer clocks (`currentTimeInScript`, `waitTimer`, 7 interpolation
+  slots) ticked with the game-speed rules;
+- all opcodes −1..89 including uint/int and f32 variables, arithmetic,
+  RNG/math ops, flow control, interrupt labels/default labels and returns;
+- TH09 variable IDs: `10000..10003` I0–I3, `10004..10007` F0–F3,
+  `10008/10009` IC0/IC1, `10010` signed π RNG, `10011` [0,1) RNG,
+  `10012` [−1,1) RNG;
+- literal destinations write back into the shared script bytes (persistent
+  across frames/users);
+- POST order: angular velocity, interpolation slots (pos/RGB1/alpha1/rotate/
+  scale/RGB2/alpha2), scale growth (y then x; x also marks rotation dirty),
+  UV scroll wrap, clock tick.
+
+## Background `.std` script
+
+`formats::std` parses the 0x490-byte header, object pointer table, variable
+quad chains (type 0/1), instances and 0x14-byte script records.
+`core::background` runs the 35-opcode stage script: camera position/look-at/up/
+FOV interpolations (easing modes 0–6 + cubic Hermite mode 7), fog color/planes
+interpolation, clear color, stage-label waiting/jumps, VM script events
+(including the original opcode-30 quirk that clears VM 0), and the five camera
+motion modes with their exact constants and wrap periods (480/4800/2048).
+
+## Audio
+
+`audio::Audio` keeps a `Mixer` behind a mutex and a producer thread writing
+512-frame stereo f32 buffers to an `oxisound-pulse` stream. SFX: 39 WAVs loaded
+from `th09.dat`; 54 SFX IDs map to (buffer index, attenuation) pairs. BGM: a
+background decoder streams `thbgm.dat` into a 16-chunk ring (`Pcm`/`PcmWriter`),
+modelled after the original DirectSound streaming ring with loop points from
+`bgm/thbgm.fmt`.
+
+## Rendering
+
+`render::gfx::Gfx` is a wgpu 30 Vulkan-only renderer using a 640×480 logical
+frame, hardware texture sampling/alpha blending/additive blending, depth state,
+viewport scissor, texture copy/readback, software text rasterization uploaded
+via `ResCmd::Text`, and full rebuild of pipelines/textures after device loss.
+The window blits the 640×480 frame scaled and centered (4:3 letterboxed).
+
+## Current milestone behaviour
+
+`app::frame` paces logic at 60 Hz (`Pacer`), polls input into `Session`,
+updates the live/history input sets, plays the SHOT SE on press, and draws a
+diagnostic boot screen with asset/config/score/BGM/input status. This screen is
+temporary scaffolding; gameplay subsystems will replace it as they are
+translated from N0zoM1z0/th09.

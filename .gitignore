@@ -1,0 +1,18 @@
+/target
+# Private game data, analysis output and local test folders. Never commit game assets.
+/devdata/
+/resources/
+/re/ghidra/
+/re/extracted/
+/re/decoded/
+/re/work/
+/docs/briefs/
+/docs/archive/
+*.png
+*.jpg
+*.jpeg
+*.bmp
+*.webp
+*.zip
+*.7z
+*.lzh

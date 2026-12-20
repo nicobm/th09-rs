@@ -1,0 +1,132 @@
+# th09-rs
+
+**Initial translation milestone — engine, formats, input, ANM VM and boot pipeline working; full gameplay translation in progress.**
+
+A **100% pure safe-Rust 2024** translation of **東方花映塚 ～ Phantasmagoria of Flower View** (Touhou 9, version 1.50a) for **64-bit Linux**, built on the same architecture as [th06-rs](https://github.com/nicobm/th06-rs), [th07-rs](https://github.com/nicobm/th07-rs) and [th08-rs](https://github.com/nicobm/th08-rs).
+
+- **Source of truth:** [N0zoM1z0/th09](https://github.com/N0zoM1z0/th09) — a function-by-function C++ reconstruction of the original Japanese v1.50a executable (1,084 / 1,084 canonical exact units; 1,036 / 1,037 authored functions exact; runtime replay parity).
+- **Secondary cross-check:** [Cirno-Labs/th09](https://github.com/Cirno-Labs/th09) — an independent clean-room matching decompilation (1,105 / 1,119 identified functions match, 98.7%).
+- See [docs/SOURCE_CHOICE.md](docs/SOURCE_CHOICE.md) for why both were cloned and why N0zoM1z0/th09 is the primary reference while Cirno-Labs/th09 is used for cross-checking.
+
+The port is **100% safe Rust** (`#![forbid(unsafe_code)]`, `#![deny(clippy::unwrap_used, clippy::panic)]`), verified clean under `cargo clippy --all-targets -- -D warnings`, and links **no C/C++ libraries**: Wayland-only windowing via `winit`, Vulkan rendering via `wgpu`, audio through pure-Rust `oxisound-core` + `oxisound-pulse` speaking PulseAudio/PipeWire over Unix sockets, pure-Rust image/text/archive codecs and no SDL/X11/native toolchain.
+
+> **Important:** This repository contains **no game data or copyrighted assets**. You must legally own a copy of *東方花映塚 ～ Phantasmagoria of Flower View* v1.50a (original Japanese edition) and supply `th09.dat` (and optional `thbgm.dat`). The original `th09.exe` is never required, checked, or executed.
+
+## How to build and install
+
+```bash
+cargo build --release --bin th09
+
+# Check your own game files (folder or .zip; writes nothing):
+cargo run --release -- verify "/path/to/TH09_folder_or_archive.zip"
+
+# Install binary, assets, icon and desktop entry under ~/.local (no sudo):
+cargo run --release -- install "/path/to/TH09_folder_or_archive.zip"
+
+th09
+```
+
+The CLI is headless for `verify` / `install` / `--help`: it never opens a window, never needs a display, and never writes outside the chosen XDG destination. Running `th09` launches directly and resolves assets in this order: `--assets <DIR>`, `TH09_ASSETS_DIR`, installed `$XDG_DATA_HOME/th09-rs` (default `~/.local/share/th09-rs`), then the current directory.
+
+See [docs/PLAYING.md](docs/PLAYING.md) for installation layout, saves, controls and developer switches.
+
+## Required game files (Japanese v1.50a)
+
+| File | Role | Notes |
+| :--- | :--- | :--- |
+| `th09.dat` | Main PBGZ archive (**required**): ANM, ECL, STD, MSG, SHT, sprites, scripts, SE WAVs, MIDI tracks, `bgm/thbgm.fmt`, `th09_0150a.ver` | Official SHA-256 `73a344a2cb7b1113831058010758f03d6d20e7710d889a95f249046fb8fa5ea0` |
+| `thbgm.dat` | Stereo PCM soundtrack (**optional**) | Game runs without BGM if absent |
+| `th09.cfg` | Original settings (optional; created in-game) | 0xCC-byte `GameConfiguration` |
+| `score.dat` | High scores, last name, play stats (optional; created in-game) | Pure-Rust codec implemented |
+
+`verify` prints SHA-256 values informationally (no hash baseline is enforced, matching the sibling ports). File names are matched case-insensitively; `.zip` archives are scanned safely (no path traversal, symlinks, duplicates, encrypted or oversized entries).
+
+## What is implemented in this milestone
+
+| Area | State | Details |
+| :--- | :--- | :--- |
+| Pure-Rust platform | Complete | Edition 2024, `unsafe_code = "forbid"`, minimal pure-Rust dependencies; no C/C++ linked |
+| Wayland window + Vulkan renderer | Working | `winit` 0.30 Wayland-only (`wayland-dlopen`, Adwaita CSD with CJK title font selection), `wgpu` 30 Vulkan-only, 640×480 logical frame, scaled letterboxed blit, wgpu texture/copy/device-loss rebuild, text rasterizer |
+| Rootless installer + CLI | Complete, tested | `verify` / `install` / `--assets` / `--help`, directory + ZIP scanning, atomic installs, desktop entry + SVG icon, 12 end-to-end CLI tests |
+| Audio (`oxisound-pulse`) | Working | Pure-Rust PulseAudio/PipeWire producer thread, 54 SFX slots mapped onto 39 WAV buffers, streaming 16-chunk BGM ring from `thbgm.dat`, volume/pan/fade semantics |
+| Input + replay state | Complete, tested | Exact 0x8E-byte `ReplayInputState` live + history sets, repeat/pressed/released quirks, 3 states (P1/P2/shared), per-side keyboard/pad assignment, two Linux `/dev/input/js*` gamepads, WASD+JKLI and classic bindings |
+| `th09.cfg` | Complete, tested | Exact 0xCC `GameConfiguration`, 6 controller bindings, validation, defaults, BGM probe, atomic write |
+| `th09.dat` PBGZ archive / LZSS / cipher | Complete, tested | Encrypted header + file table, 4-byte payload signature + 8-row cipher table, LZSS codec, case-insensitive lookup, archive extraction |
+| Replay `T9RP` | Complete parser/writer, tested | 0xC0 header + 0x12C payload, rolling add-key obfuscation, checksum, LZSS, 3×10 frame streams + 10 FPS streams, USER trailing section |
+| `score.dat` | Complete parser/writer, tested | TH9K, 400 HSCR records, LSNM, PLST, VRSM, LZSS payload, checksum, rolling XOR, outer block cipher, exact RNG-ordered chapters |
+| `thbgm.fmt` | Complete, tested | 0x34-byte records, ZWAV header (version 1, format 0x900), loop/total lengths |
+| ANM container + script VM | Working, tested | Version-3 entries, sprites, scripts, all 5 THTX formats, 90-opcode interpreter with ZunTimer clocks, interpolation slots, interrupts, TH09 RNG variable IDs 10010–10012 |
+| ECL container | Parser complete, tested | 0x900 header, primary/secondary offset tables, 0x0C-byte instruction prefix, opcode names 1–187, operand IDs 0x2710–0x2775 |
+| STD background script | Parser + camera/fog/sway interpreter, tested | 0x490 header, object/quad/instance/0x14 script records, all 35 opcodes, cubic Hermite + easing, fog interpolation, 5 camera motion modes, stage label jumps |
+| FrontMessage `.msg` | Format parser complete, tested | Table entries + variable-length instruction chain + XOR-0x77/step+0x10 Shift-JIS strings |
+| Game core | Base implemented | RNG, ZunTimer, priority calc/draw chain, dual live/history input pipeline, vectors/angles/D3DCOLOR, pinned `libm` math, camera/stage script state, session skeleton |
+| Boot diagnostic screen | Working | Loads `th09.cfg`, `score.dat`, `thbgm.fmt`, SE WAVs; renders live pipeline status; proves input → wgpu → audio end-to-end |
+| Full gameplay | **Pending** | Title/menus, GameManager dual-side setup, ECL VM execution, players/shots/charge/ExAttack, enemies/bullets/lasers/items, effects, HUD/dialogue `FrontMessage` update, replay recording/playback manager, result/music room/endings, netplay |
+
+**Verification:** `cargo test` passes **85 unit tests + 12 CLI integration tests = 97 tests**; `cargo clippy --all-targets -- -D warnings` is warning-free. No game data is needed for any test (synthetic fixtures are built in-memory).
+
+## Usage and controls
+
+On the current boot diagnostic screen:
+
+- **F11 / Alt+Enter** — toggle borderless fullscreen
+- **Esc / Q** — quit the diagnostic session (writes `th09.cfg` when saves are enabled)
+- **Z / J** — plays the first SHOT sound effect (exercises the `oxisound-pulse` mixer)
+
+Bindings already wired for the gameplay translation (`InputStates` live/history pipeline):
+
+| Action | Primary (WASD + JKLI) | Classic alternatives |
+| :--- | :--- | :--- |
+| Move | `W`/`A`/`S`/`D` | Arrows, Numpad `8`/`4`/`2`/`6` |
+| Shoot / Confirm | `J` | `Z` |
+| Bomb / Cancel | `K` | `X` |
+| Focus | `L` | Left/Right Shift |
+| Skip | `I` | Left/Right Ctrl |
+| Pause / Menu | `Esc` | — |
+| Enter | `Enter` | — |
+| Reset | `R` | — |
+| TH09 menu keys | `Q`, `S`, `P`/`Home`, `D` | same |
+
+Two Linux gamepads are read directly from `/dev/input/js*` (Xbox layout: A shot, B bomb, RB focus, Start pause, X skip; sticks + D-pad steer), zero `libudev`/C.
+
+## Technologies used
+
+- **Rust 2024**, `#![forbid(unsafe_code)]`, `clippy::unwrap_used`/`clippy::panic` denied.
+- `winit` 0.30 (Wayland only, `wayland-dlopen`, `wayland-csd-adwaita`) + `wgpu` 30 (Vulkan only) + `pollster`.
+- `oxisound-core` + `oxisound-pulse` 0.2.1 (native PulseAudio/PipeWire socket protocol).
+- Pure-Rust formats/graphics/audio support: `image` (PNG/JPEG), `ab_glyph`, `encoding_rs` (Shift-JIS/CP932), `hound` (WAV), `zip`, `sha2`, `libm` (pinned), `bytemuck`, `thiserror`, `anyhow`, `log`, `env_logger`, `chrono`, `directories`.
+- No SDL, no X11, no `alsa-lib`, no `libpulse`, no `cpal`, no `libudev`, no C/C++ build step.
+
+## Project layout
+
+```text
+th09-rs/
+├── Cargo.toml / Cargo.lock
+├── assets/th09-rs.svg
+├── docs/
+│   ├── ARCHITECTURE.md       # module graph, frame pipeline, input/audio/ANM design
+│   ├── DECISIONS.md          # technical choices
+│   ├── FORMATS.md            # exact on-disk format notes
+│   ├── PARITY_POLICY.md      # fidelity rules
+│   ├── PLAYING.md            # install, assets, controls, env switches
+│   ├── SOURCE_CHOICE.md      # N0zoM1z0/th09 vs Cirno-Labs/th09 comparison
+│   └── STATUS.md             # milestone checklist and next steps
+├── src/
+│   ├── bin/th09.rs           # CLI entrypoint (play / verify / install)
+│   ├── app.rs                # winit Wayland loop + boot diagnostic screen
+│   ├── installer.rs          # headless verify + rootless XDG install
+│   ├── startup.rs / sources.rs / settings.rs / crashlog.rs / pacer.rs / icon.rs
+│   ├── platform.rs           # keyboard, input mux, storage, clock, atomic write
+│   ├── platform/{keymap,padmap,csd_font}.rs
+│   ├── joystick.rs           # pure-Rust /dev/input/js* (2 slots)
+│   ├── audio/{audio,bgm}.rs  # oxisound-pulse mixer + thbgm streaming
+│   ├── render/{gfx,text}.rs  # wgpu renderer + text rasterizer
+│   ├── out/drawlist.rs       # draw/resource command recorder
+│   ├── formats/              # archive, crypt, lzss, cfg, replay, score, thbgm, anm, ecl, std, frontmsg, sjis, img
+│   └── core/                 # input, rng, timer, chain, types, fmath, background, anmvm, game
+└── tools/cli.rs              # end-to-end CLI/installer tests
+```
+
+## License
+
+GPL-3.0-only. See [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). This is an unofficial fan project, not affiliated with Team Shanghai Alice.
