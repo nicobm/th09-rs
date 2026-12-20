@@ -63,6 +63,14 @@ Milestone M0 — **translation foundation** + M1 title menus/selection slice (cu
       movement flag, ECL initial-frame execution/failure handling,
       `ResetForGameplayCleanup`, timeline-host spawn consumption and typed
       spawn failure reporting.
+- [x] Enemy motion/facing update slice: `previousPosition`/`alternateVelocity`
+      runtime fields; `Enemy::clamp_position_to_movement_bounds`,
+      `integrate_motion` (displacement, mirror X, interaction-triggered
+      alternate velocity), world-position refresh, post-ECL movement modes
+      3/1/2 (orbit, polar velocity, interpolated easing 1–6 with mirror,
+      timer decrement and snap/clear), and facing ANM selection
+      (idle/move left/move right with initial/from-left/from-right idle and
+      alternate-bank script event).
 - [x] `core::ecl_runtime`: EclContext/EclInterpolationSlot/EclRuntime state,
       EclManager::InitializeSubroutine, ResolveInt/ResolveFloat over all
       operand IDs (local/enemy/call/extra/shared banks, positions, movement,
@@ -139,7 +147,7 @@ Milestone M0 — **translation foundation** + M1 title menus/selection slice (cu
 - [x] Text rasteriser updated to TH09 `TextHelper` semantics (gentle falloff
       only for the shadowless path) and CJK font fallback order prefers static
       Regular faces (WenQuanYi / Droid) over Thin-default Noto VF.
-- [x] 124 unit tests + 12 CLI integration tests = 136 passing; clippy clean.
+- [x] 128 unit tests + 12 CLI integration tests = 140 passing; clippy clean.
 - [x] Smoke-tested against a user-supplied Japanese v1.50a ZIP
       (`th09.dat` SHA-256 `73a344a2...5ea0`, `thbgm.dat` present): `verify`
       accepts it; `inspect_assets` parses all 256 archive entries — 59 ANM

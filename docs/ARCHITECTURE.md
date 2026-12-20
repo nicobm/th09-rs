@@ -98,7 +98,9 @@ handles delay/timer/mask gating, remote-slot waits, event slots and emits typed
 spawn requests for the EnemyManager pool. `core::enemy_manager` owns the
 128-slot enemy pool, spawn-template defaults, timeline/ECL spawn allocation,
 initial-context bank copy, initial ECL frame execution/failure, reward fields
-and gameplay-cleanup reset. `formats::std` parses the 0x490-byte header, object pointer table, variable
+and gameplay-cleanup reset. Enemy motion helpers translate `IntegrateMotion`,
+movement-bound clamping, world-position refresh, the post-ECL orbit/polar/
+interpolated movement modes and facing-script selection as `EclAnmEvent`s. `formats::std` parses the 0x490-byte header, object pointer table, variable
 quad chains (type 0/1), instances and 0x14-byte script records.
 `core::background` runs the 35-opcode stage script: camera position/look-at/up/
 FOV interpolations (easing modes 0–6 + cubic Hermite mode 7), fog color/planes

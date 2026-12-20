@@ -40,7 +40,7 @@ enum Step {
     Terminate,
 }
 
-fn add_normalize_angle(mut angle: f32, addend: f32) -> f32 {
+pub(crate) fn add_normalize_angle(mut angle: f32, addend: f32) -> f32 {
     let mut iterations = 0i32;
     angle += addend;
     while angle > PI {
