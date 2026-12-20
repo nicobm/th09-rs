@@ -14,7 +14,7 @@ formats ──► core ──► app (winit Wayland + wgpu + oxisound-pulse)
 | Module | Owns | Does not touch |
 | :--- | :--- | :--- |
 | `src/formats` | Pure parsers/writers: PBGZ archive, cipher table, LZSS, `th09.cfg`, replay `T9RP`, `score.dat`, `thbgm.fmt`, ANM, ECL, STD, FrontMessage, Shift-JIS, PNG/JPEG header dims | filesystem, GPU, audio, `unsafe` |
-| `src/core` | Platform-free logic: input/replay state, RNG, ZunTimer, priority chain, vectors/colors/angles, pinned math, `.std` background script/camera/fog, ANM VM, session boot state | window, GPU, audio device, filesystem |
+| `src/core` | Platform-free logic: input/replay state, RNG, ZunTimer, priority chain, vectors/colors/angles, pinned math, `.std` background script/camera/fog, ANM VM, `AnmManager` draw/text runtime, `TitleScreen` state machine, session state | window, GPU, audio device, filesystem |
 | `src/out` | `Recorder`, `DrawCmd`, `ResCmd` command lists and texture handles | game state |
 | `src/render` | `Gfx` (wgpu Vulkan only, 640×480 frame, scaled blit, device-loss reupload) and CPU text rasterizer | game state |
 | `src/audio` | `Audio` on `oxisound-core`/`oxisound-pulse`, WAV parsing, streaming BGM ring, 54 SFX slots | game state |
@@ -109,10 +109,30 @@ viewport scissor, texture copy/readback, software text rasterization uploaded
 via `ResCmd::Text`, and full rebuild of pipelines/textures after device loss.
 The window blits the 640×480 frame scaled and centered (4:3 letterboxed).
 
+## ANM manager and title runtime
+
+`core::anm_manager::AnmManager` owns 256 ANM file slots and 32 image surfaces.
+Loading parses chained ANM entries and uploads each THTX (or a blank `@`
+render target / external image) through `Recorder::create_anm_texture` /
+`load_image`; `AnmRuntimeFile` builds cumulative sprites with the real surface
+scale (`AnmLoadedSprite::scaleX/Y`) and pixel start offsets used by text strips.
+Execution mirrors `AnmLoaded::ExecuteAnmIdxArray`, `SetInterruptArray` (only VMs
+whose loaded sprite has a texture) and `ExecuteScriptArray`. Drawing emits
+`Recorder::quad` for `DrawNoRotation` (round-to-even minus half pixel) and
+`Draw2D` (x87-style `sin_cos_f`); text uses `DrawTextLeft`/`DrawTextCentered`
+into the 512×256 `text.anm` render-target texture via `ResCmd::Text`.
+
+`core::title::TitleScreen` translates the start menu (`OnUpdateStartMenu`) and
+Options subscreen (`OnUpdateOptions`) including the 30-frame transition between
+them, 57 embedded help/card VMs, selected-sprite/help-interrupt updates, and
+config snapshot change detection. It emits platform-neutral `TitleEvent`s
+(SE/music/surface load/volume/fullscreen/quit) that `app::frame` forwards to
+`Audio`, `AnmManager` and the window.
+
 ## Current milestone behaviour
 
-`app::frame` paces logic at 60 Hz (`Pacer`), polls input into `Session`,
-updates the live/history input sets, plays the SHOT SE on press, and draws a
-diagnostic boot screen with asset/config/score/BGM/input status. This screen is
-temporary scaffolding; gameplay subsystems will replace it as they are
-translated from N0zoM1z0/th09.
+`app::frame` paces logic at 60 Hz (`Pacer`), polls host input (optionally ORed
+with `TH09_INPUT`), updates input live/history state, runs `TitleScreen::update`,
+applies its events, then draws the title screen through `AnmManager` into the
+640×480 frame. `TH09_SHOT` captures that framebuffer. Remaining title screens
+and gameplay subsystems are translated incrementally from N0zoM1z0/th09.

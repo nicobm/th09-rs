@@ -39,6 +39,44 @@ fn env_parse<T: std::str::FromStr>(name: &str) -> Option<T> {
     }
 }
 
+/// Scripted debug input (`TH09_INPUT`): semicolon-separated
+/// `FRAME[-END]:KEYS_HEX` entries; `KEYS_HEX` is the TH09 input word added
+/// to the host poll on those logic frames (inclusive range).
+#[derive(Clone, Debug, Default)]
+pub struct InputScript {
+    entries: Vec<(u64, u64, u16)>,
+}
+
+impl InputScript {
+    pub fn parse(s: &str) -> Option<Self> {
+        let mut entries = Vec::new();
+        for part in s.split(';') {
+            let part = part.trim();
+            if part.is_empty() {
+                continue;
+            }
+            let (frames, keys) = part.split_once(':')?;
+            let keys = u16::from_str_radix(keys.trim().trim_start_matches("0x"), 16).ok()?;
+            let (start, end) = match frames.trim().split_once('-') {
+                Some((a, b)) => (a.trim().parse::<u64>().ok()?, b.trim().parse::<u64>().ok()?),
+                None => {
+                    let f = frames.trim().parse::<u64>().ok()?;
+                    (f, f)
+                }
+            };
+            entries.push((start, end.max(start), keys));
+        }
+        Some(Self { entries })
+    }
+
+    pub fn keys_at(&self, frame: u64) -> u16 {
+        self.entries
+            .iter()
+            .filter(|&&(start, end, _)| frame >= start && frame <= end)
+            .fold(0, |acc, &(_, _, keys)| acc | keys)
+    }
+}
+
 impl Settings {
     pub fn from_env() -> Self {
         Self {
@@ -63,5 +101,22 @@ impl Settings {
 
     pub fn storage(&self) -> crate::platform::Storage {
         crate::platform::Storage::new(self.save_dir.clone())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn input_script_parses_ranges_and_single_frames() {
+        let s = InputScript::parse("10:20; 12-13:1000; 15:0x80").expect("script");
+        assert_eq!(s.keys_at(9), 0);
+        assert_eq!(s.keys_at(10), 0x20);
+        assert_eq!(s.keys_at(11), 0);
+        assert_eq!(s.keys_at(12), 0x1000);
+        assert_eq!(s.keys_at(13), 0x1000);
+        assert_eq!(s.keys_at(15), 0x80);
+        assert!(InputScript::parse("bad").is_none());
     }
 }

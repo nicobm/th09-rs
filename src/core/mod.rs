@@ -3,6 +3,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod anm_manager;
 pub mod anmvm;
 pub mod background;
 pub mod chain;
@@ -12,4 +13,5 @@ pub mod game;
 pub mod input;
 pub mod rng;
 pub mod timer;
+pub mod title;
 pub mod types;

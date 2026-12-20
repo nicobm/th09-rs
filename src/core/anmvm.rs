@@ -68,6 +68,12 @@ pub struct AnmSprite {
     pub height_px: f32,
     pub texture_width: f32,
     pub texture_height: f32,
+    /// Loaded sprite pixel coordinates (`AnmLoadedSprite::startPixelX/Y`).
+    pub start_x: f32,
+    pub start_y: f32,
+    /// Surface-size / logical-size scale (`AnmLoadedSprite::scaleX/Y`).
+    pub scale_x: f32,
+    pub scale_y: f32,
 }
 
 #[derive(Clone, Debug)]
@@ -79,18 +85,45 @@ pub struct AnmRuntimeFile {
 
 impl AnmRuntimeFile {
     pub fn from_chunks(name: &str, chunks: &[crate::formats::anm::Chunk]) -> Self {
+        let sizes: Vec<(u32, u32)> = chunks.iter().map(|c| (c.width, c.height)).collect();
+        Self::from_chunks_with_texture_sizes(name, chunks, &sizes)
+    }
+
+    /// Build the loaded-file sprite table using the actual surface dimensions
+    /// (THTX or empty '@' render-target sizes), matching `LoadTextureData`.
+    pub fn from_chunks_with_texture_sizes(
+        name: &str,
+        chunks: &[crate::formats::anm::Chunk],
+        texture_sizes: &[(u32, u32)],
+    ) -> Self {
         let mut sprites = Vec::new();
         let mut scripts = Vec::new();
         for (entry, c) in chunks.iter().enumerate() {
-            let (tw, th) = (c.width.max(1) as f32, c.height.max(1) as f32);
+            let raw_w = c.width.max(1) as f32;
+            let raw_h = c.height.max(1) as f32;
+            let (tw_u, th_u) = texture_sizes
+                .get(entry)
+                .copied()
+                .unwrap_or((c.width.max(1), c.height.max(1)));
+            let (tw, th) = (tw_u as f32, th_u as f32);
+            let scale_x = tw / raw_w;
+            let scale_y = th / raw_h;
             for s in &c.sprites {
+                let start_x = s.x * scale_x;
+                let start_y = s.y * scale_y;
+                let end_x = (s.x + s.w) * scale_x;
+                let end_y = (s.y + s.h) * scale_y;
                 sprites.push(AnmSprite {
                     tex_entry: entry,
-                    uv: [s.x / tw, s.y / th, (s.x + s.w) / tw, (s.y + s.h) / th],
-                    width_px: s.w,
-                    height_px: s.h,
+                    uv: [start_x / tw, start_y / th, end_x / tw, end_y / th],
+                    width_px: (end_x - start_x) / scale_x,
+                    height_px: (end_y - start_y) / scale_y,
                     texture_width: tw,
                     texture_height: th,
+                    start_x,
+                    start_y,
+                    scale_x,
+                    scale_y,
                 });
             }
             for script in &c.scripts {
@@ -270,12 +303,26 @@ impl AnmVm {
         game_speed: f32,
         volatile_flags: u32,
     ) -> bool {
+        self.set_and_execute_script_for(file, 0, script_index, rng, game_speed, volatile_flags)
+    }
+
+    /// `AnmLoaded::SetAndExecuteScriptIdx`: bind the owning ANM slot and run
+    /// the script's frame-0 instructions.
+    pub fn set_and_execute_script_for(
+        &mut self,
+        file: &mut AnmRuntimeFile,
+        anm_file_index: i16,
+        script_index: usize,
+        rng: &mut Rng,
+        game_speed: f32,
+        volatile_flags: u32,
+    ) -> bool {
         if script_index >= file.scripts.len() {
             return true;
         }
         self.initialize();
         self.script_index = script_index as i16;
-        self.anm_file_index = 0;
+        self.anm_file_index = anm_file_index;
         self.flags &= !(F_FLIP_X | F_FLIP_Y);
         self.current_time.set_current(0);
         self.ip = Some(AnmOff(0));
@@ -283,8 +330,40 @@ impl AnmVm {
         self.execute_script(file, rng, game_speed, volatile_flags)
     }
 
+    /// `AnmLoaded::ExecuteAnmIdx`: reset the script position/font probes and
+    /// start the given script without touching the base sprite index.
+    pub fn execute_anm_idx(
+        &mut self,
+        file: &mut AnmRuntimeFile,
+        anm_file_index: i16,
+        script_index: usize,
+        rng: &mut Rng,
+        game_speed: f32,
+        volatile_flags: u32,
+    ) -> bool {
+        self.script_index = script_index as i16;
+        self.pos = Float3::default();
+        self.pos2 = Float3::default();
+        self.font_height = 15;
+        self.font_width = 15;
+        self.set_and_execute_script_for(
+            file,
+            anm_file_index,
+            script_index,
+            rng,
+            game_speed,
+            volatile_flags,
+        )
+    }
+
     /// `AnmLoaded::SetSprite` on an existing VM without resetting its script.
     pub fn bind_sprite(&mut self, file: &AnmRuntimeFile, index: i32) {
+        self.set_sprite(&file.sprites, index);
+    }
+
+    /// `AnmLoaded::SetSprite` bound to a specific manager slot.
+    pub fn bind_sprite_for(&mut self, file: &AnmRuntimeFile, anm_file_index: i16, index: i32) {
+        self.anm_file_index = anm_file_index;
         self.set_sprite(&file.sprites, index);
     }
 

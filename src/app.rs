@@ -1,19 +1,22 @@
 //! Wayland window and message loop (winit) for the TH09 port.
 //!
-//! The first milestone renders a diagnostic boot screen while the
-//! translation is in progress, proving the full Linux-native pipeline:
-//! assets → archive/config/score → input → wgpu Vulkan → oxisound-pulse.
+//! The app loads the real `th09.dat` ANM resources, drives the translated
+//! title screen state machine (start menu and options), and mirrors its
+//! audio events to the pure-Rust `oxisound-pulse` mixer.
 
 use crate::audio::audio::{Audio, AudioConfig};
+use crate::core::anm_manager::AnmManager;
 use crate::core::game::Session;
+use crate::core::title::{
+    RESULT_TEXT_ANM_SLOT, TEXT_ANM_SLOT, TITLE_ANM_SLOT, TitleEvent, TitleScreen,
+};
 use crate::formats::cfg::GameConfig;
 use crate::formats::score::ScoreData;
-use crate::formats::sjis;
-use crate::out::drawlist::{Recorder, Renderer as _, SCREEN_H, SCREEN_W, TexId, TextCmd};
+use crate::out::drawlist::{Recorder, Renderer as _};
 use crate::pacer::{Pacer, Tick};
 use crate::platform::{AppHost, Storage};
 use crate::render::gfx::Gfx;
-use crate::settings::Settings;
+use crate::settings::{InputScript, Settings};
 use crate::sources::GameData;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -38,7 +41,9 @@ struct Running {
     pacer: Pacer,
     settings: Settings,
     wake: Option<Instant>,
-    text_tex: Option<TexId>,
+    manager: AnmManager,
+    title: TitleScreen,
+    input_script: Option<InputScript>,
 }
 
 enum Shell {
@@ -94,9 +99,37 @@ async fn load(
     });
     audio.init_bgm(&data.archive, data.bgm_path.clone());
     audio.load_se(&data.archive);
+    audio.set_volumes(session.config.music_volume, session.config.sfx_volume);
     audio.ensure_started();
     session.bgm_tracks = audio.bgm_track_count();
 
+    let mut rec = Recorder::new();
+    let mut manager = AnmManager::new();
+    for (slot, path) in [
+        (TEXT_ANM_SLOT, "text.anm"),
+        (TITLE_ANM_SLOT, "title01.anm"),
+        (RESULT_TEXT_ANM_SLOT, "resulttext.anm"),
+    ] {
+        let bytes = data.read(path).map_err(anyhow::Error::msg)?;
+        manager
+            .load_anm(slot, path, &bytes, &data.archive, &mut rec)
+            .map_err(|e| anyhow::anyhow!("load {path}: {e:#}"))?;
+    }
+    let title_bytes = data.read("title/title00.png").map_err(anyhow::Error::msg)?;
+    manager
+        .load_surface(0, "title/title00.png", &title_bytes, &mut rec)
+        .map_err(|e| anyhow::anyhow!("load title surface: {e:#}"))?;
+    let mut title = TitleScreen::new();
+    title.setup_after_anm(&mut manager, &mut session.rng);
+    title.loaded_surface = Some("title/title00.png");
+
+    let input_script = settings.input.as_deref().and_then(|s| {
+        let parsed = InputScript::parse(s);
+        if parsed.is_none() {
+            log::warn!("TH09_INPUT={s}: invalid scripted input; ignored");
+        }
+        parsed
+    });
     let mut gfx = Gfx::new(window.clone(), display).await?;
     gfx.set_font(settings.font.as_deref());
 
@@ -107,11 +140,13 @@ async fn load(
         host: AppHost::new(Storage::new(settings.save_dir.clone())),
         audio,
         gfx,
-        rec: Recorder::new(),
+        rec,
         pacer: Pacer::new(settings.turbo),
         settings,
         wake: None,
-        text_tex: None,
+        manager,
+        title,
+        input_script,
     }))
 }
 
@@ -143,6 +178,10 @@ impl ApplicationHandler<UserEvent> for App {
     fn user_event(&mut self, el: &ActiveEventLoop, ev: UserEvent) {
         match ev {
             UserEvent::Ready(mut r) => {
+                let fullscreen = r.session.config.windowed == 0;
+                r.window
+                    .set_fullscreen(fullscreen.then_some(Fullscreen::Borderless(None)));
+                self.fullscreen = fullscreen;
                 r.pacer.start(Instant::now());
                 self.window().request_redraw();
                 self.shell = Shell::Running(r);
@@ -270,25 +309,66 @@ fn frame(r: &mut Running) -> Frame {
         }
     };
     for _ in 0..per_draw {
-        let raw = r.host.poll_input();
-        r.session.tick(&raw);
-        if r.session.shared_was_pressed(crate::core::input::SHOT) {
-            // Use the audio field so the pure-Rust oxisound-pulse path is
-            // exercised even on the boot status screen.
-            r.audio.play_se(0, 0, None);
+        let mut raw = r.host.poll_input();
+        if let Some(script) = &r.input_script {
+            raw.keys |= script.keys_at(r.session.frame);
         }
-        if r.session.quit {
-            return Frame::Exit;
+        r.session.tick(&raw);
+        let mut events = Vec::new();
+        {
+            let Session {
+                config,
+                score,
+                rng,
+                inputs,
+                ..
+            } = &mut r.session;
+            r.title.update(
+                &mut r.manager,
+                inputs.shared(),
+                config,
+                score,
+                rng,
+                &mut r.rec,
+                &mut events,
+            );
+        }
+        for ev in events {
+            match ev {
+                TitleEvent::PlaySe { id, pan } => r.audio.play_se(id, pan, None),
+                TitleEvent::PlayMusic(id) => {
+                    if r.session.config.music_mode == 1 {
+                        r.audio.play_music_id(id);
+                    } else if r.session.config.music_mode == 2 {
+                        log::info!("MIDI mode selected; track {id} not rendered yet");
+                    }
+                }
+                TitleEvent::StopMusic => r.audio.stop_bgm(),
+                TitleEvent::LoadSurface(name) => match r.data.read(name) {
+                    Ok(bytes) => {
+                        if let Err(e) = r.manager.load_surface(0, name, &bytes, &mut r.rec) {
+                            log::warn!("surface {name}: {e:#}");
+                        }
+                    }
+                    Err(e) => log::warn!("surface {name}: {e}"),
+                },
+                TitleEvent::VolumesChanged { bgm, sfx } => r.audio.set_volumes(bgm, sfx),
+                TitleEvent::FullscreenChanged(fullscreen) => {
+                    r.window
+                        .set_fullscreen(fullscreen.then_some(Fullscreen::Borderless(None)));
+                }
+                TitleEvent::Quit => return Frame::Exit,
+            }
         }
     }
     let size = r.window.inner_size();
     r.gfx.resize(size.width, size.height);
-    if r
+    let capture = r
         .settings
         .shot
-        .is_some_and(|frame| r.session.frame >= frame)
-    {
-        draw_boot_screen(r);
+        .is_some_and(|frame| r.session.frame >= frame);
+    r.title.draw(&r.manager, &mut r.rec);
+    if capture {
         let image = r.gfx.capture(&mut r.rec, None);
         let path = r
             .settings
@@ -301,7 +381,6 @@ fn frame(r: &mut Running) -> Frame {
         }
         return Frame::Exit;
     }
-    draw_boot_screen(r);
     r.rec.present();
     r.gfx.submit(&mut r.rec);
     r.window.request_redraw();
@@ -343,71 +422,6 @@ fn game_event(el: &ActiveEventLoop, r: &mut Running, window: &Arc<Window>, ev: &
         },
         _ => {}
     }
-}
-
-fn draw_boot_screen(r: &mut Running) {
-    let tex = match r.text_tex {
-        Some(t) => t,
-        None => {
-            let zeros = vec![0u8; (SCREEN_W as usize) * (SCREEN_H as usize) * 4];
-            let t = r.rec.create_texture(SCREEN_W as u32, SCREEN_H as u32, &zeros);
-            r.text_tex = Some(t);
-            t
-        }
-    };
-    r.rec.rect(0.0, 0.0, SCREEN_W, SCREEN_H, [9, 22, 28, 255]);
-    r.rec.rect(24.0, 20.0, SCREEN_W - 48.0, 4.0, [90, 200, 150, 255]);
-    let inputs = r.session.inputs.shared();
-    let lines = [
-        "東方花映塚 ～ Phantasmagoria of Flower View".to_owned(),
-        "th09-rs - pure safe Rust 2024 / Wayland / Vulkan / oxisound-pulse".to_owned(),
-        format!(
-            "assets: th09.dat OK ({} entries), thbgm.dat: {}",
-            r.data.archive.entries().len(),
-            if r.data.has_bgm_dat() { "OK" } else { "absent" }
-        ),
-        format!(
-            "config: music={} difficulty={} windowed={} vol={}/{}",
-            r.session.config.music_mode,
-            r.session.config.difficulty,
-            r.session.config.windowed,
-            r.session.config.music_volume,
-            r.session.config.sfx_volume
-        ),
-        format!(
-            "score: records={} bgm tracks={} frame={} rng={:#06x}",
-            r.session.score.title_table.len(),
-            r.session.bgm_tracks,
-            r.session.frame,
-            r.session.rng.get_seed()
-        ),
-        format!(
-            "input live={:#06x} history={:#06x} pressed={:#06x} held={:?}",
-            inputs.current_input,
-            inputs.history_current,
-            inputs.history_pressed,
-            inputs.history_current != 0
-        ),
-        "status: platform + formats + input + ANM VM + STD script; gameplay pending".to_owned(),
-    ];
-    let mut y = 44u32;
-    for (i, line) in lines.iter().enumerate() {
-        let color = if i == 0 { [255, 235, 180] } else { [220, 245, 235] };
-        let size = if i == 0 { 24 } else { 15 };
-        r.rec.text(TextCmd {
-            dst: tex,
-            y,
-            w: SCREEN_W as u32,
-            size,
-            text: sjis::encode(line),
-            color,
-            x: 28.0,
-            edge: SCREEN_W,
-            outline: 2,
-        });
-        y += size + 9;
-    }
-    r.rec.image(tex, 0.0, 0.0);
 }
 
 fn is_fullscreen_key(alt: bool, key: PhysicalKey) -> bool {

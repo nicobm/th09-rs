@@ -6,8 +6,10 @@ required archives: `th09.dat` and `thbgm.dat`. The original `th09.exe` is never
 required.
 
 > **Status:** the full game loop is still being translated. Today the binary
-> boots the complete native pipeline, loads your assets/config/score/BGM/SFX,
-> and shows a diagnostic status screen. It is not yet possible to play a match.
+> loads your assets/config/score/BGM/SFX and runs the real-asset title screen
+> (start menu + Options subscreen, with BGM/SFX and menu VM animations). Menu
+> entries whose subscreens are not translated yet do not progress; it is not yet
+> possible to play a match.
 
 ## Install
 
@@ -52,13 +54,13 @@ entries and oversized files are rejected.
 Saves, logs and `replay/` live in the resolved game data directory. There is no
 `port.cfg`, no custom key-remap settings menu and no update/network code.
 
-## Controls (boot screen and wired input pipeline)
+## Controls (title screen and wired input pipeline)
 
 | Action | Primary (WASD + JKLI) | Classic alternatives |
 | :--- | :--- | :--- |
 | Move | `W` / `A` / `S` / `D` | Arrow keys, Numpad `8`/`2`/`4`/`6` |
-| Shoot / Confirm | `J` | `Z` |
-| Bomb / Cancel | `K` | `X` |
+| Shoot / Confirm | `J` | `Z`, `Enter` |
+| Bomb / Cancel | `K` | `X`, `Esc` |
 | Focus | `L` | Left/Right Shift |
 | Skip | `I` | Left/Right Ctrl |
 | Pause / Menu | `Esc` | — |
@@ -66,7 +68,11 @@ Saves, logs and `replay/` live in the resolved game data directory. There is no
 | Reset | `R` | — |
 | TH09 extra keys | `Q`, `S`, `P`/`Home`, `D` | same |
 | Fullscreen | `F11` or `Alt+Enter` | — |
-| Quit boot screen | `Esc` or `Q` | — |
+
+Title menu: Up/Down moves the cursor; Z/J/Enter confirms; X/K/Esc cancels.
+Options uses Left/Right to change values and writes changes to `th09.cfg` on
+exit. In Options, cancel jumps to the Quit row; press cancel again to return to
+the main menu. Main-menu Quit exits the application.
 
 Gamepads: two Linux `/dev/input/js*` controllers are supported with an Xbox
 layout (left stick + D-pad move, A shoot, B bomb, RB focus, X skip, Start
@@ -83,8 +89,8 @@ menu/pause). No `libudev` or external gamepad library is used.
 | `TH09_NO_GAMEPAD=1` | Do not scan `/dev/input/js*` |
 | `TH09_SEED=<u16>` | Fix the RNG boot seed |
 | `TH09_TURBO=<n>` | Run `n` logic frames per drawn frame without pacing |
-| `TH09_INPUT=<script>` | Reserved scripted-input switch (field parsed; wiring next milestone) |
-| `TH09_SHOT=<frame>` | Render the diagnostic frame at `<frame>` to `TH09_SHOT_PATH` (default `/tmp/th09_shot.png`) and exit; captures the app's own 640×480 framebuffer, not the desktop |
+| `TH09_INPUT=<script>` | Scripted debug input: semicolon-separated `FRAME[-END]:KEYS_HEX` entries added to the host poll on those logic frames (e.g. `10:20;12:20;22:1000` for Down Down Enter); disables save-on-exit while active |
+| `TH09_SHOT=<frame>` | Render the current game frame at `<frame>` to `TH09_SHOT_PATH` (default `/tmp/th09_shot.png`) and exit; captures the app's own 640×480 framebuffer, not the desktop |
 | `TH09_SHOT_PATH=<file>` | PNG output path for `TH09_SHOT` |
 | `RUST_LOG=debug` | Verbose log (`th09.log` records warnings and errors) |
 

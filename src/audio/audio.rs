@@ -192,6 +192,7 @@ struct Mixer {
     generation: u32,
     out_rate: f64,
     volume: f32,
+    sfx_volume: f32,
     stopped: bool,
 }
 
@@ -204,6 +205,7 @@ impl Mixer {
                 _ => (0.0, 0.0),
             };
             let (mut l, mut r) = (l * self.volume, r * self.volume);
+            let sfx_volume = self.sfx_volume;
             for vc in self.voices.iter_mut().filter(|v| v.playing) {
                 let Some(w) = &vc.wave else { continue };
                 let i = vc.pos as usize;
@@ -215,8 +217,8 @@ impl Mixer {
                 let b = w.samples[(i + 1).min(w.samples.len() - 1)];
                 let t = (vc.pos - i as f64) as f32;
                 let s = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
-                l += s[0] * vc.gain[0];
-                r += s[1] * vc.gain[1];
+                l += s[0] * vc.gain[0] * sfx_volume;
+                r += s[1] * vc.gain[1] * sfx_volume;
                 vc.pos += w.rate / self.out_rate;
             }
             let _ = k;
@@ -251,6 +253,7 @@ impl Audio {
     pub fn new(cfg: AudioConfig) -> Self {
         let mixer = Arc::new(Mutex::new(Mixer {
             volume: 1.0,
+            sfx_volume: 1.0,
             out_rate: BGM_RATE,
             voices: vec![Voice::default(); 54],
             ..Default::default()
@@ -275,6 +278,13 @@ impl Audio {
             Ok(data) => self.tracks = thbgm::parse_fmt(&data),
             Err(e) => log::warn!("bgm/thbgm.fmt: {e}"),
         }
+    }
+
+    /// Apply the 0..100 BGM/SFX volume settings from `GameConfiguration`.
+    pub fn set_volumes(&mut self, bgm: u8, sfx: u8) {
+        let mut m = lock(&self.mixer);
+        m.volume = f32::from(bgm.min(100)) / 100.0;
+        m.sfx_volume = f32::from(sfx.min(100)) / 100.0;
     }
 
     pub fn bgm_track_count(&self) -> usize {
@@ -558,6 +568,7 @@ mod tests {
 
         let mut mixer = Mixer {
             volume: 1.0,
+            sfx_volume: 1.0,
             out_rate: 44100.0,
             voices: vec![Voice::default(); 54],
             ..Default::default()

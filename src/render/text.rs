@@ -18,10 +18,13 @@ pub const FONT_PATHS: &[&str] = &[
     "/usr/share/fonts/opentype/noto/NotoSansCJK-Medium.ttc",
     "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
     "/usr/share/fonts/google-noto-cjk/NotoSansCJK-Regular.ttc",
-    "/usr/share/fonts/google-noto-sans-cjk-vf-fonts/NotoSansCJK-VF.ttc",
-    "/usr/share/fonts/google-noto-serif-cjk-vf-fonts/NotoSerifCJK-VF.ttc",
+    "/usr/share/fonts/wqy-microhei-fonts/wqy-microhei.ttc",
+    "/usr/share/fonts/google-droid-sans-fonts/DroidSansJapanese.ttf",
     "/usr/share/fonts/droid/DroidSansJapanese.ttf",
     "/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf",
+    "/usr/share/fonts/google-droid-sans-fonts/DroidSansFallbackFull.ttf",
+    "/usr/share/fonts/google-noto-sans-cjk-vf-fonts/NotoSansCJK-VF.ttc",
+    "/usr/share/fonts/google-noto-serif-cjk-vf-fonts/NotoSerifCJK-VF.ttc",
 ];
 
 // A parsed face; system fonts borrow the process-wide bytes.
@@ -246,12 +249,14 @@ impl Px {
     }
 }
 
-// Post-pass 0x43F31C (10 §6 step 4): alpha 0 → colour 0; alpha 1 → vertical gradient in 5-bit integer arithmetic.
-// c / N are byte offsets in the 1024-pixel-row DIB over the region rows 0 … h−1 (exact for the 512-wide text
-// textures; a narrower strip gets the left part of that region).
-fn gradient(dib: &mut [Px], w: usize, h: usize, flag: bool) {
+// `TextHelper::InvertAlpha` 0x436... (TH09 TextHelperSurface.cpp): alpha 0 becomes transparent
+// (colour 0); alpha 1 keeps its colour.  Gentle colour falloff only runs for the
+// shadowless text path (outlineColor == 0xffffffff): channels are reduced in 5-bit
+// integer arithmetic by `linear_pixel / (row * h) / 4`, with red (or blue when
+// blue > red) and green adjusted.
+fn gradient(dib: &mut [Px], w: usize, h: usize, gentle: bool) {
     let row = DIB_W;
-    let n = (2 * row * h) as u32;
+    let region_pixels = (row * h) as u32;
     for y in 0..h {
         for x in 0..w {
             let p = &mut dib[y * w + x];
@@ -259,18 +264,21 @@ fn gradient(dib: &mut [Px], w: usize, h: usize, flag: bool) {
                 p.rgb = [0; 3];
                 continue;
             }
-            let c = (2 * (y * row + x)) as u32;
+            if !gentle {
+                continue;
+            }
+            let offset = (y * row + x) as u32;
             let [r, g, b] = &mut p.rgb;
-            if *b > *r {
-                let d = if flag { 4 } else { 2 };
-                *b -= *b * c / n / d;
-                *g -= *g * c / n / d;
-            } else if flag {
-                *r -= *r * c / n / 4;
-                *g -= *g * c / n / 4;
+            if *r >= *b {
+                let nr = *r - *r * offset / region_pixels / 4;
+                let ng = *g - *g * offset / region_pixels / 4;
+                *r = if nr >= 0x20 { 0x1F } else { nr };
+                *g = if ng >= 0x20 { 0x1F } else { ng };
             } else {
-                *r -= *r * c * 2 / n / 3;
-                *g -= *g * c * 2 / n / 3;
+                let nb = *b - *b * offset / region_pixels / 4;
+                let ng = *g - *g * offset / region_pixels / 4;
+                *b = if nb >= 0x20 { 0x1F } else { nb };
+                *g = if ng >= 0x20 { 0x1F } else { ng };
             }
             p.rgb = p.rgb.map(|v| v.min(31));
         }
@@ -362,7 +370,8 @@ mod tests {
         }
     }
 
-    // 10 §6 step 4: gradient on opaque pixels only; B > R loses up to ½ of B and G at the region bottom.
+    // TH09 InvertAlpha: alpha 0 pixels clear; normal text keeps full colour; gentle
+    // falloff only applies when requested and reduces the dominant channel + green.
     #[test]
     fn gradient_rows() {
         let (w, h) = (1024, 36);
@@ -380,8 +389,13 @@ mod tests {
         gradient(&mut dib, w, h, false);
         assert_eq!(dib[0].rgb, [31; 3]);
         assert_eq!(dib[1].rgb, [0; 3]);
-        assert_eq!(dib[(h - 1) * w].rgb, [0, 16, 16]);
-        assert_eq!(dib[(h - 1) * w + 1].rgb, [11, 11, 0]);
+        assert_eq!(dib[(h - 1) * w].rgb, [0, 31, 31]);
+        assert_eq!(dib[(h - 1) * w + 1].rgb, [31, 31, 0]);
+        let mut gentle = dib.clone();
+        gradient(&mut gentle, w, h, true);
+        assert_eq!(gentle[0].rgb, [31; 3]);
+        assert_eq!(gentle[(h - 1) * w].rgb, [0, 24, 24]);
+        assert_eq!(gentle[(h - 1) * w + 1].rgb, [24, 24, 0]);
     }
 }
 

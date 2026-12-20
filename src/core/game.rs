@@ -32,8 +32,6 @@ pub struct Session {
     pub stage_script: StageScriptState,
     pub frame: u64,
     pub game_mode: GameMode,
-    /// Set when the boot diagnostic asks the host to exit.
-    pub quit: bool,
     pub last_events: Vec<StageScriptEvent>,
     pub bgm_tracks: usize,
 }
@@ -49,7 +47,6 @@ impl Session {
             stage_script: StageScriptState::default(),
             frame: 0,
             game_mode: GameMode::Story,
-            quit: false,
             last_events: Vec::new(),
             bgm_tracks: 0,
         }
@@ -125,9 +122,6 @@ impl Session {
             self.inputs.copy_shared_live_to_sides();
         }
         self.capture_history();
-        if self.shared_was_pressed(PAUSE) || self.shared_is_held(KEY_Q) {
-            self.quit = true;
-        }
         self.frame = self.frame.wrapping_add(1);
     }
 }
@@ -154,13 +148,14 @@ mod tests {
     }
 
     #[test]
-    fn shared_escape_requests_quit() {
+    fn shared_menu_input_reaches_history() {
         let mut s = Session::new(GameConfig::initialize(), ScoreData::default(), 2);
         let raw = RawInput {
-            keys: PAUSE,
+            keys: SHOT | ENTER,
             ..Default::default()
         };
         s.tick(&raw);
-        assert!(s.quit);
+        assert_eq!(s.inputs.shared().current_input & (SHOT | ENTER), SHOT | ENTER);
+        assert_eq!(s.inputs.shared().word_06 & (SHOT | ENTER), SHOT | ENTER);
     }
 }

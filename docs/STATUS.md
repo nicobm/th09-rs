@@ -1,6 +1,6 @@
 # Status
 
-Milestone M0 — **translation foundation** (current tree).
+Milestone M0 — **translation foundation** + M1 title start/options slice (current tree).
 
 ## Complete and tested
 
@@ -40,22 +40,37 @@ Milestone M0 — **translation foundation** (current tree).
       Linux gamepads, WASD+JKLI + classic keyboard map.
 - [x] RNG, ZunTimer (speed slow-mode + volatile 0x20 restore), priority chain,
       Float2/Float3/Angle/D3dColor, pinned `libm` fmath (incl. AMD rsqrt table).
-- [x] Boot diagnostic screen loading assets/config/score/BGM/SFX and showing
-      live input/pipeline state.
-- [x] 86 unit tests + 12 CLI integration tests = 98 passing; clippy clean.
+- [x] `AnmManager` runtime: slot loading (`text.anm`, `title01.anm`,
+      `resulttext.anm`), THTX/empty-`@`/external-image textures, loaded sprite
+      scaling, script-array execution/interrupt dispatch, `DrawNoRotation` and
+      `Draw2D` quads with frndint half-pixel rounding, and `DrawTextLeft` /
+      `DrawTextCentered` strip rendering through `Raster`.
+- [x] `TitleScreen` start menu (all 223 title VMs, help text, selected/locked
+      animations, BGM/SE events, quit flow) and Options subscreen (starting
+      lives, color depth, BGM mode, BGM/SFX volume with live mixer gain,
+      fullscreen/windowed, reset defaults, key-config navigation stub, back/quit,
+      `configSnapshot` change detection).
+- [x] Scripted debug input (`TH09_INPUT`) wired to the host poll.
+- [x] Text rasteriser updated to TH09 `TextHelper` semantics (gentle falloff
+      only for the shadowless path) and CJK font fallback order prefers static
+      Regular faces (WenQuanYi / Droid) over Thin-default Noto VF.
+- [x] 89 unit tests + 12 CLI integration tests = 101 passing; clippy clean.
 - [x] Smoke-tested against a user-supplied Japanese v1.50a ZIP
       (`th09.dat` SHA-256 `73a344a2...5ea0`, `thbgm.dat` present): `verify`
       accepts it; `inspect_assets` parses all 256 archive entries — 59 ANM
       (870 entries, 1818 scripts), 17 ECL, 15 STD (661 instructions), 30 MSG
       (6,222 table entries), 19 `thbgm.fmt` tracks and all 3 demo replays —
-      cleanly; boot screen renders its 640×480 RGBA frame with real assets and
-      `TH09_SHOT` capture; `th09.cfg` is written on exit.
+      cleanly; title and Options screens render 640×480 RGBA frames from real
+      `title01.anm`/`text.anm`/`title00.png` with `TH09_SHOT` capture, and
+      scripted `TH09_INPUT` navigates into Options. `th09.cfg` is written on
+      exit.
 
 ## Next milestones
 
-1. **M1 — Title/menu + game manager setup:** title screen state machine,
-   options/key config, result/music room scaffolding, `GameManager` dual-side
-   states, stage setup/threads, `Supervisor` state machine, replay manager
+1. **M1 — Title/menu + game manager setup (in progress):** finish title
+   subscreens (difficulty/mode/character select, key config, replay menu,
+   music room, result view/name entry), `GameManager` dual-side states, stage
+   setup/threads, `Supervisor` state machine, replay manager
    (`RecordInputAndFps`, `PlaybackInputAndFps`), score.dat save flow.
 2. **M2 — ECL VM + stage/enemy runtime:** full 187-opcode `EclManager::RunEcl`
    dispatch, `EnemyManager` pools (128+1 per side), timelines, spawn/schedule,
