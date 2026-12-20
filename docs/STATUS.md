@@ -32,6 +32,15 @@ Milestone M0 — **translation foundation** + M1 title menus/selection slice (cu
       layout (subroutine count then timeline count; timeline data offsets
       precede code subroutine offsets), instruction prefix, opcode-name table
       1–187 and operand IDs.
+- [x] `core::ecl_vm`: `EclManager::RunEcl` timing loop, instruction time/
+      difficulty-mask gating, EclManager::InitializeSubroutine calls, control/
+      arithmetic opcodes 1–53 (SET/JUMP/JUMP_DEC, int/float assignment and
+      arithmetic with wrapping/signed division, random sign, sin/cos/angle/
+      polar/distance/normalize, interpolation apply/install, 12 comparisons,
+      CALL/RETURN call-stack contexts and pending subroutine entry), operand
+      read/write helpers with script-image literal writeback, EclFile
+      set_arg_u32, and post-dispatch interpolation slot ticking/easing/
+      position-velocity extraction.
 - [x] `core::ecl_runtime`: EclContext/EclInterpolationSlot/EclRuntime state,
       EclManager::InitializeSubroutine, ResolveInt/ResolveFloat over all
       operand IDs (local/enemy/call/extra/shared banks, positions, movement,
@@ -108,7 +117,7 @@ Milestone M0 — **translation foundation** + M1 title menus/selection slice (cu
 - [x] Text rasteriser updated to TH09 `TextHelper` semantics (gentle falloff
       only for the shadowless path) and CJK font fallback order prefers static
       Regular faces (WenQuanYi / Droid) over Thin-default Noto VF.
-- [x] 107 unit tests + 12 CLI integration tests = 119 passing; clippy clean.
+- [x] 112 unit tests + 12 CLI integration tests = 124 passing; clippy clean.
 - [x] Smoke-tested against a user-supplied Japanese v1.50a ZIP
       (`th09.dat` SHA-256 `73a344a2...5ea0`, `thbgm.dat` present): `verify`
       accepts it; `inspect_assets` parses all 256 archive entries — 59 ANM
@@ -125,8 +134,9 @@ Milestone M0 — **translation foundation** + M1 title menus/selection slice (cu
    translated; next are `GameManager` dual-side states, stage setup/threads,
    `Supervisor` state machine and replay manager (`RecordInputAndFps`,
    `PlaybackInputAndFps`, including wiring the Replay save event to it).
-2. **M2 — ECL VM + stage/enemy runtime:** full 187-opcode `EclManager::RunEcl`
-   dispatch on top of the translated context/operand/interpolation runtime, `EnemyManager` pools (128+1 per side), timelines, spawn/schedule,
+2. **M2 — ECL VM + stage/enemy runtime:** remaining `EclManager::RunEcl`
+   families (movement 54–85, remote/spawn 86–95, bullet/laser 96–123,
+   state/effects 124–187) on top of the control/arithmetic VM core, `EnemyManager` pools (128+1 per side), timelines, spawn/schedule,
    bullets/lasers/Etama controller, collision, effects.
 3. **M3 — Player + PvP:** player movement/shots/options, SHT parser, charge
    attack, 27 ExAttack families, CardAttack, items, round/HUD state, rewards,

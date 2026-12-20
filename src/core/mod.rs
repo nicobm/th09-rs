@@ -10,6 +10,7 @@ pub mod background;
 pub mod chain;
 pub mod config;
 pub mod ecl_runtime;
+pub mod ecl_vm;
 pub mod fmath;
 pub mod game;
 pub mod game_manager;

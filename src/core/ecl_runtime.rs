@@ -89,10 +89,19 @@ impl Default for EclContext {
 #[derive(Clone, Debug, PartialEq)]
 pub struct EclRuntime {
     pub context: EclContext,
+    pub call_stack: [EclContext; ECL_MAIN_CALL_STACK_CAPACITY],
+    pub active_call_depth: i16,
+    pub main_call_depth: i16,
+    pub pending_subroutine_id: i16,
+    pub difficulty_override: u8,
+    pub primary_flags: u32,
+    pub subroutine_slots: [i16; 32],
     pub int_variables: [i32; 8],
     pub float_variables: [f32; 8],
     pub position: Float3,
     pub world_position: Float3,
+    pub position_offset: Float3,
+    pub velocity: Float3,
     pub movement_origin: Float3,
     pub movement_delta_floats: [f32; 3],
     pub displacement_floats: [f32; 3],
@@ -122,10 +131,19 @@ impl Default for EclRuntime {
     fn default() -> Self {
         Self {
             context: EclContext::default(),
+            call_stack: std::array::from_fn(|_| EclContext::default()),
+            active_call_depth: 0,
+            main_call_depth: 0,
+            pending_subroutine_id: -1,
+            difficulty_override: 0,
+            primary_flags: 0,
+            subroutine_slots: [0; 32],
             int_variables: [0; 8],
             float_variables: [0.0; 8],
             position: Float3::default(),
             world_position: Float3::default(),
+            position_offset: Float3::default(),
+            velocity: Float3::default(),
             movement_origin: Float3::default(),
             movement_delta_floats: [0.0; 3],
             displacement_floats: [0.0; 3],
@@ -175,6 +193,52 @@ fn distance_to_player(player_position: Float3, target: Float3) -> f32 {
 
 fn side_category(secondary_flags: u32) -> u32 {
     (secondary_flags >> 10) & 3
+}
+
+/// Destination of `ResolveIntLValue`; `Literal` writes back into the script
+/// operand word itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EclIntLvalue {
+    LocalInt(usize),
+    EnemyInt(usize),
+    CallInt(usize),
+    ExtraInt(usize),
+    Difficulty,
+    RankLevel,
+    BossTimer,
+    Life,
+    ItemDropType,
+    Score,
+    SharedInt(usize),
+    Literal,
+}
+
+/// Destination of `ResolveFloatLValue`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EclFloatLvalue {
+    LocalFloat(usize),
+    EnemyFloat(usize),
+    CallFloat(usize),
+    EnemyPositionX,
+    EnemyPositionY,
+    EnemyPositionZ,
+    PlayerPositionX,
+    PlayerPositionY,
+    PlayerPositionZ,
+    ExtraFloat(usize),
+    SharedFloat(usize),
+    MovementOriginX,
+    MovementOriginY,
+    MovementOriginZ,
+    MovementDelta(usize),
+    MovementAngle,
+    AngularVelocity,
+    Speed,
+    Acceleration,
+    OrbitRadius,
+    OrbitAngle,
+    OrbitAngularVelocity,
+    Literal,
 }
 
 impl EclRuntime {
@@ -387,32 +451,19 @@ impl EclRuntime {
         parameter_mask: u16,
         operand_index: i32,
     ) -> &'a mut i32 {
-        if !operand_mask_active(parameter_mask, operand_index) {
-            return raw_value;
-        }
-        match *raw_value {
-            LOCAL_INT_0..=LOCAL_INT_7 => {
-                &mut self.context.int_variables_1c[(*raw_value - LOCAL_INT_0) as usize]
-            }
-            ENEMY_INT_0..=ENEMY_INT_7 => {
-                &mut self.int_variables[(*raw_value - ENEMY_INT_0) as usize]
-            }
-            CALL_INT_0..=CALL_INT_3 => {
-                &mut self.context.int_variables_74[(*raw_value - CALL_INT_0) as usize]
-            }
-            EXTRA_INT_0..=EXTRA_INT_3 => {
-                &mut self.context.int_variables_5c[(*raw_value - EXTRA_INT_0) as usize]
-            }
-            DIFFICULTY => &mut game_manager.difficulty,
-            GAME_MANAGER_VALUE_B4 => &mut game_manager.rank_level,
-            BOSS_TIMER => &mut self.boss_timer.current,
-            LIFE => &mut self.life,
-            ITEM_DROP_TYPE => &mut self.item_drop_type,
-            ENEMY_VALUE_2E54 => &mut self.score,
-            SHARED_INT_0..=SHARED_INT_3 => {
-                &mut self.shared_ints[(*raw_value - SHARED_INT_0) as usize]
-            }
-            _ => raw_value,
+        match Self::int_lvalue_target(*raw_value, parameter_mask, operand_index) {
+            EclIntLvalue::LocalInt(i) => &mut self.context.int_variables_1c[i],
+            EclIntLvalue::EnemyInt(i) => &mut self.int_variables[i],
+            EclIntLvalue::CallInt(i) => &mut self.context.int_variables_74[i],
+            EclIntLvalue::ExtraInt(i) => &mut self.context.int_variables_5c[i],
+            EclIntLvalue::Difficulty => &mut game_manager.difficulty,
+            EclIntLvalue::RankLevel => &mut game_manager.rank_level,
+            EclIntLvalue::BossTimer => &mut self.boss_timer.current,
+            EclIntLvalue::Life => &mut self.life,
+            EclIntLvalue::ItemDropType => &mut self.item_drop_type,
+            EclIntLvalue::Score => &mut self.score,
+            EclIntLvalue::SharedInt(i) => &mut self.shared_ints[i],
+            EclIntLvalue::Literal => raw_value,
         }
     }
 
@@ -424,46 +475,209 @@ impl EclRuntime {
         parameter_mask: u16,
         operand_index: i32,
     ) -> &'a mut f32 {
-        if !operand_mask_active(parameter_mask, operand_index) {
-            return raw_value;
+        match Self::float_lvalue_target(*raw_value, parameter_mask, operand_index) {
+            EclFloatLvalue::LocalFloat(i) => &mut self.context.float_variables_3c[i],
+            EclFloatLvalue::EnemyFloat(i) => &mut self.float_variables[i],
+            EclFloatLvalue::CallFloat(i) => &mut self.context.float_variables_84[i],
+            EclFloatLvalue::EnemyPositionX => &mut self.position.x,
+            EclFloatLvalue::EnemyPositionY => &mut self.position.y,
+            EclFloatLvalue::EnemyPositionZ => &mut self.position.z,
+            EclFloatLvalue::PlayerPositionX => &mut self.side_player_position.x,
+            EclFloatLvalue::PlayerPositionY => &mut self.side_player_position.y,
+            EclFloatLvalue::PlayerPositionZ => &mut self.side_player_position.z,
+            EclFloatLvalue::ExtraFloat(i) => &mut self.context.float_variables_6c[i],
+            EclFloatLvalue::SharedFloat(i) => &mut self.shared_floats[i],
+            EclFloatLvalue::MovementOriginX => &mut self.movement_origin.x,
+            EclFloatLvalue::MovementOriginY => &mut self.movement_origin.y,
+            EclFloatLvalue::MovementOriginZ => &mut self.movement_origin.z,
+            EclFloatLvalue::MovementDelta(i) => &mut self.movement_delta_floats[i],
+            EclFloatLvalue::MovementAngle => &mut self.movement_angle,
+            EclFloatLvalue::AngularVelocity => &mut self.angular_velocity,
+            EclFloatLvalue::Speed => &mut self.speed,
+            EclFloatLvalue::Acceleration => &mut self.acceleration,
+            EclFloatLvalue::OrbitRadius => &mut self.orbit_radius,
+            EclFloatLvalue::OrbitAngle => &mut self.orbit_angle,
+            EclFloatLvalue::OrbitAngularVelocity => &mut self.orbit_angular_velocity,
+            EclFloatLvalue::Literal => raw_value,
         }
-        let id = *raw_value as i32;
+    }
+
+    /// Classify an integer destination operand.
+    pub fn int_lvalue_target(
+        raw_value: i32,
+        parameter_mask: u16,
+        operand_index: i32,
+    ) -> EclIntLvalue {
+        if !operand_mask_active(parameter_mask, operand_index) {
+            return EclIntLvalue::Literal;
+        }
+        match raw_value {
+            LOCAL_INT_0..=LOCAL_INT_7 => {
+                EclIntLvalue::LocalInt((raw_value - LOCAL_INT_0) as usize)
+            }
+            ENEMY_INT_0..=ENEMY_INT_7 => {
+                EclIntLvalue::EnemyInt((raw_value - ENEMY_INT_0) as usize)
+            }
+            CALL_INT_0..=CALL_INT_3 => {
+                EclIntLvalue::CallInt((raw_value - CALL_INT_0) as usize)
+            }
+            EXTRA_INT_0..=EXTRA_INT_3 => {
+                EclIntLvalue::ExtraInt((raw_value - EXTRA_INT_0) as usize)
+            }
+            DIFFICULTY => EclIntLvalue::Difficulty,
+            GAME_MANAGER_VALUE_B4 => EclIntLvalue::RankLevel,
+            BOSS_TIMER => EclIntLvalue::BossTimer,
+            LIFE => EclIntLvalue::Life,
+            ITEM_DROP_TYPE => EclIntLvalue::ItemDropType,
+            ENEMY_VALUE_2E54 => EclIntLvalue::Score,
+            SHARED_INT_0..=SHARED_INT_3 => {
+                EclIntLvalue::SharedInt((raw_value - SHARED_INT_0) as usize)
+            }
+            _ => EclIntLvalue::Literal,
+        }
+    }
+
+    pub fn read_int_target(&self, game_manager: &GameManagerState, target: EclIntLvalue) -> i32 {
+        match target {
+            EclIntLvalue::LocalInt(i) => self.context.int_variables_1c[i],
+            EclIntLvalue::EnemyInt(i) => self.int_variables[i],
+            EclIntLvalue::CallInt(i) => self.context.int_variables_74[i],
+            EclIntLvalue::ExtraInt(i) => self.context.int_variables_5c[i],
+            EclIntLvalue::Difficulty => game_manager.difficulty,
+            EclIntLvalue::RankLevel => game_manager.rank_level,
+            EclIntLvalue::BossTimer => self.boss_timer.current,
+            EclIntLvalue::Life => self.life,
+            EclIntLvalue::ItemDropType => self.item_drop_type,
+            EclIntLvalue::Score => self.score,
+            EclIntLvalue::SharedInt(i) => self.shared_ints[i],
+            EclIntLvalue::Literal => 0,
+        }
+    }
+
+    pub fn write_int_target(
+        &mut self,
+        game_manager: &mut GameManagerState,
+        target: EclIntLvalue,
+        value: i32,
+    ) {
+        match target {
+            EclIntLvalue::LocalInt(i) => self.context.int_variables_1c[i] = value,
+            EclIntLvalue::EnemyInt(i) => self.int_variables[i] = value,
+            EclIntLvalue::CallInt(i) => self.context.int_variables_74[i] = value,
+            EclIntLvalue::ExtraInt(i) => self.context.int_variables_5c[i] = value,
+            EclIntLvalue::Difficulty => game_manager.difficulty = value,
+            EclIntLvalue::RankLevel => game_manager.rank_level = value,
+            EclIntLvalue::BossTimer => self.boss_timer.current = value,
+            EclIntLvalue::Life => self.life = value,
+            EclIntLvalue::ItemDropType => self.item_drop_type = value,
+            EclIntLvalue::Score => self.score = value,
+            EclIntLvalue::SharedInt(i) => self.shared_ints[i] = value,
+            EclIntLvalue::Literal => {}
+        }
+    }
+
+    /// Classify a float destination operand (float selectors are float values).
+    pub fn float_lvalue_target(
+        raw_value: f32,
+        parameter_mask: u16,
+        operand_index: i32,
+    ) -> EclFloatLvalue {
+        if !operand_mask_active(parameter_mask, operand_index) {
+            return EclFloatLvalue::Literal;
+        }
+        let id = raw_value as i32;
         match id {
             LOCAL_FLOAT_0..=LOCAL_FLOAT_7 => {
-                &mut self.context.float_variables_3c[(id - LOCAL_FLOAT_0) as usize]
+                EclFloatLvalue::LocalFloat((id - LOCAL_FLOAT_0) as usize)
             }
             ENEMY_FLOAT_0..=ENEMY_FLOAT_7 => {
-                &mut self.float_variables[(id - ENEMY_FLOAT_0) as usize]
+                EclFloatLvalue::EnemyFloat((id - ENEMY_FLOAT_0) as usize)
             }
             CALL_FLOAT_0..=CALL_FLOAT_3 => {
-                &mut self.context.float_variables_84[(id - CALL_FLOAT_0) as usize]
+                EclFloatLvalue::CallFloat((id - CALL_FLOAT_0) as usize)
             }
-            ENEMY_POSITION_X => &mut self.position.x,
-            ENEMY_POSITION_Y => &mut self.position.y,
-            ENEMY_POSITION_Z => &mut self.position.z,
-            PLAYER_POSITION_X => &mut self.side_player_position.x,
-            PLAYER_POSITION_Y => &mut self.side_player_position.y,
-            PLAYER_POSITION_Z => &mut self.side_player_position.z,
+            ENEMY_POSITION_X => EclFloatLvalue::EnemyPositionX,
+            ENEMY_POSITION_Y => EclFloatLvalue::EnemyPositionY,
+            ENEMY_POSITION_Z => EclFloatLvalue::EnemyPositionZ,
+            PLAYER_POSITION_X => EclFloatLvalue::PlayerPositionX,
+            PLAYER_POSITION_Y => EclFloatLvalue::PlayerPositionY,
+            PLAYER_POSITION_Z => EclFloatLvalue::PlayerPositionZ,
             EXTRA_FLOAT_0..=EXTRA_FLOAT_1 => {
-                &mut self.context.float_variables_6c[(id - EXTRA_FLOAT_0) as usize]
+                EclFloatLvalue::ExtraFloat((id - EXTRA_FLOAT_0) as usize)
             }
             SHARED_FLOAT_0..=SHARED_FLOAT_3 => {
-                &mut self.shared_floats[(id - SHARED_FLOAT_0) as usize]
+                EclFloatLvalue::SharedFloat((id - SHARED_FLOAT_0) as usize)
             }
-            MOVEMENT_ORIGIN_X => &mut self.movement_origin.x,
-            MOVEMENT_ORIGIN_Y => &mut self.movement_origin.y,
-            MOVEMENT_ORIGIN_Z => &mut self.movement_origin.z,
+            MOVEMENT_ORIGIN_X => EclFloatLvalue::MovementOriginX,
+            MOVEMENT_ORIGIN_Y => EclFloatLvalue::MovementOriginY,
+            MOVEMENT_ORIGIN_Z => EclFloatLvalue::MovementOriginZ,
             ENEMY_FLOAT_2E10_0..=ENEMY_FLOAT_2E10_2 => {
-                &mut self.movement_delta_floats[(id - ENEMY_FLOAT_2E10_0) as usize]
+                EclFloatLvalue::MovementDelta((id - ENEMY_FLOAT_2E10_0) as usize)
             }
-            MOVEMENT_ANGLE => &mut self.movement_angle,
-            ANGULAR_VELOCITY => &mut self.angular_velocity,
-            SPEED => &mut self.speed,
-            ACCELERATION => &mut self.acceleration,
-            ORBIT_RADIUS => &mut self.orbit_radius,
-            ORBIT_ANGLE => &mut self.orbit_angle,
-            ORBIT_ANGULAR_VELOCITY => &mut self.orbit_angular_velocity,
-            _ => raw_value,
+            MOVEMENT_ANGLE => EclFloatLvalue::MovementAngle,
+            ANGULAR_VELOCITY => EclFloatLvalue::AngularVelocity,
+            SPEED => EclFloatLvalue::Speed,
+            ACCELERATION => EclFloatLvalue::Acceleration,
+            ORBIT_RADIUS => EclFloatLvalue::OrbitRadius,
+            ORBIT_ANGLE => EclFloatLvalue::OrbitAngle,
+            ORBIT_ANGULAR_VELOCITY => EclFloatLvalue::OrbitAngularVelocity,
+            _ => EclFloatLvalue::Literal,
+        }
+    }
+
+    pub fn read_float_target(&self, target: EclFloatLvalue) -> f32 {
+        match target {
+            EclFloatLvalue::LocalFloat(i) => self.context.float_variables_3c[i],
+            EclFloatLvalue::EnemyFloat(i) => self.float_variables[i],
+            EclFloatLvalue::CallFloat(i) => self.context.float_variables_84[i],
+            EclFloatLvalue::EnemyPositionX => self.position.x,
+            EclFloatLvalue::EnemyPositionY => self.position.y,
+            EclFloatLvalue::EnemyPositionZ => self.position.z,
+            EclFloatLvalue::PlayerPositionX => self.side_player_position.x,
+            EclFloatLvalue::PlayerPositionY => self.side_player_position.y,
+            EclFloatLvalue::PlayerPositionZ => self.side_player_position.z,
+            EclFloatLvalue::ExtraFloat(i) => self.context.float_variables_6c[i],
+            EclFloatLvalue::SharedFloat(i) => self.shared_floats[i],
+            EclFloatLvalue::MovementOriginX => self.movement_origin.x,
+            EclFloatLvalue::MovementOriginY => self.movement_origin.y,
+            EclFloatLvalue::MovementOriginZ => self.movement_origin.z,
+            EclFloatLvalue::MovementDelta(i) => self.movement_delta_floats[i],
+            EclFloatLvalue::MovementAngle => self.movement_angle,
+            EclFloatLvalue::AngularVelocity => self.angular_velocity,
+            EclFloatLvalue::Speed => self.speed,
+            EclFloatLvalue::Acceleration => self.acceleration,
+            EclFloatLvalue::OrbitRadius => self.orbit_radius,
+            EclFloatLvalue::OrbitAngle => self.orbit_angle,
+            EclFloatLvalue::OrbitAngularVelocity => self.orbit_angular_velocity,
+            EclFloatLvalue::Literal => 0.0,
+        }
+    }
+
+    pub fn write_float_target(&mut self, target: EclFloatLvalue, value: f32) {
+        match target {
+            EclFloatLvalue::LocalFloat(i) => self.context.float_variables_3c[i] = value,
+            EclFloatLvalue::EnemyFloat(i) => self.float_variables[i] = value,
+            EclFloatLvalue::CallFloat(i) => self.context.float_variables_84[i] = value,
+            EclFloatLvalue::EnemyPositionX => self.position.x = value,
+            EclFloatLvalue::EnemyPositionY => self.position.y = value,
+            EclFloatLvalue::EnemyPositionZ => self.position.z = value,
+            EclFloatLvalue::PlayerPositionX => self.side_player_position.x = value,
+            EclFloatLvalue::PlayerPositionY => self.side_player_position.y = value,
+            EclFloatLvalue::PlayerPositionZ => self.side_player_position.z = value,
+            EclFloatLvalue::ExtraFloat(i) => self.context.float_variables_6c[i] = value,
+            EclFloatLvalue::SharedFloat(i) => self.shared_floats[i] = value,
+            EclFloatLvalue::MovementOriginX => self.movement_origin.x = value,
+            EclFloatLvalue::MovementOriginY => self.movement_origin.y = value,
+            EclFloatLvalue::MovementOriginZ => self.movement_origin.z = value,
+            EclFloatLvalue::MovementDelta(i) => self.movement_delta_floats[i] = value,
+            EclFloatLvalue::MovementAngle => self.movement_angle = value,
+            EclFloatLvalue::AngularVelocity => self.angular_velocity = value,
+            EclFloatLvalue::Speed => self.speed = value,
+            EclFloatLvalue::Acceleration => self.acceleration = value,
+            EclFloatLvalue::OrbitRadius => self.orbit_radius = value,
+            EclFloatLvalue::OrbitAngle => self.orbit_angle = value,
+            EclFloatLvalue::OrbitAngularVelocity => self.orbit_angular_velocity = value,
+            EclFloatLvalue::Literal => {}
         }
     }
 

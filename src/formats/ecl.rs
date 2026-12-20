@@ -137,6 +137,15 @@ impl EclFile {
         f32::from_bits(self.arg(ins, k))
     }
 
+    /// Write one raw 32-bit operand word back into the script image
+    /// (`WriteInt`/`WriteFloat` literal destination behavior).
+    pub fn set_arg_u32(&mut self, ins: &Instruction, k: usize, value: u32) {
+        let o = ins.off + INSTRUCTION_HEADER_BYTES + 4 * k;
+        if let Some(slot) = self.data.get_mut(o..o + 4) {
+            slot.copy_from_slice(&value.to_le_bytes());
+        }
+    }
+
     /// Instruction byte extent (clamped to the image).
     pub fn raw(&self, ins: &Instruction) -> &[u8] {
         let end = ins
