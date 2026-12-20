@@ -41,6 +41,13 @@ Milestone M0 — **translation foundation** + M1 title menus/selection slice (cu
       read/write helpers with script-image literal writeback, EclFile
       set_arg_u32, and post-dispatch interpolation slot ticking/easing/
       position-velocity extraction.
+- [x] `core::ecl_vm` movement/ANM family opcodes 54–82: main/alternate
+      ANM script events, primary script sequence/assignment fields, extra ANM
+      script/clear events, special ANM, SET_POSITION + movement-bound clamp,
+      MOVE_TO relative motion, direction/speed, polar/aimed/random-bound
+      movement, orbit setup, movement bounds, hitboxes, interaction flag
+      set/disable/enable masks and minimum player distance; EclRuntime movement
+      fields/radius/timer/bounds/hitboxes/ANM fields and queued EclAnmEvent.
 - [x] `core::ecl_runtime`: EclContext/EclInterpolationSlot/EclRuntime state,
       EclManager::InitializeSubroutine, ResolveInt/ResolveFloat over all
       operand IDs (local/enemy/call/extra/shared banks, positions, movement,
@@ -117,7 +124,7 @@ Milestone M0 — **translation foundation** + M1 title menus/selection slice (cu
 - [x] Text rasteriser updated to TH09 `TextHelper` semantics (gentle falloff
       only for the shadowless path) and CJK font fallback order prefers static
       Regular faces (WenQuanYi / Droid) over Thin-default Noto VF.
-- [x] 112 unit tests + 12 CLI integration tests = 124 passing; clippy clean.
+- [x] 115 unit tests + 12 CLI integration tests = 127 passing; clippy clean.
 - [x] Smoke-tested against a user-supplied Japanese v1.50a ZIP
       (`th09.dat` SHA-256 `73a344a2...5ea0`, `thbgm.dat` present): `verify`
       accepts it; `inspect_assets` parses all 256 archive entries — 59 ANM
@@ -135,8 +142,8 @@ Milestone M0 — **translation foundation** + M1 title menus/selection slice (cu
    `Supervisor` state machine and replay manager (`RecordInputAndFps`,
    `PlaybackInputAndFps`, including wiring the Replay save event to it).
 2. **M2 — ECL VM + stage/enemy runtime:** remaining `EclManager::RunEcl`
-   families (movement 54–85, remote/spawn 86–95, bullet/laser 96–123,
-   state/effects 124–187) on top of the control/arithmetic VM core, `EnemyManager` pools (128+1 per side), timelines, spawn/schedule,
+   families (remote/spawn 86–95, bullet/laser 96–123, state/effects 124–187)
+   on top of the control/arithmetic/movement VM core, `EnemyManager` pools (128+1 per side), timelines, spawn/schedule,
    bullets/lasers/Etama controller, collision, effects.
 3. **M3 — Player + PvP:** player movement/shots/options, SHT parser, charge
    attack, 27 ExAttack families, CardAttack, items, round/HUD state, rewards,

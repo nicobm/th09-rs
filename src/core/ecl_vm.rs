@@ -3,13 +3,14 @@
 //! and the per-frame timing loop).
 
 use crate::core::ecl_runtime::{
-    EclFloatLvalue, EclIntLvalue, EclRuntime, ECL_INTERPOLATION_SLOT_COUNT,
-    ECL_MAIN_CALL_STACK_CAPACITY, OPERAND_OPPOSING_PLAYER_INITIAL_STATE,
+    angle_to_player, EclAnmEvent, EclFloatLvalue, EclIntLvalue, EclRuntime,
+    ECL_INTERPOLATION_SLOT_COUNT, ECL_MAIN_CALL_STACK_CAPACITY,
+    OPERAND_OPPOSING_PLAYER_INITIAL_STATE,
 };
 use crate::core::fmath::{atan2_f, cos_f, sin_f};
 use crate::core::game_manager::GameManagerState;
 use crate::core::rng::Rng;
-use crate::core::types::{PI, TWO_PI};
+use crate::core::types::{Float3, PI, TWO_PI};
 use crate::formats::ecl::{EclFile, Instruction};
 
 const _: () = assert!(OPERAND_OPPOSING_PLAYER_INITIAL_STATE == 0x2775);
@@ -557,11 +558,481 @@ fn execute_control_opcode(
             }
             return Step::RestartContext;
         }
-        // Movement, bullet, remote, state, and late families are translated
-        // in subsequent commits; inactive/default opcodes advance.
+        54..=82 => {
+            execute_movement_opcode(runtime, program, ins, rng, game_manager);
+        }
+        // Bullet, remote, state, and late families are translated in
+        // subsequent commits; inactive/default opcodes advance.
         _ => {}
     }
     Step::Advance
+}
+
+const PRIMARY_MOVEMENT_MODE_MASK: u32 = 0x0000_0600;
+const PRIMARY_MOVEMENT_EASING_MASK: u32 = 0x0000_3800;
+const PRIMARY_MIRROR_MOVEMENT_X: u32 = 0x0000_8000;
+const PRIMARY_CLAMP_POSITION: u32 = 0x0001_0000;
+const PRIMARY_ALTERNATE_ANM_BANK: u32 = 0x8000_0000;
+const SECONDARY_NO_DEATH: u32 = 0x0000_0008;
+
+fn set_movement_mode(runtime: &mut EclRuntime, mode: u32) {
+    runtime.primary_flags = (runtime.primary_flags & !PRIMARY_MOVEMENT_MODE_MASK)
+        | ((mode & 3) << 9);
+}
+
+fn set_movement_easing(runtime: &mut EclRuntime, easing: i32) {
+    runtime.primary_flags = (runtime.primary_flags & !PRIMARY_MOVEMENT_EASING_MASK)
+        | (((easing as u32) & 7) << 11);
+}
+
+fn clamp_position_to_movement_bounds(runtime: &mut EclRuntime) {
+    if runtime.primary_flags & PRIMARY_CLAMP_POSITION == 0 {
+        return;
+    }
+    if runtime.position.x < runtime.movement_lower_bounds.x {
+        runtime.position.x = runtime.movement_lower_bounds.x;
+    } else if runtime.position.x > runtime.movement_upper_bounds.x {
+        runtime.position.x = runtime.movement_upper_bounds.x;
+    }
+    if runtime.position.y < runtime.movement_lower_bounds.y {
+        runtime.position.y = runtime.movement_lower_bounds.y;
+    } else if runtime.position.y > runtime.movement_upper_bounds.y {
+        runtime.position.y = runtime.movement_upper_bounds.y;
+    }
+}
+
+fn set_primary_anm_scripts(
+    runtime: &mut EclRuntime,
+    script0: i32,
+    script1: i32,
+    script2: i32,
+    script3: i32,
+    script4: i32,
+    special: i32,
+) {
+    runtime.idle_initial_anm = script0 as i16;
+    runtime.move_left_anm = script1 as i16;
+    runtime.move_right_anm = script2 as i16;
+    runtime.idle_from_left_anm = script3 as i16;
+    runtime.idle_from_right_anm = script4 as i16;
+    runtime.special_anm_script = special as i16;
+    runtime.anm_direction = -1;
+}
+
+fn set_extra_anm_script(
+    runtime: &mut EclRuntime,
+    program: &EclFile,
+    ins: &Instruction,
+    rng: &mut Rng,
+    game_manager: &GameManagerState,
+) {
+    let _unused_index = read_int(runtime, program, ins, 0, rng, game_manager);
+    let script = read_int(runtime, program, ins, 1, rng, game_manager);
+    if script >= 0 {
+        let alternate = runtime.primary_flags & PRIMARY_ALTERNATE_ANM_BANK != 0;
+        let vm_index = read_int(runtime, program, ins, 0, rng, game_manager);
+        let script_index = read_int(runtime, program, ins, 1, rng, game_manager);
+        runtime.anm_events.push(EclAnmEvent::SetExtraScript {
+            alternate,
+            vm_index,
+            script: script_index,
+        });
+    } else {
+        let vm_index = read_int(runtime, program, ins, 0, rng, game_manager);
+        runtime.anm_events.push(EclAnmEvent::ClearExtraScript { vm_index });
+    }
+}
+
+fn configure_polar_motion(
+    runtime: &mut EclRuntime,
+    program: &EclFile,
+    ins: &Instruction,
+    rng: &mut Rng,
+    game_manager: &GameManagerState,
+) {
+    let angle = add_normalize_angle(
+        read_float(runtime, program, ins, 2, rng, game_manager),
+        0.0,
+    );
+    let delta_x = cos_f(angle)
+        * read_float(runtime, program, ins, 3, rng, game_manager)
+        * read_int(runtime, program, ins, 0, rng, game_manager) as f32;
+    let delta_y = sin_f(angle)
+        * read_float(runtime, program, ins, 3, rng, game_manager)
+        * read_int(runtime, program, ins, 0, rng, game_manager) as f32;
+    runtime.movement_delta_floats = [delta_x, delta_y, 0.0];
+    runtime.movement_origin = runtime.world_position;
+    let duration = read_int(runtime, program, ins, 0, rng, game_manager);
+    runtime.movement_duration = duration;
+    runtime.movement_timer.set_current(duration);
+    let easing = read_int(runtime, program, ins, 1, rng, game_manager);
+    set_movement_easing(runtime, easing);
+    set_movement_mode(runtime, 2);
+    if runtime.primary_flags & PRIMARY_MIRROR_MOVEMENT_X != 0 {
+        runtime.movement_delta_floats[0] = -runtime.movement_delta_floats[0];
+    }
+}
+
+fn configure_relative_motion(
+    runtime: &mut EclRuntime,
+    program: &EclFile,
+    ins: &Instruction,
+    rng: &mut Rng,
+    game_manager: &GameManagerState,
+) {
+    let target = Float3::new(
+        read_float(runtime, program, ins, 2, rng, game_manager),
+        read_float(runtime, program, ins, 3, rng, game_manager),
+        0.0,
+    );
+    let delta = target - runtime.world_position;
+    runtime.movement_delta_floats = delta.to_array();
+    runtime.movement_origin = runtime.position;
+    let duration = read_int(runtime, program, ins, 0, rng, game_manager);
+    runtime.movement_duration = duration;
+    runtime.movement_timer.set_current(duration);
+    let easing = read_int(runtime, program, ins, 1, rng, game_manager);
+    set_movement_easing(runtime, easing);
+    set_movement_mode(runtime, 2);
+    runtime.velocity = Float3::default();
+    if runtime.primary_flags & PRIMARY_MIRROR_MOVEMENT_X != 0 {
+        runtime.movement_delta_floats[0] = -runtime.movement_delta_floats[0];
+    }
+}
+
+fn start_timed_polar_displacement(
+    runtime: &mut EclRuntime,
+    program: &EclFile,
+    ins: &Instruction,
+    angle: f32,
+    rng: &mut Rng,
+    game_manager: &GameManagerState,
+) {
+    let cosine = cos_f(angle);
+    let sine = sin_f(angle);
+    let cos_delta = cosine
+        * read_float(runtime, program, ins, 2, rng, game_manager)
+        * read_int(runtime, program, ins, 0, rng, game_manager) as f32;
+    let sin_delta = sine
+        * read_float(runtime, program, ins, 2, rng, game_manager)
+        * read_int(runtime, program, ins, 0, rng, game_manager) as f32;
+    runtime.movement_delta_floats = [cos_delta, sin_delta, 0.0];
+    runtime.movement_origin = runtime.world_position;
+    let duration = read_int(runtime, program, ins, 0, rng, game_manager);
+    runtime.movement_duration = duration;
+    runtime.movement_timer.set_current(duration);
+    let easing = read_int(runtime, program, ins, 1, rng, game_manager);
+    set_movement_easing(runtime, easing);
+    set_movement_mode(runtime, 2);
+}
+
+fn begin_boundary_aware_move(
+    runtime: &mut EclRuntime,
+    program: &EclFile,
+    ins: &Instruction,
+    rng: &mut Rng,
+    game_manager: &GameManagerState,
+) {
+    let mut angle = if runtime.side_player_position.x < runtime.position.x {
+        add_normalize_angle(rng.f32_in_range(1.5707964) + 2.3561945, 0.0)
+    } else {
+        rng.f32_in_range(PI / 2.0) - PI / 4.0
+    };
+    let position = runtime.position;
+    if position.x < runtime.movement_lower_bounds.x + 96.0 {
+        if angle > 1.5707964 {
+            angle = PI - angle;
+        } else if angle < -1.5707964 {
+            angle = -PI - angle;
+        }
+    }
+    if position.x > runtime.movement_upper_bounds.x - 96.0 {
+        if (0.0..1.5707964).contains(&angle) {
+            angle = PI - runtime.movement_angle;
+        } else if (-1.5707964..=0.0).contains(&angle) {
+            angle = -PI - angle;
+        }
+    }
+    if position.y < runtime.movement_lower_bounds.y + 48.0 && angle < 0.0 {
+        angle = -angle;
+    }
+    if position.y > runtime.movement_upper_bounds.y - 48.0 && angle > 0.0 {
+        angle = -angle;
+    }
+    if read_int(runtime, program, ins, 0, rng, game_manager) <= 0 {
+        runtime.movement_angle = angle;
+        runtime.speed = read_float(runtime, program, ins, 2, rng, game_manager);
+        set_movement_mode(runtime, 1);
+        runtime.movement_duration = 0;
+        runtime.movement_timer.set_current(0);
+    } else {
+        start_timed_polar_displacement(runtime, program, ins, angle, rng, game_manager);
+    }
+}
+
+fn execute_movement_opcode(
+    runtime: &mut EclRuntime,
+    program: &EclFile,
+    ins: &Instruction,
+    rng: &mut Rng,
+    game_manager: &mut GameManagerState,
+) {
+    match ins.opcode {
+        54 => {
+            let script = read_int(runtime, program, ins, 0, rng, game_manager);
+            runtime.anm_events.push(EclAnmEvent::SetMainScript {
+                alternate: false,
+                script,
+            });
+            runtime.primary_flags &= !PRIMARY_ALTERNATE_ANM_BANK;
+        }
+        55 => {
+            let base = read_int(runtime, program, ins, 0, rng, game_manager);
+            set_primary_anm_scripts(
+                runtime,
+                base,
+                base.wrapping_add(1),
+                base.wrapping_add(2),
+                base.wrapping_add(3),
+                base.wrapping_add(4),
+                base.wrapping_add(5),
+            );
+            runtime.primary_flags &= !PRIMARY_ALTERNATE_ANM_BANK;
+        }
+        56 => {
+            let s0 = read_int(runtime, program, ins, 0, rng, game_manager);
+            let s1 = read_int(runtime, program, ins, 1, rng, game_manager);
+            let s2 = read_int(runtime, program, ins, 2, rng, game_manager);
+            let s3 = read_int(runtime, program, ins, 3, rng, game_manager);
+            let s4 = read_int(runtime, program, ins, 4, rng, game_manager);
+            let s5 = read_int(runtime, program, ins, 5, rng, game_manager);
+            set_primary_anm_scripts(runtime, s0, s1, s2, s3, s4, s5);
+            runtime.primary_flags &= !PRIMARY_ALTERNATE_ANM_BANK;
+        }
+        57 => {
+            set_extra_anm_script(runtime, program, ins, rng, game_manager);
+            runtime.primary_flags &= !PRIMARY_ALTERNATE_ANM_BANK;
+        }
+        58 => {
+            let script = read_int(runtime, program, ins, 0, rng, game_manager);
+            runtime.anm_events.push(EclAnmEvent::SetMainScript {
+                alternate: true,
+                script,
+            });
+            runtime.primary_flags |= PRIMARY_ALTERNATE_ANM_BANK;
+        }
+        59 => {
+            let base = read_int(runtime, program, ins, 0, rng, game_manager);
+            set_primary_anm_scripts(
+                runtime,
+                base,
+                base.wrapping_add(1),
+                base.wrapping_add(2),
+                base.wrapping_add(3),
+                base.wrapping_add(4),
+                base.wrapping_add(5),
+            );
+            runtime.primary_flags |= PRIMARY_ALTERNATE_ANM_BANK;
+        }
+        60 => {
+            let s0 = read_int(runtime, program, ins, 0, rng, game_manager);
+            let s1 = read_int(runtime, program, ins, 1, rng, game_manager);
+            let s2 = read_int(runtime, program, ins, 2, rng, game_manager);
+            let s3 = read_int(runtime, program, ins, 3, rng, game_manager);
+            let s4 = read_int(runtime, program, ins, 4, rng, game_manager);
+            let s5 = read_int(runtime, program, ins, 5, rng, game_manager);
+            set_primary_anm_scripts(runtime, s0, s1, s2, s3, s4, s5);
+            runtime.primary_flags |= PRIMARY_ALTERNATE_ANM_BANK;
+        }
+        61 => {
+            runtime.primary_flags |= PRIMARY_ALTERNATE_ANM_BANK;
+            set_extra_anm_script(runtime, program, ins, rng, game_manager);
+        }
+        62 => {
+            let alternate = runtime.primary_flags & PRIMARY_ALTERNATE_ANM_BANK != 0;
+            runtime.anm_events.push(EclAnmEvent::PlaySpecial {
+                alternate,
+                script: runtime.special_anm_script,
+            });
+        }
+        63 => {
+            let x = read_float(runtime, program, ins, 0, rng, game_manager);
+            let y = read_float(runtime, program, ins, 1, rng, game_manager);
+            runtime.position.x = x;
+            runtime.position.y = y;
+            runtime.position.z = 0.0;
+            clamp_position_to_movement_bounds(runtime);
+        }
+        64 => configure_relative_motion(runtime, program, ins, rng, game_manager),
+        65 => {
+            let angle = read_float(runtime, program, ins, 0, rng, game_manager);
+            runtime.movement_angle = add_normalize_angle(angle, 0.0);
+            runtime.speed = read_float(runtime, program, ins, 1, rng, game_manager);
+            set_movement_mode(runtime, 1);
+            runtime.movement_duration = 0;
+            runtime.movement_timer.set_current(0);
+        }
+        66 => {
+            if read_int(runtime, program, ins, 0, rng, game_manager) <= 0 {
+                let angle = read_float(runtime, program, ins, 2, rng, game_manager);
+                runtime.movement_angle = add_normalize_angle(angle, 0.0);
+                runtime.speed = read_float(runtime, program, ins, 3, rng, game_manager);
+                set_movement_mode(runtime, 1);
+                runtime.movement_duration = 0;
+                runtime.movement_timer.set_current(0);
+            } else {
+                configure_polar_motion(runtime, program, ins, rng, game_manager);
+            }
+        }
+        67 => begin_boundary_aware_move(runtime, program, ins, rng, game_manager),
+        68 => {
+            let offset = read_float(runtime, program, ins, 0, rng, game_manager);
+            let player_angle = angle_to_player(runtime.side_player_position, runtime.position);
+            runtime.movement_angle = add_normalize_angle(offset, player_angle);
+            runtime.speed = read_float(runtime, program, ins, 1, rng, game_manager);
+        }
+        69 => {
+            if read_int(runtime, program, ins, 0, rng, game_manager) <= 0 {
+                let offset = read_float(runtime, program, ins, 2, rng, game_manager);
+                let player_angle = angle_to_player(runtime.side_player_position, runtime.position);
+                runtime.movement_angle = add_normalize_angle(offset, player_angle);
+                runtime.speed = read_float(runtime, program, ins, 3, rng, game_manager);
+                set_movement_mode(runtime, 1);
+                let duration = read_int(runtime, program, ins, 0, rng, game_manager);
+                runtime.movement_duration = duration;
+                runtime.movement_timer.set_current(duration);
+            } else {
+                configure_polar_motion(runtime, program, ins, rng, game_manager);
+            }
+        }
+        70 => {
+            runtime.angular_velocity = read_float(runtime, program, ins, 0, rng, game_manager);
+            set_movement_mode(runtime, 1);
+        }
+        71 => {
+            runtime.acceleration = read_float(runtime, program, ins, 0, rng, game_manager);
+            set_movement_mode(runtime, 1);
+        }
+        72 => {
+            let duration = read_int(runtime, program, ins, 0, rng, game_manager);
+            runtime.movement_duration = duration;
+            runtime.movement_timer.set_current(duration);
+            runtime.movement_origin.x = read_float(runtime, program, ins, 1, rng, game_manager);
+            runtime.movement_origin.y = read_float(runtime, program, ins, 2, rng, game_manager);
+            runtime.orbit_angle = read_float(runtime, program, ins, 3, rng, game_manager);
+            runtime.orbit_angular_velocity =
+                read_float(runtime, program, ins, 4, rng, game_manager);
+            runtime.orbit_radius = read_float(runtime, program, ins, 5, rng, game_manager);
+            runtime.radial_velocity = read_float(runtime, program, ins, 6, rng, game_manager);
+            set_movement_mode(runtime, 3);
+        }
+        73 => {
+            let duration = read_int(runtime, program, ins, 0, rng, game_manager);
+            runtime.movement_duration = duration;
+            runtime.movement_timer.set_current(duration);
+            runtime.movement_origin = runtime.position;
+            runtime.orbit_angle = read_float(runtime, program, ins, 1, rng, game_manager);
+            runtime.orbit_angular_velocity =
+                read_float(runtime, program, ins, 2, rng, game_manager);
+            runtime.orbit_radius = 0.0;
+            runtime.radial_velocity = read_float(runtime, program, ins, 3, rng, game_manager);
+            set_movement_mode(runtime, 3);
+        }
+        74 => {
+            let duration = read_int(runtime, program, ins, 0, rng, game_manager);
+            runtime.movement_duration = duration;
+            runtime.movement_timer.set_current(duration);
+            runtime.orbit_angular_velocity =
+                read_float(runtime, program, ins, 1, rng, game_manager);
+            runtime.radial_velocity = read_float(runtime, program, ins, 2, rng, game_manager);
+            set_movement_mode(runtime, 3);
+        }
+        75 => {
+            runtime.movement_lower_bounds.x =
+                read_float(runtime, program, ins, 0, rng, game_manager);
+            runtime.movement_lower_bounds.y =
+                read_float(runtime, program, ins, 1, rng, game_manager);
+            runtime.movement_upper_bounds.x =
+                read_float(runtime, program, ins, 2, rng, game_manager);
+            runtime.movement_upper_bounds.y =
+                read_float(runtime, program, ins, 3, rng, game_manager);
+            runtime.primary_flags |= PRIMARY_CLAMP_POSITION;
+        }
+        76 => runtime.primary_flags &= !PRIMARY_CLAMP_POSITION,
+        77 => {
+            runtime.hitbox_dimensions.x =
+                read_float(runtime, program, ins, 0, rng, game_manager);
+            runtime.hitbox_dimensions.y =
+                read_float(runtime, program, ins, 1, rng, game_manager);
+        }
+        78 => {
+            runtime.secondary_hitbox_dimensions.x =
+                read_float(runtime, program, ins, 0, rng, game_manager);
+            runtime.secondary_hitbox_dimensions.y =
+                read_float(runtime, program, ins, 1, rng, game_manager);
+        }
+        79 => {
+            let movement = read_int(runtime, program, ins, 0, rng, game_manager);
+            let previous_secondary = runtime.secondary_flags;
+            let previous_primary = runtime.primary_flags;
+            runtime.primary_flags = (previous_primary & !0x0200_005C)
+                | (u32::from(movement & 0x01 == 0) << 6)
+                | (u32::from(movement & 0x02 == 0) << 2)
+                | (u32::from(movement & 0x04 == 0) << 3)
+                | (u32::from(movement & 0x08 != 0) << 4)
+                | (u32::from(movement & 0x10 != 0) << 25);
+            runtime.secondary_flags =
+                (previous_secondary & !SECONDARY_NO_DEATH)
+                    | (u32::from(movement & 0x20 != 0) << 3);
+        }
+        80 => {
+            let movement = read_int(runtime, program, ins, 0, rng, game_manager);
+            if movement & 0x01 != 0 {
+                runtime.primary_flags &= !(1 << 6);
+            }
+            if movement & 0x02 != 0 {
+                runtime.primary_flags &= !(1 << 2);
+            }
+            if movement & 0x04 != 0 {
+                runtime.primary_flags &= !(1 << 3);
+            }
+            if movement & 0x08 != 0 {
+                runtime.primary_flags |= 1 << 4;
+            }
+            if movement & 0x10 != 0 {
+                runtime.primary_flags |= 1 << 25;
+            }
+            if movement & 0x20 != 0 {
+                runtime.secondary_flags |= SECONDARY_NO_DEATH;
+            }
+        }
+        81 => {
+            let movement = read_int(runtime, program, ins, 0, rng, game_manager);
+            if movement & 0x01 != 0 {
+                runtime.primary_flags |= 1 << 6;
+            }
+            if movement & 0x02 != 0 {
+                runtime.primary_flags |= 1 << 2;
+            }
+            if movement & 0x04 != 0 {
+                runtime.primary_flags |= 1 << 3;
+            }
+            if movement & 0x08 != 0 {
+                runtime.primary_flags &= !(1 << 4);
+            }
+            if movement & 0x10 != 0 {
+                runtime.primary_flags &= !(1 << 25);
+            }
+            if movement & 0x20 != 0 {
+                runtime.secondary_flags &= !SECONDARY_NO_DEATH;
+            }
+        }
+        82 => {
+            let magnitude = read_float(runtime, program, ins, 0, rng, game_manager);
+            runtime.minimum_player_distance_squared = magnitude * magnitude;
+        }
+        _ => {}
+    }
 }
 
 fn update_interpolation_slots(
@@ -1046,4 +1517,134 @@ mod tests {
         assert_eq!(rt.context.interpolation_slots[0].timer.current, 1);
         assert!(rt.context.interpolation_slots[0].callback.is_some());
     }
+    #[test]
+    fn movement_bounds_clamp_position_and_polar_displacement() {
+        let program_ins = vec![
+            Ins::new(0, 75, &[fbits(0.0), fbits(0.0), fbits(5.0), fbits(5.0)]),
+            Ins::new(0, 63, &[fbits(10.0), fbits(20.0)]),
+            Ins::new(0, 65, &[fbits(0.5), fbits(2.0)]),
+            Ins::new(
+                0,
+                66,
+                &[10, 1, fbits(0.0), fbits(2.0)],
+            ),
+            Ins::new(0, 71, &[fbits(1.5)]),
+            Ins::new(0, 1, &[]),
+        ];
+        let mut program = build_ecl(&[program_ins]);
+        let mut rt = EclRuntime::default();
+        init_sub(&mut rt, &program, 0);
+        let (mut gm, mut rng) = defaults();
+        assert_eq!(rt.run_ecl(&mut program, &mut gm, &mut rng, EclTiming::default()), -1);
+        assert_eq!(rt.movement_lower_bounds.x, 0.0);
+        assert_eq!(rt.movement_upper_bounds.y, 5.0);
+        assert_ne!(rt.primary_flags & PRIMARY_CLAMP_POSITION, 0);
+        assert_eq!(rt.position.x, 5.0);
+        assert_eq!(rt.position.y, 5.0);
+        assert!((rt.movement_delta_floats[0] - 20.0).abs() < 1e-5);
+        assert!((rt.movement_delta_floats[1]).abs() < 1e-5);
+        assert!((rt.movement_delta_floats[2]).abs() < 1e-5);
+        assert_eq!(rt.movement_duration, 10);
+        assert_eq!(rt.movement_timer.current, 10);
+        assert_eq!((rt.primary_flags >> 11) & 7, 1);
+        assert_eq!((rt.primary_flags >> 9) & 3, 1);
+        assert!((rt.acceleration - 1.5).abs() < 1e-6);
+        assert!((rt.speed - 2.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn aimed_orbit_interaction_and_minimum_distance_opcodes() {
+        let program_ins = vec![
+            Ins::new(0, 68, &[fbits(PI / 2.0), fbits(3.0)]),
+            Ins::new(
+                0,
+                72,
+                &[
+                    5,
+                    fbits(1.0),
+                    fbits(2.0),
+                    fbits(0.5),
+                    fbits(1.5),
+                    fbits(10.0),
+                    fbits(0.5),
+                ],
+            ),
+            Ins::new(0, 79, &[0x2a]),
+            Ins::new(0, 80, &[0x01]),
+            Ins::new(0, 81, &[0x01]),
+            Ins::new(0, 82, &[fbits(7.0)]),
+            Ins::new(0, 1, &[]),
+        ];
+        let mut program = build_ecl(&[program_ins]);
+        let mut rt = EclRuntime::default();
+        rt.side_player_position = Float3::new(10.0, 0.0, 0.0);
+        rt.primary_flags = 0x20;
+        rt.secondary_flags = 0x100;
+        init_sub(&mut rt, &program, 0);
+        let (mut gm, mut rng) = defaults();
+        assert_eq!(rt.run_ecl(&mut program, &mut gm, &mut rng, EclTiming::default()), -1);
+        assert!((rt.movement_angle - PI / 2.0).abs() < 1e-5);
+        assert_eq!(rt.movement_duration, 5);
+        assert_eq!(rt.movement_timer.current, 5);
+        assert_eq!(rt.movement_origin.x, 1.0);
+        assert_eq!(rt.movement_origin.y, 2.0);
+        assert!((rt.orbit_angle - 0.5).abs() < 1e-6);
+        assert!((rt.orbit_angular_velocity - 1.5).abs() < 1e-6);
+        assert!((rt.orbit_radius - 10.0).abs() < 1e-6);
+        assert!((rt.radial_velocity - 0.5).abs() < 1e-6);
+        assert_eq!((rt.primary_flags >> 9) & 3, 3);
+        assert_eq!(rt.primary_flags & 0x0200_005C, 0x58);
+        assert_eq!(rt.secondary_flags & SECONDARY_NO_DEATH, SECONDARY_NO_DEATH);
+        assert!((rt.minimum_player_distance_squared - 49.0).abs() < 1e-5);
+    }
+
+    #[test]
+    fn anm_script_and_interaction_events_are_queued() {
+        let program_ins = vec![
+            Ins::new(0, 55, &[10]),
+            Ins::new(0, 58, &[6]),
+            Ins::new(0, 61, &[1, 2]),
+            Ins::new(0, 62, &[]),
+            Ins::new(0, 54, &[3]),
+            Ins::new(0, 57, &[0, (-1i32) as u32]),
+            Ins::new(0, 1, &[]),
+        ];
+        let mut program = build_ecl(&[program_ins]);
+        let mut rt = EclRuntime::default();
+        init_sub(&mut rt, &program, 0);
+        let (mut gm, mut rng) = defaults();
+        assert_eq!(rt.run_ecl(&mut program, &mut gm, &mut rng, EclTiming::default()), -1);
+        assert_eq!(rt.idle_initial_anm, 10);
+        assert_eq!(rt.move_left_anm, 11);
+        assert_eq!(rt.move_right_anm, 12);
+        assert_eq!(rt.idle_from_left_anm, 13);
+        assert_eq!(rt.idle_from_right_anm, 14);
+        assert_eq!(rt.special_anm_script, 15);
+        assert_eq!(rt.anm_direction, -1);
+        assert_eq!(rt.primary_flags & PRIMARY_ALTERNATE_ANM_BANK, 0);
+        assert_eq!(
+            rt.anm_events,
+            vec![
+                EclAnmEvent::SetMainScript {
+                    alternate: true,
+                    script: 6
+                },
+                EclAnmEvent::SetExtraScript {
+                    alternate: true,
+                    vm_index: 1,
+                    script: 2
+                },
+                EclAnmEvent::PlaySpecial {
+                    alternate: true,
+                    script: 15
+                },
+                EclAnmEvent::SetMainScript {
+                    alternate: false,
+                    script: 3
+                },
+                EclAnmEvent::ClearExtraScript { vm_index: 0 },
+            ]
+        );
+    }
+
 }

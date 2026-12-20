@@ -90,7 +90,9 @@ interpolation slots, `InitializeSubroutine`, the complete `ResolveInt` /
 interpolation callbacks. `core::ecl_vm` adds the `RunEcl` timing loop and
 control/arithmetic opcode family 1–53 with call-stack contexts, script-image
 literal writeback, comparisons/jumps, interpolation installation/application
-and post-dispatch slot ticking/position-velocity extraction. `formats::std` parses the 0x490-byte header, object pointer table, variable
+and post-dispatch slot ticking/position-velocity extraction. Movement opcodes
+54–82 mutate the shared `EclRuntime` movement/bounds/hitbox/primary and
+secondary flag fields and queue `EclAnmEvent`s for the ANM runtime. `formats::std` parses the 0x490-byte header, object pointer table, variable
 quad chains (type 0/1), instances and 0x14-byte script records.
 `core::background` runs the 35-opcode stage script: camera position/look-at/up/
 FOV interpolations (easing modes 0–6 + cubic Hermite mode 7), fog color/planes

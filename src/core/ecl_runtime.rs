@@ -6,7 +6,7 @@ use crate::core::fmath::atan2_f;
 use crate::core::game_manager::GameManagerState;
 use crate::core::rng::Rng;
 use crate::core::timer::ZunTimer;
-use crate::core::types::{Float3, PI, TWO_PI};
+use crate::core::types::{Float2, Float3, PI, TWO_PI};
 use crate::formats::ecl::operand::*;
 use crate::formats::ecl::EclFile;
 
@@ -41,6 +41,15 @@ impl Default for EclInterpolationSlot {
             affected_variable: 0.0,
         }
     }
+}
+
+/// ANM actions queued by ECL movement opcodes for the owning Enemy/ANM runtime.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum EclAnmEvent {
+    SetMainScript { alternate: bool, script: i32 },
+    SetExtraScript { alternate: bool, vm_index: i32, script: i32 },
+    ClearExtraScript { vm_index: i32 },
+    PlaySpecial { alternate: bool, script: i16 },
 }
 
 /// `EclContext`: 0x22C-byte ECL execution context.
@@ -125,6 +134,22 @@ pub struct EclRuntime {
     pub orbit_radius: f32,
     pub orbit_angle: f32,
     pub orbit_angular_velocity: f32,
+    pub radial_velocity: f32,
+    pub movement_timer: ZunTimer,
+    pub movement_duration: i32,
+    pub movement_lower_bounds: Float2,
+    pub movement_upper_bounds: Float2,
+    pub hitbox_dimensions: Float3,
+    pub secondary_hitbox_dimensions: Float2,
+    pub minimum_player_distance_squared: f32,
+    pub idle_initial_anm: i16,
+    pub move_left_anm: i16,
+    pub move_right_anm: i16,
+    pub idle_from_left_anm: i16,
+    pub idle_from_right_anm: i16,
+    pub special_anm_script: i16,
+    pub anm_direction: i8,
+    pub anm_events: Vec<EclAnmEvent>,
 }
 
 impl Default for EclRuntime {
@@ -167,6 +192,22 @@ impl Default for EclRuntime {
             orbit_radius: 0.0,
             orbit_angle: 0.0,
             orbit_angular_velocity: 0.0,
+            radial_velocity: 0.0,
+            movement_timer: ZunTimer::default(),
+            movement_duration: 0,
+            movement_lower_bounds: Float2::default(),
+            movement_upper_bounds: Float2::default(),
+            hitbox_dimensions: Float3::new(24.0, 24.0, 24.0),
+            secondary_hitbox_dimensions: Float2::default(),
+            minimum_player_distance_squared: 1024.0,
+            idle_initial_anm: 0,
+            move_left_anm: 0,
+            move_right_anm: 0,
+            idle_from_left_anm: 0,
+            idle_from_right_anm: 0,
+            special_anm_script: 0,
+            anm_direction: 0,
+            anm_events: Vec::new(),
         }
     }
 }
@@ -177,7 +218,7 @@ fn operand_mask_active(parameter_mask: u16, operand_index: i32) -> bool {
 }
 
 /// `PlayerAngleView::AngleToPoint` for the enemy world position.
-fn angle_to_player(player_position: Float3, target: Float3) -> f32 {
+pub(crate) fn angle_to_player(player_position: Float3, target: Float3) -> f32 {
     let x_delta = player_position.x - target.x;
     let y_delta = player_position.y - target.y;
     if y_delta == 0.0 && x_delta == 0.0 {
