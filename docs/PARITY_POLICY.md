@@ -28,9 +28,10 @@
    `panic` in library code. Any FFI or native dependency is a regression.
 6. **Truthful status.** No module is described as complete unless its
    translation and tests exist. The first-stage gameplay slice is documented
-   with its temporary presentation simplifications (palette `.std` backdrop
-   panels, skipped intro dialogue/blocking, ASCII HUD instead of FrontSide ANM
-   HUD) so it is not mistaken for full presentation parity.
+   with its remaining presentation gaps (skipped intro dialogue/blocking, ASCII
+   HUD instead of FrontSide ANM HUD/spell cut-ins) so it is not mistaken for
+   full presentation parity; `.std` backgrounds now use the real projected
+   world-ANM object/instance path.
 7. **Tests without copyrighted data.** Unit/integration tests use synthetic
    in-memory fixtures that exercise the same byte layouts and edge cases; they
    never download or embed game assets. Pure-Rust codecs, crypto round trips,

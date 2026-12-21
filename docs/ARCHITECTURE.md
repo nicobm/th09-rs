@@ -246,6 +246,7 @@ loads `ascii.anm`, the selected `worldNN.anm/.std`, `etama.anm`, `enemy*.anm`,
 both `plXX.anm`/`plXX.sht/.ecl` resources into a private `AnmManager`, parses
 `enemy.ecl`, and constructs both players, etama/effect managers, enemy
 managers, CardAttack/ExAttack controllers and stage script/camera state.
+`core::stage_background` executes the world-ANM script for each `.std` quad VM and projects the stage objects/instances with the current background camera: object positions, per-quad widths/heights, VM scale/rotation/anchor/UV-scroll/color/blend state, camera billboard/oriented corner projection, per-z-level painter sorting, depth fog and ribbon camera-facing strips are rendered as textured `Recorder::quad` calls. `Gfx::do_quad` triangulates the native D3D strip order (TL, TR, BL, BR) and rect/image paths use matching corner order so sprite/HUD quads render without missing halves.
 `core::gameplay` then drives the two split-screen viewports from
 `PlayerRenderOrigin` (16,16) and (336,16), 288×448 each: `ReplayInputState`
 feeds human P1 and the CPU pattern selector, players update shots/charge/
@@ -254,11 +255,11 @@ timelines, enemy ANM/bullet/host events route to enemy VMs, the side etama,
 effect managers and card/ExAttack controllers, enemy damage/death rewards feed
 player reward ledgers (which trigger card attacks, ExAttacks and shared reward
 effects), and collision records drive same-frame player hits. Host effects are
-emitted as sound requests consumed by `Audio`. Drawing renders split stage
-panels with camera/stage scroll accents, player/enemy ANM VMs (with geometric
-fallbacks for missing textures), player shots, Etama bullets/lasers, effect VMs
-plus flat/ring vertex buffers, and an ASCII HUD/overlay. Esc toggles pause with
-BGM pause/resume; Q while paused returns to a freshly initialized title.
-`TH09_SHOT` captures that framebuffer. Remaining parity work: full `.std`
-object/instance meshes, blocking intro dialogue/FrontSide HUD/cut-ins,
-stage progression/endings, replay recording/playback and netplay.
+emitted as sound requests consumed by `Audio`. Drawing renders the projected `.std`/world-ANM
+stage background, player/enemy ANM VMs (with geometric fallbacks for missing
+textures), player shots, Etama bullets/lasers, effect VMs plus flat/ring vertex
+buffers, and an ASCII HUD/overlay. Esc toggles pause with BGM pause/resume; Q
+while paused returns to a freshly initialized title. `TH09_SHOT` captures that
+framebuffer. Remaining parity work: blocking intro dialogue/FrontSide ANM HUD/
+spell cut-ins, stage progression/endings, replay recording/playback and
+netplay.

@@ -26,6 +26,7 @@ pub mod gameplay;
 pub mod input;
 pub mod player;
 pub mod rng;
+pub mod stage_background;
 pub mod timer;
 pub mod title;
 pub mod types;

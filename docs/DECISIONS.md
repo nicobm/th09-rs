@@ -44,9 +44,12 @@ Technical choices and why they were made.
 - **First-stage vertical slice enters the real stage.** Confirming a game no
   longer stops at a summary screen: `core::gameplay` loads the selected stage
   resources and runs the translated dual-side gameplay subsystems with real
-  assets. The stage backdrop uses split-screen palette panels/scrolling accents
-  instead of the 3D `.std` object renderer, and intro dialogue/blocking is
-  skipped so the player starts in control immediately; these are documented
-  temporary presentation gaps, not fake gameplay. Pausing with Esc and
-  Q-to-title keep the session recoverable while stage progression/endings and
-  replay recording remain pending.
+  assets. `core::stage_background` executes the world-ANM quad scripts and
+  projects the `.std` objects/instances through the background camera with
+  fog/UV scroll/blending, replacing the early palette placeholder; intro
+  dialogue/blocking is still skipped so the player starts in control
+  immediately, and FrontSide ANM HUD/spell cut-ins are not yet ported. Pausing
+  with Esc and Q-to-title keep the session recoverable while stage
+  progression/endings and replay recording remain pending. The default Slow
+  charge type preserves the original tap-to-shoot/hold-to-charge behavior;
+  Options → Key Config → Charge selects hold-to-autofire with Shift charging.

@@ -164,6 +164,12 @@ impl AnmManager {
             .is_some_and(Option::is_some)
     }
 
+    /// Texture bound to a VM's currently loaded sprite, for custom 3D/stage
+    /// quad projection paths.
+    pub fn vm_texture(&self, vm: &AnmVm) -> Option<TexId> {
+        self.texture_for_vm(vm)
+    }
+
     pub fn execute_anm_idx_array(
         &mut self,
         slot: usize,

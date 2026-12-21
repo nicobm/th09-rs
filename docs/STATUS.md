@@ -323,11 +323,20 @@ Milestone M0/M1/M2/M3 foundation — title menus/selection and a playable first-
       with graze/hit handling, EffectManager templates, CardAttack/ExAttack
       event routing (card-attack bosses spawn with the attacking character's
       opposing `plXX.ecl`), enemy damage/death rewards (reward ledger,
-      resource gain, tails, score/effects), stage camera/script clock and
+      resource gain, tails, score/effects), stage camera/script clock, real
+      projected `.std` stage object/instance backgrounds through world-ANM
+      quad script VMs (`core::stage_background`: widths/heights, scale/rotation/
+      anchor/UV scroll/color/blend, z-level painter sorting, fog, ribbons) and
       split-screen rendering with ASCII HUD. Esc pauses/resumes BGM and Q while
-      paused returns to title. Full 3D `.std` meshes, intro `FrontMessage`
-      blocking/dialogue, FrontSide ANM HUD/cut-ins, stage progression/endings
-      and replay recording remain pending.
+      paused returns to title. The original Slow/Charge focus-mode semantics
+      are verified: default Slow taps fire/holds charge, Charge mode holds
+      Z/J to autofire with Shift charging, and the HUD hint reflects the active
+      mode. Intro `FrontMessage` blocking/dialogue, FrontSide ANM HUD/spell
+      cut-ins, stage progression/endings and replay recording remain pending.
+- [x] Renderer quad triangulation fix: `Gfx::do_quad` now uses the native D3D
+      vertex-strip index order for ANM/stage/HUD quads (TL,TR,BL,BR) while
+      rect/image/sprite paths emit matching anchored TL,TR,BL,BR corners,
+      fixing missing sprite triangles and preserving background/rect draws.
 - [x] Scripted debug input (`TH09_INPUT`) wired to the host poll.
 - [x] Canonical visible title `東方花映塚　～ Phantasmagoria of Flower View.`
       defined once as `app::WINDOW_TITLE` (U+3000, U+FF5E, ASCII space,
@@ -340,7 +349,7 @@ Milestone M0/M1/M2/M3 foundation — title menus/selection and a playable first-
 - [x] Text rasteriser updated to TH09 `TextHelper` semantics (gentle falloff
       only for the shadowless path) and CJK font fallback order prefers static
       Regular faces (WenQuanYi / Droid) over Thin-default Noto VF.
-- [x] 208 unit tests + 12 CLI integration tests = 220 passing; clippy clean.
+- [x] 209 unit tests + 12 CLI integration tests = 221 passing; clippy clean.
 - [x] Pure-Rust dependency audit: replaced `chrono` with `src/datetime.rs`
       (Gregorian civil conversion + TZif v1/v2/v3 local-offset parser),
       `directories` with `src/xdg.rs`, `env_logger` with `src/logging.rs` and
@@ -358,9 +367,10 @@ Milestone M0/M1/M2/M3 foundation — title menus/selection and a playable first-
       cleanly; title and Options screens render 640×480 RGBA frames from real
       `title01.anm`/`text.anm`/`title00.png` with `TH09_SHOT` capture, and
       scripted `TH09_INPUT` navigates into Options and enters first-stage
-      gameplay, where movement, shooting, enemies, bullets/card attacks,
-      score/lives, pause overlay and pause-Q return to title were verified by
-      `TH09_SHOT` captures. `th09.cfg` is written on exit.
+      gameplay, where real projected stage backgrounds, movement, shooting
+      (Slow tap-charge and Charge-mode held autofire), enemies, bullets/card
+      attacks, score/lives, pause overlay and pause-Q return to title were
+      verified by `TH09_SHOT` captures. `th09.cfg` is written on exit.
 
 ## Next milestones
 

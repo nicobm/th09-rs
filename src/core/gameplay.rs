@@ -33,6 +33,7 @@ use crate::core::player::{
     PlayerState, PlayerVmTarget, PLAYER_SHOT_COUNT,
 };
 use crate::core::rng::Rng;
+use crate::core::stage_background::StageBackground;
 use crate::core::types::Float3;
 use crate::formats::archive::Archive;
 use crate::formats::cfg::GameConfig;
@@ -113,12 +114,14 @@ pub struct Gameplay {
     pub stage: Std,
     pub stage_script: StageScriptState,
     pub camera: CameraState,
+    pub background: StageBackground,
     pub origins: [PlayerRenderOrigin; 2],
     pub frame: u64,
     pub paused: bool,
     pub defeated: bool,
     pub stage_index: i32,
     pub music_id: i32,
+    pub focus_modes: [u8; 2],
     pending_sounds: Vec<(i32, i32)>,
 }
 
@@ -289,6 +292,7 @@ impl Gameplay {
         }
         let mut ex_attack = ExAttackController::new();
         ex_attack.added_callback(&selection);
+        let background = StageBackground::new(&stage, &mut anm, rng);
 
         Ok(Self {
             gm: selection,
@@ -306,12 +310,14 @@ impl Gameplay {
             stage,
             stage_script: StageScriptState::default(),
             camera: CameraState::default(),
+            background,
             origins: SIDE_ORIGINS,
             frame: 0,
             paused: false,
             defeated: false,
             stage_index,
             music_id: 2 + stage_index.clamp(0, 8),
+            focus_modes: config.side_focus_mode,
             pending_sounds: Vec::new(),
         })
     }
@@ -367,6 +373,8 @@ impl Gameplay {
             self.gm.speed,
             &mut stage_events,
         );
+        self.background
+            .update(&mut self.anm, rng, self.gm.speed);
         let frame_inputs = [self.build_player_inputs(0), self.build_player_inputs(1)];
 
         // 1. Players: selector AI (CPU sides) then Player::OnUpdate, followed
@@ -1950,42 +1958,29 @@ impl Gameplay {
     fn draw_stage_panel(
         &self,
         side: usize,
-        palette: [[u8; 4]; 4],
+        _palette: [[u8; 4]; 4],
         rec: &mut Recorder,
     ) {
         let origin = self.origins[side];
         let x = origin.x as f32;
         let y = origin.y as f32;
-        rec.rect(x - 2.0, y - 2.0, PLAYFIELD_W + 4.0, PLAYFIELD_H + 4.0, [170, 190, 210, 255]);
-        rec.rect(x, y, PLAYFIELD_W, PLAYFIELD_H, palette[0]);
-        // Layered bands driven by the stage camera/script clock so the
-        // background visibly scrolls even without 3D mesh rasterization.
-        let scroll = self.stage_script.stage_position.y
-            + self.camera.position.y
-            + (self.stage_script.script_timer.current as f32) * 0.35;
-        for band in 0..10i32 {
-            let offset = (scroll * 0.2 + band as f32 * 54.0) % 540.0;
-            let by = y + PLAYFIELD_H - offset;
-            let color = if band % 3 == 0 {
-                palette[1]
-            } else if band % 3 == 1 {
-                palette[2]
-            } else {
-                palette[3]
-            };
-            let mut tinted = color;
-            tinted[3] = 46;
-            rec.rect(x, by.max(y), PLAYFIELD_W, 26.0, tinted);
-        }
-        let drift = (self.frame as f32 * 0.35) % 288.0;
-        for star in 0..14i32 {
-            let sx = x + ((star as f32 * 47.0 + drift + side as f32 * 31.0) % 280.0);
-            let sy = y + ((star as f32 * 83.0 + self.frame as f32 * 0.7) % 430.0);
-            let mut c = palette[3];
-            c[3] = if side == 0 { 150 } else { 100 };
-            rec.rect(sx, sy, 2.0, 2.0, c);
-        }
-        // Center divider and top/bottom frame lines.
+        rec.set_viewport(crate::out::drawlist::Rect::new(
+            x, y, PLAYFIELD_W, PLAYFIELD_H,
+        ));
+        self.background.draw(
+            &self.stage,
+            &self.anm,
+            &self.camera,
+            &self.stage_script,
+            origin,
+            rec,
+        );
+        rec.set_viewport(crate::out::drawlist::FULLSCREEN);
+        let outer = [112, 134, 156, 255];
+        rec.rect(x - 2.0, y - 2.0, PLAYFIELD_W + 4.0, 2.0, outer);
+        rec.rect(x - 2.0, y + PLAYFIELD_H, PLAYFIELD_W + 4.0, 2.0, outer);
+        rec.rect(x - 2.0, y - 2.0, 2.0, PLAYFIELD_H + 4.0, outer);
+        rec.rect(x + PLAYFIELD_W, y - 2.0, 2.0, PLAYFIELD_H + 4.0, outer);
         if side == 0 {
             rec.rect(x + PLAYFIELD_W + 8.0, 12.0, 2.0, 456.0, [72, 98, 120, 255]);
         }
@@ -2003,10 +1998,10 @@ impl Gameplay {
     fn draw_side(&mut self, side: usize, rec: &mut Recorder) {
         let origin = self.origins[side];
         rec.set_viewport(crate::out::drawlist::Rect::new(
-            origin.x as f32 - 2.0,
-            origin.y as f32 - 2.0,
-            PLAYFIELD_W + 4.0,
-            PLAYFIELD_H + 4.0,
+            origin.x as f32,
+            origin.y as f32,
+            PLAYFIELD_W,
+            PLAYFIELD_H,
         ));
 
         // Player shots.
@@ -2143,11 +2138,15 @@ impl Gameplay {
         );
         self.push_ascii(212.0, 2.0, 0xFFFFE8A8, 1.25, &stage_label);
         self.push_ascii(
-            32.0,
+            24.0,
             467.0,
             0xFFAFC6D6,
             1.0,
-            "Move WASD/Arrows | Shoot Z/J | Bomb X/K | Focus Shift | Pause Esc",
+            if self.focus_modes[0] == 1 {
+                "Z/J shoot: hold autofire | Shift charge | X/K bomb | Esc pause"
+            } else {
+                "Z/J shoot: tap/charge | Shift focus | X/K bomb | Esc pause"
+            },
         );
         self.ascii.draw(&self.anm, rec);
     }
@@ -2601,7 +2600,7 @@ fn draw_effect_events(
 #[allow(clippy::field_reassign_with_default)]
 mod tests {
     use super::*;
-    use crate::core::input::LEFT;
+    use crate::core::input::{LEFT, SHOT};
     use crate::formats::sjis::SjisString;
     use crate::formats::sht::{ShtDescriptor, ShtPowerLevel};
 
@@ -2630,7 +2629,7 @@ mod tests {
         }
     }
 
-    fn test_gameplay() -> (Gameplay, InputStates, Rng, GameConfig) {
+    fn test_gameplay() -> (Box<Gameplay>, InputStates, Rng, GameConfig) {
         let mut gm = GameManagerState::default();
         gm.initialize_coordinate_bounds();
         gm.game_mode = 0;
@@ -2664,9 +2663,20 @@ mod tests {
         }
         let mut ex_attack = ExAttackController::new();
         ex_attack.added_callback(&gm);
-        let gameplay = Gameplay {
+        let stage = Std {
+            quad_count: 0,
+            stage_name: "test".to_owned(),
+            song_names: std::array::from_fn(|_| String::new()),
+            song_paths: std::array::from_fn(|_| String::new()),
+            objects: Vec::new(),
+            instances: Vec::new(),
+            script: Vec::new(),
+        };
+        let mut anm = AnmManager::new();
+        let background = StageBackground::new(&stage, &mut anm, &mut rng);
+        let gameplay = Box::new(Gameplay {
             gm,
-            anm: AnmManager::new(),
+            anm,
             ascii: AsciiManager::new(),
             players,
             etamas: [EtamaController::new(0), EtamaController::new(1)],
@@ -2680,25 +2690,19 @@ mod tests {
             player_ecl: [ecl.clone(), ecl],
             card_attacks,
             ex_attack,
-            stage: Std {
-                quad_count: 0,
-                stage_name: "test".to_owned(),
-                song_names: std::array::from_fn(|_| String::new()),
-                song_paths: std::array::from_fn(|_| String::new()),
-                objects: Vec::new(),
-                instances: Vec::new(),
-                script: Vec::new(),
-            },
+            stage,
             stage_script: StageScriptState::default(),
             camera: CameraState::default(),
+            background,
             origins: SIDE_ORIGINS,
             frame: 0,
             paused: false,
             defeated: false,
             stage_index: 0,
             music_id: 2,
+            focus_modes: [0, 0],
             pending_sounds: Vec::new(),
-        };
+        });
         (
             gameplay,
             InputStates::new(),
@@ -2771,4 +2775,79 @@ mod tests {
             String::from_utf8_lossy(&line.text).contains("SCORE")
         }));
     }
+    fn firing_sht() -> ShtFile {
+        let mut sht = empty_sht();
+        sht.levels[0].descriptors = vec![
+            ShtDescriptor {
+                fire_interval: 0,
+                hitbox_x: 8.0,
+                hitbox_y: 8.0,
+                angle: -std::f32::consts::FRAC_PI_2,
+                speed: 12.0,
+                damage: 10,
+                shot_type: 0,
+                animation_index: 0,
+                sound_index: -1,
+                ..Default::default()
+            },
+            ShtDescriptor {
+                fire_interval: -1,
+                ..Default::default()
+            },
+        ];
+        sht
+    }
+
+    #[test]
+    fn charge_config_mode_holds_shot_for_autofire_while_slow_mode_charges() {
+        let run = |focus_mode: u8| {
+            let mut gm = GameManagerState::default();
+            gm.initialize_coordinate_bounds();
+            gm.rank_level = 1;
+            let mut rng = Rng::new(7);
+            let sht = firing_sht();
+            let mut player = PlayerState::new(0, 0, 0);
+            player.initialize_added(sht, &mut gm, &mut rng);
+            player.position = Float3::new(0.0, 384.0, 0.49);
+            player.set_update_state(0);
+            player.timer303b0.set_current(0);
+            player.timer303a4.set_current(-1);
+            player.timer303bc.set_current(0);
+            player.scalar30384 = 0.0;
+            player.scalar30388 = 100.0;
+            let mut cfg = GameConfig::initialize();
+            cfg.side_focus_mode[0] = focus_mode;
+            let mut input = crate::core::input::ReplayInputState::new();
+            for _ in 0..60 {
+                input.update_live(SHOT);
+                input.capture_live_to_history();
+                input.update_history();
+                player.update_charge_attack(&input, &cfg, &mut gm, 1.0, false);
+            }
+            (
+                player.timer303a4.current,
+                player.scalar30384,
+                player.shots.iter().any(|shot| shot.state != 0),
+            )
+        };
+
+        let (shot_timer_charge, meter_charge, shots_charge) = run(1);
+        assert!(
+            shot_timer_charge >= 0,
+            "Charge mode must keep the shot timer cycling while SHOT is held"
+        );
+        assert_eq!(meter_charge, 0.0);
+        assert!(
+            shots_charge,
+            "Charge mode must spawn normal shots while SHOT is held"
+        );
+
+        let (shot_timer_slow, meter_slow, _) = run(0);
+        assert_eq!(shot_timer_slow, -1);
+        assert!(
+            meter_slow > 0.0,
+            "Slow mode must charge while SHOT is held"
+        );
+    }
+
 }

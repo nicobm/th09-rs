@@ -1131,8 +1131,8 @@ impl Gfx {
         self.do_quad(
             tex,
             blend,
-            [[x, y], [x + w, y], [x + w, y + h], [x, y + h]],
-            [[u0, v0], [u1, v0], [u1, v1], [u0, v1]],
+            [[x, y], [x + w, y], [x, y + h], [x + w, y + h]],
+            [[u0, v0], [u1, v0], [u0, v1], [u1, v1]],
             color,
         );
     }
@@ -1152,7 +1152,7 @@ impl Gfx {
             tex,
             self.key(blend, false, Kind::Draw),
             v,
-            [0, 1, 2, 0, 2, 3],
+            [0, 1, 2, 1, 2, 3],
         );
     }
 
@@ -1276,18 +1276,18 @@ impl Gfx {
     // Untextured rectangle in D3D screen coordinates (pixel centres on integers).
     fn do_rect(&mut self, x: f32, y: f32, w: f32, h: f32, color: [u8; 4]) {
         let (x, y) = (x + 0.5, y + 0.5);
-        let uv = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
+        let uv = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [1.0, 1.0]];
         self.do_quad(
             self.white,
             Blend::Alpha,
-            [[x, y], [x + w, y], [x + w, y + h], [x, y + h]],
+            [[x, y], [x + w, y], [x, y + h], [x + w, y + h]],
             uv,
             color,
         );
     }
 
     fn do_solid_quad(&mut self, blend: Blend, corners: [[f32; 2]; 4], color: [u8; 4]) {
-        let uv = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
+        let uv = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [1.0, 1.0]];
         self.do_quad(self.white, blend, corners, uv, color);
     }
 
@@ -1299,7 +1299,7 @@ impl Gfx {
     fn do_image(&mut self, tex: TexId, x: f32, y: f32) {
         let t = self.tex(tex);
         let (w, h) = (t.width as f32, t.height as f32);
-        let uv = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
+        let uv = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [1.0, 1.0]];
         let log = self.log.take();
         if let Some(mut log) = log {
             log.push(LogRec::Copy {
@@ -1312,7 +1312,7 @@ impl Gfx {
             self.do_quad(
                 tex,
                 Blend::Alpha,
-                [[x, y], [x + w, y], [x + w, y + h], [x, y + h]],
+                [[x, y], [x + w, y], [x, y + h], [x + w, y + h]],
                 uv,
                 [255; 4],
             );
@@ -1322,7 +1322,7 @@ impl Gfx {
         self.do_quad(
             tex,
             Blend::Alpha,
-            [[x, y], [x + w, y], [x + w, y + h], [x, y + h]],
+            [[x, y], [x + w, y], [x, y + h], [x + w, y + h]],
             uv,
             [255; 4],
         );
@@ -1339,7 +1339,7 @@ impl Gfx {
         let (tw, th) = (t.width as f32, t.height as f32);
         let (u0, v0) = (sx as f32 / tw, sy as f32 / th);
         let (u1, v1) = ((sx + w) as f32 / tw, (sy + h) as f32 / th);
-        let uv = [[u0, v0], [u1, v0], [u1, v1], [u0, v1]];
+        let uv = [[u0, v0], [u1, v0], [u0, v1], [u1, v1]];
         if let Some(mut log) = self.log.take() {
             log.push(LogRec::Copy {
                 src: self.label_name(tex),
@@ -1355,7 +1355,7 @@ impl Gfx {
         self.do_quad(
             tex,
             Blend::Alpha,
-            [[dx, dy], [dx + w, dy], [dx + w, dy + h], [dx, dy + h]],
+            [[dx, dy], [dx + w, dy], [dx, dy + h], [dx + w, dy + h]],
             uv,
             [255; 4],
         );

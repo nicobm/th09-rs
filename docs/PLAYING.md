@@ -9,13 +9,13 @@ required.
 > real-asset title screen: start menu, Options, Key Config, difficulty/mode
 > select, Story/Extra character select, Match character/stage select, with
 > BGM/SFX and menu VM animations. Confirming a game now enters the selected
-> stage as a playable split-screen field: both players move and shoot, enemy
-> schedules/ECL/ANM scripts run, bullets/lasers/effects/card attacks and
-> enemy death rewards are wired, scores/lives are displayed, Esc pauses and Q
-> while paused returns to the title. The Music Room, Replay browser and Player
-> Data Result rankings are also playable. Full 3D stage meshes, intro
-> `FrontMessage` dialogue/blocking, full FrontSide HUD cut-ins, stage
-> progression/endings and replay recording remain pending.
+> stage as a playable split-screen field with real projected `.std`/world-ANM
+> backgrounds: both players move and shoot, enemy schedules/ECL/ANM scripts
+> run, bullets/lasers/effects/card attacks and enemy death rewards are wired,
+> scores/lives are displayed, Esc pauses and Q while paused returns to the
+> title. The Music Room, Replay browser and Player Data Result rankings are
+> also playable. Intro `FrontMessage` dialogue/blocking, full FrontSide ANM
+> HUD cut-ins, stage progression/endings and replay recording remain pending.
 
 ## Install
 
@@ -91,9 +91,12 @@ jump columns), confirm opens the stage list for that replay, confirm again
 starts replay handoff, and cancel steps back. Player Data (Result view) shows
 the five difficulty rankings for the selected character; Left/Right cycles
 unlocked characters and cancel returns to the title.
-In a stage, WASD/arrows move P1, Z/J shoot (tap for shots, hold to charge),
-X/K bomb, L/Shift focus, Esc pauses/resumes, and Q while paused returns to the
-title. Main-menu Quit exits the application.
+In a stage, WASD/arrows move P1, X/K bomb, Esc pauses/resumes, and Q while
+paused returns to the title. Like the original, the default `Slow` charge type
+uses Z/J as **tap to fire, hold to charge**, with L/Shift as focus; if you
+prefer holding Z/J for continuous autofire, open Options → Key Config and
+switch that side's Charge value from `Slow` to `Charge` (then L/Shift charges).
+Main-menu Quit exits the application.
 
 Gamepads: two Linux `/dev/input/js*` controllers are supported with an Xbox
 layout (left stick + D-pad move, A shoot, B bomb, RB focus, X skip, Start
