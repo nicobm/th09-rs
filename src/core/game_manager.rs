@@ -3,8 +3,8 @@
 //!
 //! Field names follow the reconstructed `GameManager.hpp`/
 //! `GameManagerSideState.hpp` ownership without mirroring the native byte
-//! layout. The title selection flow carries a [`GameManagerState`] until the
-//! full stage runtime is wired in.
+//! layout. The title selection flow carries a [`GameManagerState`] into
+//! [`crate::core::gameplay::Gameplay`], which owns the live stage runtime.
 
 use crate::core::rng::Rng;
 use crate::formats::score::ScoreData;

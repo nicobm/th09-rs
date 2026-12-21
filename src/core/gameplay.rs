@@ -1,0 +1,2774 @@
+//! Playable stage runtime: loads the real stage/player/enemy resources,
+//! drives the translated gameplay subsystems and emits draw/host events.
+//!
+//! The module is platform-free: the application supplies the asset archive,
+//! recorder, input states and RNG, then routes the emitted sound requests to
+//! the audio backend.
+
+use anyhow::{Context, Result, bail};
+
+use crate::core::anm_manager::AnmManager;
+use crate::core::ascii::{ASCII_ANM_SLOT, AsciiManager};
+use crate::core::background::{CameraState, StageScriptState};
+use crate::core::bullet::EclBulletEvent;
+use crate::core::card_attack::{CardAttack, CardAttackEvent};
+use crate::core::ecl_runtime::{EclAnmEvent, EclContext, EclHostEvent};
+use crate::core::ecl_vm::EclTiming;
+use crate::core::effect::{
+    EffectEvent, EffectManager, EffectRingVertex, EffectSpawnContext, EffectUpdateContext,
+    EffectVertex, EffectVertices,
+};
+use crate::core::enemy_manager::{
+    ENEMY_ACTIVE_SLOTS, Enemy, EnemyManager, EnemyUpdateInputs,
+};
+use crate::core::enemy_timeline::EnemyTimelineSpawn;
+use crate::core::etama::{
+    ETAMA_ANM_SLOT, EtamaContext, EtamaController, EtamaEvent,
+};
+use crate::core::ex_attack::{ExAttackContext, ExAttackController, ExAttackEvent};
+use crate::core::game_manager::GameManagerState;
+use crate::core::input::InputStates;
+use crate::core::player::{
+    BulletCancelPayload, EffectPool, PlayerEvent, PlayerFrameInputs, PlayerRenderOrigin,
+    PlayerState, PlayerVmTarget, PLAYER_SHOT_COUNT,
+};
+use crate::core::rng::Rng;
+use crate::core::types::Float3;
+use crate::formats::archive::Archive;
+use crate::formats::cfg::GameConfig;
+use crate::formats::ecl::EclFile;
+use crate::formats::score::ScoreData;
+use crate::formats::sht::ShtFile;
+use crate::formats::std::Std;
+use crate::out::drawlist::{Blend, Recorder, SCREEN_H, SCREEN_W, Vertex};
+
+pub const PLAYER_ANM_SLOTS: [usize; 2] = [5, 6];
+pub const WORLD_ANM_SLOT: usize = 4;
+pub const ENEMY_ANM_SLOT: usize = 9;
+pub const PLAYER_SIDE_COUNT: usize = 2;
+pub const PLAYFIELD_W: f32 = 288.0;
+pub const PLAYFIELD_H: f32 = 448.0;
+pub const HUD_PANEL_Y: f32 = 16.0;
+pub const SIDE_ORIGINS: [PlayerRenderOrigin; 2] = [
+    PlayerRenderOrigin { x: 16, y: 16 },
+    PlayerRenderOrigin { x: 336, y: 16 },
+];
+
+/// `Background::g_BackgroundStageFiles`: world ANM and STD pairs.
+pub const STAGE_FILES: [(&str, &str); 16] = [
+    ("world01.anm", "world01.std"),
+    ("world00.anm", "world00.std"),
+    ("world03.anm", "world03.std"),
+    ("world04.anm", "world04.std"),
+    ("world05.anm", "world05.std"),
+    ("world06.anm", "world06.std"),
+    ("world07.anm", "world07.std"),
+    ("world01.anm", "world01.std"),
+    ("world09.anm", "world09.std"),
+    ("world10.anm", "world10.std"),
+    ("world11.anm", "world11.std"),
+    ("world12.anm", "world12.std"),
+    ("world13.anm", "world13.std"),
+    ("world09.anm", "world09m.std"),
+    ("world11.anm", "world11m.std"),
+    ("world13.anm", "world13m.std"),
+];
+
+const STAGE_PALETTES: [[[u8; 4]; 4]; 16] = [
+    [[18, 14, 34, 255], [40, 32, 68, 255], [92, 54, 120, 255], [238, 178, 220, 255]],
+    [[22, 16, 26, 255], [58, 38, 44, 255], [126, 72, 60, 255], [255, 206, 150, 255]],
+    [[14, 26, 34, 255], [28, 66, 78, 255], [68, 128, 126, 255], [182, 242, 220, 255]],
+    [[18, 20, 42, 255], [38, 52, 92, 255], [88, 112, 178, 255], [200, 226, 255, 255]],
+    [[24, 16, 20, 255], [72, 36, 36, 255], [148, 72, 72, 255], [255, 190, 170, 255]],
+    [[16, 22, 20, 255], [38, 64, 42, 255], [86, 124, 74, 255], [218, 246, 180, 255]],
+    [[26, 24, 14, 255], [72, 64, 28, 255], [142, 120, 50, 255], [255, 238, 160, 255]],
+    [[16, 20, 36, 255], [30, 50, 78, 255], [60, 96, 144, 255], [190, 224, 255, 255]],
+    [[20, 14, 30, 255], [52, 28, 66, 255], [112, 56, 118, 255], [238, 190, 255, 255]],
+    [[10, 24, 32, 255], [22, 58, 76, 255], [48, 112, 138, 255], [170, 238, 255, 255]],
+    [[24, 12, 20, 255], [68, 28, 50, 255], [132, 54, 92, 255], [255, 186, 220, 255]],
+    [[16, 22, 30, 255], [32, 52, 72, 255], [58, 92, 126, 255], [184, 226, 255, 255]],
+    [[22, 16, 28, 255], [52, 34, 64, 255], [100, 66, 118, 255], [230, 196, 255, 255]],
+    [[16, 26, 22, 255], [34, 64, 48, 255], [64, 112, 86, 255], [190, 250, 210, 255]],
+    [[28, 20, 18, 255], [76, 46, 34, 255], [148, 84, 58, 255], [255, 208, 164, 255]],
+    [[18, 18, 30, 255], [44, 42, 72, 255], [84, 78, 128, 255], [216, 208, 255, 255]],
+];
+
+type EffectDrawEvents = Vec<(usize, EffectEvent)>;
+
+/// One playable stage session: all translated gameplay owners plus their
+/// private ANM resource table and HUD ASCII queue.
+pub struct Gameplay {
+    pub gm: GameManagerState,
+    pub anm: AnmManager,
+    pub ascii: AsciiManager,
+    pub players: [PlayerState; 2],
+    pub etamas: [EtamaController; 2],
+    pub effects: [EffectManager; 2],
+    pub shared_effects: EffectManager,
+    pub enemies: [EnemyManager; 2],
+    pub enemy_ecl: [EclFile; 2],
+    pub player_ecl: [EclFile; 2],
+    pub card_attacks: [CardAttack; 2],
+    pub ex_attack: ExAttackController,
+    pub stage: Std,
+    pub stage_script: StageScriptState,
+    pub camera: CameraState,
+    pub origins: [PlayerRenderOrigin; 2],
+    pub frame: u64,
+    pub paused: bool,
+    pub defeated: bool,
+    pub stage_index: i32,
+    pub music_id: i32,
+    pending_sounds: Vec<(i32, i32)>,
+}
+
+impl Gameplay {
+    /// Load the real stage assets selected by the title handoff and start a
+    /// playable first frame.
+    pub fn load(
+        mut selection: GameManagerState,
+        archive: &Archive,
+        rec: &mut Recorder,
+        rng: &mut Rng,
+        score: &mut ScoreData,
+        config: &GameConfig,
+    ) -> Result<Self> {
+        prepare_game_manager(&mut selection, config, rng, score);
+        let stage_index = selection.value_f4;
+        let (world_anm, world_std) = stage_paths(stage_index);
+        let mut anm = AnmManager::new();
+        load_anm(&mut anm, ASCII_ANM_SLOT, "ascii.anm", archive, rec)?;
+        load_anm(&mut anm, WORLD_ANM_SLOT, world_anm, archive, rec)?;
+        load_anm(&mut anm, ETAMA_ANM_SLOT, "etama.anm", archive, rec)?;
+        let enemy_anm = enemy_anm_path(stage_index);
+        load_anm(&mut anm, ENEMY_ANM_SLOT, enemy_anm, archive, rec)?;
+
+        let mut sht_files = Vec::with_capacity(2);
+        let mut player_ecls = Vec::with_capacity(2);
+        for (side, &player_slot) in PLAYER_ANM_SLOTS.iter().enumerate() {
+            let character = selection
+                .sides
+                .get(side)
+                .map_or(0, |s| s.character_id)
+                .clamp(0, 15);
+            let aux = selection
+                .sides
+                .get(side)
+                .is_some_and(|s| s.aux_path_index != 0);
+            let base_anm = format!("pl{character:02}.anm");
+            let aux_anm = format!("pl{character:02}b.anm");
+            let player_anm = if aux && archive.contains(&aux_anm) {
+                aux_anm
+            } else {
+                base_anm
+            };
+            load_anm(
+                &mut anm,
+                player_slot,
+                &player_anm,
+                archive,
+                rec,
+            )?;
+            let sht_name = format!("pl{character:02}.sht");
+            let sht_bytes = archive
+                .read(&sht_name)
+                .map_err(anyhow::Error::msg)
+                .with_context(|| format!("read {sht_name}"))?;
+            sht_files.push(
+                ShtFile::parse(&sht_bytes).with_context(|| format!("parse {sht_name}"))?,
+            );
+            let ecl_name = format!("pl{character:02}.ecl");
+            let ecl_bytes = archive
+                .read(&ecl_name)
+                .map_err(anyhow::Error::msg)
+                .with_context(|| format!("read {ecl_name}"))?;
+            player_ecls.push(
+                EclFile::parse(ecl_bytes).with_context(|| format!("parse {ecl_name}"))?,
+            );
+        }
+        let player_ecl: [EclFile; 2] = player_ecls
+            .try_into()
+            .map_err(|_| anyhow::anyhow!("player ECL setup failed"))?;
+        let sht_files: [ShtFile; 2] = sht_files
+            .try_into()
+            .map_err(|_| anyhow::anyhow!("player SHT setup failed"))?;
+
+        let std_bytes = archive
+            .read(world_std)
+            .map_err(anyhow::Error::msg)
+            .with_context(|| format!("read {world_std}"))?;
+        let stage = crate::formats::std::parse(&std_bytes)
+            .with_context(|| format!("parse {world_std}"))?;
+        let enemy_bytes = archive
+            .read("enemy.ecl")
+            .map_err(anyhow::Error::msg)
+            .context("read enemy.ecl")?;
+        let enemy_program =
+            EclFile::parse(enemy_bytes).context("parse enemy.ecl")?;
+        let enemy_ecl = [enemy_program.clone(), enemy_program];
+
+        let mut players = Vec::with_capacity(2);
+        for (side, sht) in sht_files.into_iter().enumerate() {
+            let selector = selection
+                .sides
+                .get(side)
+                .map_or(0, |s| s.selector);
+            let character = selection
+                .sides
+                .get(side)
+                .map_or(0, |s| s.character_id)
+                .clamp(0, 15);
+            let mut player = PlayerState::new(side, 0, selector);
+            player.owner_state.reward_callback = character as u32;
+            player.initialize_added(sht, &mut selection, rng);
+            let slot = PLAYER_ANM_SLOTS[side];
+            if anm.has_anm(slot) {
+                let _ = anm.set_and_execute_script_idx(
+                    slot,
+                    &mut player.main_vm,
+                    0,
+                    rng,
+                );
+            }
+            // The title handoff skips the intro dialogue; begin in the
+            // playable movement state with a short spawn-in transition.
+            player.position = Float3::new(0.0, 384.0, 0.49);
+            player.previous_position = player.position;
+            player.set_update_state(3);
+            player.timer303c8.set_current(1);
+            player.header.state84 = if side == 0 {
+                selection.side0_life_setting.max(1)
+            } else {
+                selection.side1_life_setting.max(1)
+            };
+            players.push(player);
+        }
+        let players: [PlayerState; 2] = players
+            .try_into()
+            .map_err(|_| anyhow::anyhow!("player setup failed"))?;
+
+        let mut etamas = [
+            EtamaController::new(0),
+            EtamaController::new(1),
+        ];
+        for etama in &mut etamas {
+            if etama.added_callback(&mut anm, rng) != 0 {
+                bail!("etama.anm could not be bound");
+            }
+        }
+
+        let mut effects = [
+            EffectManager::new(0, 0x100, 7),
+            EffectManager::new(1, 0x100, 7),
+        ];
+        let mut shared_effects = EffectManager::new(2, 0x320, 1);
+        for manager in &mut effects {
+            manager.added_callback(&anm);
+        }
+        shared_effects.added_callback(&anm);
+
+        let mut enemies = [
+            EnemyManager::new(0),
+            EnemyManager::new(1),
+        ];
+        let side0_character = selection
+            .sides
+            .first()
+            .map_or(0, |s| s.character_id);
+        let side1_character = selection
+            .sides
+            .get(1)
+            .map_or(0, |s| s.character_id);
+        enemies[0].setup_schedule(&enemy_ecl[0], rng, side0_character);
+        enemies[1].enemy_subroutine_schedule = enemies[0].enemy_subroutine_schedule;
+        enemies[1].setup_schedule(&enemy_ecl[1], rng, side1_character);
+
+        let mut card_attacks = [CardAttack::new(0), CardAttack::new(1)];
+        for attack in &mut card_attacks {
+            attack.refresh_resource();
+        }
+        let mut ex_attack = ExAttackController::new();
+        ex_attack.added_callback(&selection);
+
+        Ok(Self {
+            gm: selection,
+            anm,
+            ascii: AsciiManager::new(),
+            players,
+            etamas,
+            effects,
+            shared_effects,
+            enemies,
+            enemy_ecl,
+            player_ecl,
+            card_attacks,
+            ex_attack,
+            stage,
+            stage_script: StageScriptState::default(),
+            camera: CameraState::default(),
+            origins: SIDE_ORIGINS,
+            frame: 0,
+            paused: false,
+            defeated: false,
+            stage_index,
+            music_id: 2 + stage_index.clamp(0, 8),
+            pending_sounds: Vec::new(),
+        })
+    }
+
+    pub fn take_sounds(&mut self) -> Vec<(i32, i32)> {
+        std::mem::take(&mut self.pending_sounds)
+    }
+
+    pub fn push_sound(&mut self, id: i32, pan: i32) {
+        if id >= 0 {
+            self.pending_sounds.push((id, pan));
+        }
+    }
+
+    pub fn stage_name(&self) -> &str {
+        &self.stage.stage_name
+    }
+
+    pub fn selected_stage(&self) -> i32 {
+        self.stage_index
+    }
+
+    pub fn player_score(&self, side: usize) -> i32 {
+        self.gm
+            .sides
+            .get(side)
+            .map_or(0, |s| s.runtime.score)
+    }
+
+    pub fn player_life(&self, side: usize) -> i32 {
+        self.players
+            .get(side)
+            .map_or(0, |p| p.header.state84)
+    }
+
+    /// One fixed 60 Hz gameplay tick.
+    pub fn update(
+        &mut self,
+        inputs: &mut InputStates,
+        rng: &mut Rng,
+        config: &GameConfig,
+    ) {
+        if self.paused {
+            return;
+        }
+        self.frame = self.frame.wrapping_add(1);
+        self.update_counters();
+
+        let mut stage_events = Vec::new();
+        self.stage_script.update(
+            &mut self.camera,
+            &self.stage.script,
+            self.gm.speed,
+            &mut stage_events,
+        );
+        let frame_inputs = [self.build_player_inputs(0), self.build_player_inputs(1)];
+
+        // 1. Players: selector AI (CPU sides) then Player::OnUpdate, followed
+        //    by routing their typed events into effects/card/ex attacks.
+        for (side, frame_input) in frame_inputs.iter().enumerate() {
+            if let Some(player) = self.players.get_mut(side)
+                && let Some(input) = inputs.states.get_mut(side)
+            {
+                if player.selector > 0 {
+                    player.update_selector_state(input, &mut self.gm, rng, frame_input);
+                }
+                player.on_update(
+                    input,
+                    config,
+                    &mut self.gm,
+                    rng,
+                    frame_input,
+                );
+            }
+            let events = self
+                .players
+                .get_mut(side)
+                .map(|p| std::mem::take(&mut p.events))
+                .unwrap_or_default();
+            if !events.is_empty() {
+                self.route_player_events(side, events, rng, frame_input);
+            }
+        }
+
+        // 2. Enemy managers run ECL/schedule/update and expose their events.
+        let timing = EclTiming {
+            framerate_multiplier: self.gm.speed,
+            volatile_flags: 0,
+        };
+        for side in 0..2 {
+            let focus = self.players.get(side).is_some_and(|p| p.focus_state() != 0);
+            let update_state = self.players.get(side).map_or(0, |p| p.update_state);
+            let enemy_inputs = EnemyUpdateInputs {
+                player_focus_active: focus,
+                player_update_state: update_state,
+                front_transition_active: false,
+            };
+            let manager = &mut self.enemies[side];
+            let program = &mut self.enemy_ecl[side];
+            let _ = manager.update(
+                program,
+                &mut self.gm,
+                rng,
+                timing,
+                enemy_inputs,
+            );
+            self.route_enemy_events(side, rng, timing, &frame_inputs[side]);
+        }
+
+        // 3. Bullets and lasers move, collide and emit graze/cancel events.
+        for side in 0..2 {
+            let inputs_side = frame_inputs[side].clone();
+            let etama = &mut self.etamas[side];
+            let mut ctx = EtamaContext {
+                game_manager: &mut self.gm,
+                players: &mut self.players,
+                rng,
+                frame_inputs: &inputs_side,
+                render_origins: self.origins,
+                anm: &mut self.anm,
+            };
+            let _ = etama.update(&mut ctx);
+            let events = std::mem::take(&mut etama.events);
+            for event in events {
+                match event {
+                    EtamaEvent::PlaySound { id, pan } => self.push_sound(id, pan),
+                    EtamaEvent::PlayPositionedSound { id, x } => {
+                        self.push_sound(id, x_to_pan(x));
+                    }
+                }
+            }
+        }
+
+        // 4. Per-side and shared effect managers.
+        self.update_effect_managers(rng, &frame_inputs);
+
+        // 5. Card attacks and the shared ExAttack controller.
+        self.update_card_attacks(rng, &frame_inputs);
+        self.update_ex_attack(rng, &frame_inputs);
+
+        // 6. Enemy damage, collision records and same-frame player hits.
+        self.resolve_enemy_collisions(rng, &frame_inputs);
+        let mut more_player_events = Vec::new();
+        for side in 0..2 {
+            let events = self
+                .players
+                .get_mut(side)
+                .map(|p| std::mem::take(&mut p.events))
+                .unwrap_or_default();
+            for event in events {
+                more_player_events.push((side, event));
+            }
+        }
+        for (side, event) in more_player_events {
+            self.route_player_events(side, vec![event], rng, &frame_inputs[side]);
+        }
+
+        // Clear any events emitted by the final player-event routing pass.
+        self.flush_deferred_sounds(rng, &frame_inputs);
+        if self.players[0].header.state84 <= 0
+            && matches!(self.players[0].get_update_state(), 0 | 3)
+        {
+            self.defeated = true;
+        }
+    }
+
+    fn update_counters(&mut self) {
+        self.gm.playtime_frames = self.gm.playtime_frames.wrapping_add(1);
+        if self.gm.flags & 0x1800 != 0 {
+            return;
+        }
+        self.gm.active_frames = self.gm.active_frames.wrapping_add(1);
+        self.gm.stage_frame_count = self.gm.stage_frame_count.wrapping_add(1);
+        let interval = self.gm.rank_step_interval.max(1);
+        self.gm.rank_elapsed_frames = self.gm.rank_elapsed_frames.wrapping_add(1);
+        if self.gm.rank_elapsed_frames % interval == interval - 1 {
+            self.gm.rank_level = self
+                .gm
+                .rank_level
+                .wrapping_add(1)
+                .min(self.gm.rank_max);
+        }
+        self.gm.rank_tier_frames = self.gm.rank_tier_frames.wrapping_add(1);
+        if self.gm.rank_tier < 6 && self.gm.rank_tier_frames % 720 == 719 {
+            self.gm.rank_tier = self.gm.rank_tier.wrapping_add(1);
+        }
+    }
+
+    fn side_has_category3(&self, side: usize) -> bool {
+        self.enemies.get(side).is_some_and(|manager| {
+            manager
+                .enemies
+                .iter()
+                .take(ENEMY_ACTIVE_SLOTS)
+                .any(|enemy| {
+                    enemy.is_active()
+                        && ((enemy.runtime.secondary_flags >> 10) & 3) == 3
+                })
+        })
+    }
+
+    fn build_player_inputs(&self, side: usize) -> PlayerFrameInputs {
+        let opponent = 1usize.saturating_sub(side);
+        let side_manager = &self.enemies[side];
+        let opponent_manager = &self.enemies[opponent];
+        let opponent_player = &self.players[opponent];
+        let priority_position = side_manager
+            .priority_enemy
+            .and_then(|index| side_manager.enemies.get(index))
+            .filter(|enemy| enemy.is_active())
+            .map(|enemy| enemy.runtime.world_position);
+        let priority_flags = side_manager
+            .priority_enemy
+            .and_then(|index| side_manager.enemies.get(index))
+            .filter(|enemy| enemy.is_active())
+            .map_or(0, |enemy| enemy.runtime.secondary_flags);
+        let first_position = side_manager
+            .first_active_enemy
+            .and_then(|index| side_manager.enemies.get(index))
+            .filter(|enemy| enemy.is_active())
+            .map(|enemy| enemy.runtime.world_position);
+        let priority_category3 = ((priority_flags >> 10) & 3) == 3
+            || priority_flags & (1 << 13) != 0;
+        PlayerFrameInputs {
+            opponent_has_side_category3: self.side_has_category3(opponent),
+            opponent_reward_enemy_count: opponent_manager.reward_enemy_count,
+            transition_block_flag: false,
+            front_blocked: false,
+            front_transition_vm_count: 0,
+            opponent_header_timer5c: opponent_player.header.timer5c.current,
+            opponent_active_frame_counter: opponent_player.owner_state.active_frame_counter,
+            opponent_selected_parameter: self.gm.sides[opponent].selected_parameter,
+            side_active_enemy_count: side_manager.active_enemy_count,
+            side_reward_enemy_count: side_manager.reward_enemy_count,
+            priority_enemy_position: priority_position,
+            priority_enemy_secondary_flags: priority_flags,
+            side_priority_enemy_is_category3_or_indicator: priority_category3,
+            first_active_enemy_position: first_position,
+            framerate_multiplier: self.gm.speed,
+            volatile_flags: 0,
+            render_origin: self.origins[side],
+        }
+    }
+
+    fn route_player_events(
+        &mut self,
+        side: usize,
+        events: Vec<PlayerEvent>,
+        rng: &mut Rng,
+        frame_inputs: &PlayerFrameInputs,
+    ) {
+        let Self {
+            gm,
+            anm,
+            players,
+            effects,
+            shared_effects,
+            enemies,
+            player_ecl,
+            card_attacks,
+            ex_attack,
+            origins,
+            pending_sounds,
+            ..
+        } = self;
+        let mut ex_spawns: Vec<(i32, Float3, usize, i32)> = Vec::new();
+        for event in events {
+            match event {
+                PlayerEvent::SpawnFixedEffect {
+                    pool,
+                    id,
+                    position,
+                    slot_index,
+                    color,
+                } => {
+                    let origin = match pool {
+                        EffectPool::Side(s) => origins.get(s).copied().unwrap_or_default(),
+                        EffectPool::Shared => origins[0],
+                    };
+                    let mut ctx = EffectSpawnContext {
+                        game_manager: gm,
+                        players,
+                        rng,
+                        render_origin: origin,
+                        anm,
+                    };
+                    match pool {
+                        EffectPool::Side(s) => {
+                            if let Some(manager) = effects.get_mut(s) {
+                                manager.spawn_effect_in_fixed_slot(
+                                    id, position, slot_index, color, &mut ctx,
+                                );
+                            }
+                        }
+                        EffectPool::Shared => {
+                            shared_effects.spawn_effect_in_fixed_slot(
+                                id, position, slot_index, color, &mut ctx,
+                            );
+                        }
+                    }
+                }
+                PlayerEvent::InterruptFixedEffect { pool, slot_index } => {
+                    let manager = match pool {
+                        EffectPool::Side(s) => effects.get_mut(s),
+                        EffectPool::Shared => Some(&mut *shared_effects),
+                    };
+                    if let Some(effect) = manager.and_then(|m| m.fixed_slot_effect_mut(slot_index))
+                        && let Some(vm) = effect.vms.first_mut()
+                    {
+                        vm.pending_interrupt = 1;
+                    }
+                }
+                PlayerEvent::DeactivateFixedEffect { pool, slot_index } => {
+                    let manager = match pool {
+                        EffectPool::Side(s) => effects.get_mut(s),
+                        EffectPool::Shared => Some(&mut *shared_effects),
+                    };
+                    if let Some(effect) = manager.and_then(|m| m.fixed_slot_effect_mut(slot_index)) {
+                        effect.active = 0;
+                    }
+                }
+                PlayerEvent::SetAndExecuteScript { target, side: s, script } => {
+                    if let Some(player) = players.get_mut(s) {
+                        let slot = PLAYER_ANM_SLOTS[s.min(1)];
+                        let script_index = usize::try_from(script.max(0)).unwrap_or(0);
+                        match target {
+                            PlayerVmTarget::Main => {
+                                let _ = anm.set_and_execute_script_idx(
+                                    slot,
+                                    &mut player.main_vm,
+                                    script_index,
+                                    rng,
+                                );
+                            }
+                            PlayerVmTarget::Option(index) => {
+                                if let Some(option) = player.options.get_mut(index) {
+                                    let _ = anm.set_and_execute_script_idx(
+                                        slot,
+                                        &mut option.vm,
+                                        script_index,
+                                        rng,
+                                    );
+                                }
+                            }
+                            PlayerVmTarget::Shot(index) => {
+                                if let Some(shot) = player.shots.get_mut(index) {
+                                    let _ = anm.set_and_execute_script_idx(
+                                        slot,
+                                        &mut shot.vm,
+                                        script_index,
+                                        rng,
+                                    );
+                                }
+                            }
+                            PlayerVmTarget::Tail(index) => {
+                                if let Some(tail) = player.tail_states.get_mut(index) {
+                                    let _ = anm.set_and_execute_script_idx(
+                                        slot,
+                                        &mut tail.vm,
+                                        script_index,
+                                        rng,
+                                    );
+                                }
+                            }
+                        }
+                    }
+                }
+                PlayerEvent::ExecuteScript { target, side: s } => {
+                    if let Some(player) = players.get_mut(s) {
+                        let speed = gm.speed;
+                        match target {
+                            PlayerVmTarget::Main => {
+                                anm.execute_script_with_timing(&mut player.main_vm, rng, speed, 0);
+                            }
+                            PlayerVmTarget::Option(index) => {
+                                if let Some(option) = player.options.get_mut(index) {
+                                    anm.execute_script_with_timing(&mut option.vm, rng, speed, 0);
+                                }
+                            }
+                            PlayerVmTarget::Shot(index) => {
+                                if let Some(shot) = player.shots.get_mut(index) {
+                                    anm.execute_script_with_timing(&mut shot.vm, rng, speed, 0);
+                                }
+                            }
+                            PlayerVmTarget::Tail(index) => {
+                                if let Some(tail) = player.tail_states.get_mut(index) {
+                                    anm.execute_script_with_timing(&mut tail.vm, rng, speed, 0);
+                                }
+                            }
+                        }
+                    }
+                }
+                PlayerEvent::PlaySound { id, pan } => {
+                    if id >= 0 {
+                        pending_sounds.push((id, pan));
+                    }
+                }
+                PlayerEvent::PlayPositionedSound { id, x } => {
+                    if id >= 0 {
+                        pending_sounds.push((id, x_to_pan(x)));
+                    }
+                }
+                PlayerEvent::StartCardAttack {
+                    target_side,
+                    callback_row,
+                    attack_class,
+                    value,
+                    mode_path,
+                } => {
+                    let target = target_side.min(1);
+                    let attacker = 1usize.saturating_sub(target);
+                    let side_has_category3 = enemy_has_category3(&enemies[target]);
+                    let other_has_category3 = enemy_has_category3(&enemies[attacker]);
+                    let (side_player, other_player) = if target == 0 {
+                        let (left, right) = players.split_at_mut(1);
+                        (&mut left[0], &mut right[0])
+                    } else {
+                        let (left, right) = players.split_at_mut(1);
+                        (&mut right[0], &mut left[0])
+                    };
+                    card_attacks[target].start_attack(
+                        usize::try_from(callback_row.max(0)).unwrap_or(0),
+                        attack_class,
+                        value,
+                        mode_path,
+                        side_player,
+                        other_player,
+                        gm,
+                        side_has_category3,
+                        other_has_category3,
+                    );
+                }
+                PlayerEvent::SpawnEffect {
+                    pool,
+                    id,
+                    position,
+                    count,
+                    color,
+                } => {
+                    let origin = match pool {
+                        EffectPool::Side(s) => origins.get(s).copied().unwrap_or_default(),
+                        EffectPool::Shared => origins[0],
+                    };
+                    let mut ctx = EffectSpawnContext {
+                        game_manager: gm,
+                        players,
+                        rng,
+                        render_origin: origin,
+                        anm,
+                    };
+                    match pool {
+                        EffectPool::Side(s) => {
+                            if let Some(manager) = effects.get_mut(s) {
+                                manager.spawn_effect(id, position, count, color, &mut ctx);
+                            }
+                        }
+                        EffectPool::Shared => {
+                            shared_effects.spawn_effect(id, position, count, color, &mut ctx);
+                        }
+                    }
+                }
+                PlayerEvent::SpawnEffectWithVelocity {
+                    pool,
+                    id,
+                    position,
+                    velocity,
+                    count,
+                    color,
+                    cancel,
+                } => {
+                    let origin = match pool {
+                        EffectPool::Side(s) => origins.get(s).copied().unwrap_or_default(),
+                        EffectPool::Shared => origins[0],
+                    };
+                    let mut ctx = EffectSpawnContext {
+                        game_manager: gm,
+                        players,
+                        rng,
+                        render_origin: origin,
+                        anm,
+                    };
+                    let index = match pool {
+                        EffectPool::Side(s) => effects.get_mut(s).map(|manager| {
+                            manager.spawn_effect_with_velocity(
+                                id, position, velocity, count, color, &mut ctx,
+                            )
+                        }),
+                        EffectPool::Shared => Some(shared_effects.spawn_effect_with_velocity(
+                            id, position, velocity, count, color, &mut ctx,
+                        )),
+                    };
+                    if let Some(index) = index
+                        && let Some(cancel) = cancel
+                    {
+                        let manager = match pool {
+                            EffectPool::Side(s) => effects.get_mut(s),
+                            EffectPool::Shared => Some(&mut *shared_effects),
+                        };
+                        if let Some(effect) =
+                            manager.and_then(|m| m.effects.get_mut(index))
+                        {
+                            apply_cancel_payload(effect, cancel);
+                        }
+                    }
+                }
+                PlayerEvent::SpawnRewardEffect {
+                    pool,
+                    id,
+                    position,
+                    velocity,
+                    count,
+                    color,
+                    value_a4,
+                    value_a6,
+                    scale,
+                    side: reward_side,
+                    delay,
+                } => {
+                    let origin = match pool {
+                        EffectPool::Side(s) => origins.get(s).copied().unwrap_or_default(),
+                        EffectPool::Shared => origins[0],
+                    };
+                    let mut ctx = EffectSpawnContext {
+                        game_manager: gm,
+                        players,
+                        rng,
+                        render_origin: origin,
+                        anm,
+                    };
+                    let manager = match pool {
+                        EffectPool::Side(s) => effects.get_mut(s),
+                        EffectPool::Shared => Some(&mut *shared_effects),
+                    };
+                    if let Some(manager) = manager {
+                        let index = manager.spawn_effect_with_velocity(
+                            id, position, velocity, count, color, &mut ctx,
+                        );
+                        if let Some(effect) = manager.effects.get_mut(index) {
+                            effect.set_player_reward_payload(
+                                scale,
+                                value_a4 as i16,
+                                value_a6 as i16,
+                                reward_side as i16,
+                            );
+                            effect.rotation_or_delay = delay;
+                        }
+                    }
+                }
+                PlayerEvent::SpawnExAttack {
+                    attack_type,
+                    position,
+                    side: attack_side,
+                    argument,
+                } => {
+                    ex_spawns.push((attack_type, position, attack_side, argument));
+                }
+                PlayerEvent::SelectOpponentSide { .. }
+                | PlayerEvent::SetFrontNativeTimer { .. }
+                | PlayerEvent::OptionUpdateCallback { .. }
+                | PlayerEvent::ActivateMeterVms { .. }
+                | PlayerEvent::DeactivateMeterVms { .. }
+                | PlayerEvent::FrontClearState { .. }
+                | PlayerEvent::FrontSetPatternTiming { .. }
+                | PlayerEvent::FrontSetTimingDigits { .. }
+                | PlayerEvent::FrontResetPatternTiming { .. }
+                | PlayerEvent::FrontUpdateMeterHundreds { .. }
+                | PlayerEvent::CreateScorePopup { .. }
+                | PlayerEvent::DeactivateStateEffect { .. } => {}
+            }
+        }
+        for (attack_type, position, attack_side, argument) in ex_spawns {
+            let mut ctx = ExAttackContext {
+                game_manager: gm,
+                players,
+                rng,
+                frame_inputs,
+                render_origins: *origins,
+            };
+            ex_attack.spawn_parameterized(
+                attack_type,
+                position,
+                attack_side.min(1) as i32,
+                argument,
+                None,
+                None,
+                &mut ctx,
+            );
+        }
+        let _ = player_ecl;
+        let _ = side;
+    }
+
+    fn route_enemy_events(
+        &mut self,
+        side: usize,
+        rng: &mut Rng,
+        timing: EclTiming,
+        frame_inputs: &PlayerFrameInputs,
+    ) {
+        type AnmEvent = (usize, EclAnmEvent);
+        type BulletEvent = (usize, EclBulletEvent);
+        type HostEvent = (usize, EclHostEvent, Float3);
+        let mut anm_events: Vec<AnmEvent> = Vec::new();
+        let mut bullet_events: Vec<BulletEvent> = Vec::new();
+        let mut host_events: Vec<HostEvent> = Vec::new();
+        if let Some(manager) = self.enemies.get_mut(side) {
+            for (index, enemy) in manager
+                .enemies
+                .iter_mut()
+                .enumerate()
+                .take(ENEMY_ACTIVE_SLOTS)
+            {
+                let position = enemy.runtime.position;
+                for event in std::mem::take(&mut enemy.runtime.anm_events) {
+                    anm_events.push((index, event));
+                }
+                for event in std::mem::take(&mut enemy.runtime.bullet_events) {
+                    bullet_events.push((index, event));
+                }
+                for event in std::mem::take(&mut enemy.runtime.host_events) {
+                    host_events.push((index, event, position));
+                }
+            }
+        }
+        for (index, event) in anm_events {
+            self.apply_enemy_anm_event(side, index, event, rng);
+        }
+
+        let player_position = self.players.get(side).map_or(Float3::default(), |p| p.position);
+        let speed = self.gm.speed;
+        for (_, event) in bullet_events {
+            match event {
+                EclBulletEvent::SpawnBulletPattern { descriptor }
+                | EclBulletEvent::SpawnBulletPatternPrimary { descriptor } => {
+                    let etama = &mut self.etamas[side];
+                    etama.spawn_bullet_pattern_primary(
+                        &descriptor,
+                        player_position,
+                        speed,
+                        &mut self.anm,
+                        rng,
+                    );
+                }
+                EclBulletEvent::SpawnLaserPattern { descriptor, .. } => {
+                    let etama = &mut self.etamas[side];
+                    etama.spawn_laser_pattern(&descriptor, player_position, &mut self.anm, rng);
+                }
+                EclBulletEvent::ClearBulletsForTransition => {
+                    if let Some(etama) = self.etamas.get_mut(side) {
+                        etama.clear_bullets_for_transition();
+                    }
+                }
+                EclBulletEvent::SetManagerProtocolValue(value) => {
+                    if let Some(etama) = self.etamas.get_mut(side) {
+                        etama.cancel_item_type = value;
+                    }
+                }
+            }
+        }
+
+        let mut spawn_requests: Vec<(usize, EclHostEvent, Float3)> = Vec::new();
+        let mut ex_requests: Vec<(i32, Float3, i32, Option<Float3>, usize)> = Vec::new();
+        for (index, event, origin) in host_events {
+            match event {
+                EclHostEvent::PlayPositionedSound { sound_id, x } => {
+                    self.push_sound(sound_id, x_to_pan(x));
+                }
+                EclHostEvent::PlaySound { id } => self.push_sound(id, 0),
+                EclHostEvent::SpawnEffect {
+                    id,
+                    position,
+                    argument1,
+                    argument2,
+                    velocity,
+                } => {
+                    self.spawn_enemy_effect(
+                        side,
+                        id,
+                        position,
+                        argument1,
+                        argument2,
+                        velocity,
+                        frame_inputs.render_origin,
+                        rng,
+                    );
+                }
+                EclHostEvent::SetBackgroundScriptLabel { label } => {
+                    self.stage_script.pending_stage_label = label;
+                }
+                EclHostEvent::SetTimelineSpawnsSuppressed { value } => {
+                    if let Some(manager) = self.enemies.get_mut(side) {
+                        manager.timeline_spawns_suppressed = value;
+                    }
+                }
+                EclHostEvent::RemoveBulletsInRadius { position, radius } => {
+                    if let Some(etama) = self.etamas.get_mut(side) {
+                        etama.remove_bullets_in_radius(position, radius);
+                    }
+                }
+                EclHostEvent::RemoveAllBullets { mode } => {
+                    if let Some(etama) = self.etamas.get_mut(side) {
+                        etama.remove_all_bullets(mode);
+                    }
+                }
+                EclHostEvent::SpawnExAttack {
+                    kind,
+                    position,
+                    side: event_side,
+                    parameter_point,
+                } => {
+                    ex_requests.push((kind, position, event_side, parameter_point, side));
+                }
+                EclHostEvent::SpawnEnemyRequest { .. } => {
+                    spawn_requests.push((index, event, origin));
+                }
+                EclHostEvent::KillAllNonBossEnemies { .. } => {
+                    if let Some(manager) = self.enemies.get_mut(side) {
+                        for enemy in manager.enemies.iter_mut().take(ENEMY_ACTIVE_SLOTS) {
+                            if enemy.is_active() && enemy.runtime.primary_flags & (1 << 1) == 0 {
+                                enemy.runtime.primary_flags |= 1 << 8;
+                            }
+                        }
+                    }
+                }
+                EclHostEvent::SetBothSideFlagBit0 { value } => {
+                    for state in &mut self.gm.sides {
+                        if value != 0 {
+                            state.flags |= 1;
+                        } else {
+                            state.flags &= !1;
+                        }
+                    }
+                }
+                EclHostEvent::SetBossSlot { .. }
+                | EclHostEvent::BossMarkerInterrupt { .. }
+                | EclHostEvent::BossMarkerPosition { .. }
+                | EclHostEvent::ResetBulletsForTimeStop { .. }
+                | EclHostEvent::TriggerSideOwnerState { .. } => {}
+            }
+        }
+
+        for (_, event, origin) in spawn_requests {
+            let EclHostEvent::SpawnEnemyRequest {
+                subroutine,
+                position,
+                life,
+                defeat_token_type,
+                score,
+                use_opposing_ecl_manager,
+                relative,
+                initial_variables,
+            } = event
+            else {
+                continue;
+            };
+            let mut spawn_position = position;
+            if relative {
+                spawn_position += origin;
+            }
+            let mut context = EclContext::default();
+            initial_variables.copy_to_context(&mut context);
+            let spawn = EnemyTimelineSpawn {
+                opcode: 93,
+                subroutine,
+                position: spawn_position,
+                life,
+                defeat_token_type,
+                score,
+                mirror_movement_x: 0,
+                use_opposing_ecl_manager: 0,
+                item_drop_count: None,
+                item_drop_extra_count: None,
+                set_movement_flag: false,
+            };
+            let program = if use_opposing_ecl_manager != 0 {
+                &mut self.player_ecl[1usize.saturating_sub(side)]
+            } else {
+                &mut self.enemy_ecl[side]
+            };
+            let _ = self.enemies[side].spawn_enemy(
+                program,
+                &mut self.gm,
+                rng,
+                timing,
+                &spawn,
+                Some(&context),
+            );
+        }
+        for (kind, position, event_side, parameter_point, owner_side) in ex_requests {
+            let side = usize::try_from(event_side).unwrap_or(owner_side).min(1);
+            let mut ctx = ExAttackContext {
+                game_manager: &mut self.gm,
+                players: &mut self.players,
+                rng,
+                frame_inputs,
+                render_origins: self.origins,
+            };
+            self.ex_attack.spawn_parameterized(
+                kind,
+                position,
+                side as i32,
+                0,
+                None,
+                parameter_point,
+                &mut ctx,
+            );
+        }
+    }
+
+    fn apply_enemy_anm_event(
+        &mut self,
+        side: usize,
+        enemy_index: usize,
+        event: EclAnmEvent,
+        rng: &mut Rng,
+    ) {
+        let alt_slot = 6usize.saturating_sub(side.min(1));
+        let primary_slot = ENEMY_ANM_SLOT;
+        let Some(enemy) = self
+            .enemies
+            .get_mut(side)
+            .and_then(|m| m.enemies.get_mut(enemy_index))
+        else {
+            return;
+        };
+        match event {
+            EclAnmEvent::SetMainScript { alternate, script } => {
+                let slot = if alternate { alt_slot } else { primary_slot };
+                if script >= 0 && self.anm.has_anm(slot) {
+                    let _ = self.anm.set_and_execute_script_idx(
+                        slot,
+                        &mut enemy.primary_vm,
+                        script as usize,
+                        rng,
+                    );
+                }
+            }
+            EclAnmEvent::SetExtraScript {
+                alternate,
+                vm_index,
+                script,
+            } => {
+                let slot = if alternate { alt_slot } else { primary_slot };
+                if script >= 0
+                    && self.anm.has_anm(slot)
+                    && let Ok(index) = usize::try_from(vm_index)
+                    && let Some(vm) = enemy.secondary_vms.get_mut(index)
+                {
+                    let _ = self.anm.set_and_execute_script_idx(
+                        slot,
+                        vm,
+                        script as usize,
+                        rng,
+                    );
+                }
+            }
+            EclAnmEvent::ClearExtraScript { vm_index } => {
+                if let Ok(index) = usize::try_from(vm_index)
+                    && let Some(vm) = enemy.secondary_vms.get_mut(index)
+                {
+                    vm.script_index = -1;
+                    vm.ip = None;
+                }
+            }
+            EclAnmEvent::PlaySpecial { alternate, script } => {
+                let slot = if alternate { alt_slot } else { primary_slot };
+                if script >= 0 && self.anm.has_anm(slot) {
+                    let _ = self.anm.set_and_execute_script_idx(
+                        slot,
+                        &mut enemy.primary_vm,
+                        script as usize,
+                        rng,
+                    );
+                }
+            }
+            EclAnmEvent::InterruptMain { interrupt } => {
+                enemy.primary_vm.pending_interrupt = interrupt;
+            }
+            EclAnmEvent::InterruptSecondary {
+                vm_index,
+                interrupt,
+            } => {
+                if let Ok(index) = usize::try_from(vm_index)
+                    && let Some(vm) = enemy.secondary_vms.get_mut(index)
+                {
+                    vm.pending_interrupt = interrupt;
+                }
+            }
+            EclAnmEvent::InitializeHorizontalTextureStrip { .. } => {}
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn spawn_enemy_effect(
+        &mut self,
+        side: usize,
+        id: i32,
+        position: Float3,
+        count: i32,
+        color: u32,
+        velocity: Option<Float3>,
+        origin: PlayerRenderOrigin,
+        rng: &mut Rng,
+    ) {
+        let manager = &mut self.effects[side];
+        let mut ctx = EffectSpawnContext {
+            game_manager: &self.gm,
+            players: &self.players,
+            rng,
+            render_origin: origin,
+            anm: &mut self.anm,
+        };
+        if let Some(velocity) = velocity {
+            let index = manager.spawn_effect_with_velocity(
+                id,
+                position,
+                velocity,
+                count,
+                color,
+                &mut ctx,
+            );
+            if let Some(effect) = manager.effects.get_mut(index) {
+                effect.position = position;
+            }
+        } else {
+            manager.spawn_effect(id, position, count, color, &mut ctx);
+        }
+    }
+
+    fn update_effect_managers(
+        &mut self,
+        rng: &mut Rng,
+        frame_inputs: &[PlayerFrameInputs; 2],
+    ) {
+        for side in 0..2 {
+            let inputs_side = frame_inputs[side].clone();
+            let reward_counts = [
+                self.enemies[0].reward_enemy_count,
+                self.enemies[1].reward_enemy_count,
+            ];
+            let manager = &mut self.effects[side];
+            let Self {
+                gm,
+                players,
+                etamas,
+                anm,
+                origins,
+                ..
+            } = self;
+            let mut ctx = EffectUpdateContext {
+                game_manager: gm,
+                players,
+                etamas,
+                rng,
+                frame_inputs: &inputs_side,
+                render_origins: *origins,
+                anm,
+                enemy_reward_counts: reward_counts,
+            };
+            let _ = manager.update(&mut ctx);
+            let events = std::mem::take(&mut manager.events);
+            let _ = manager;
+            if !events.is_empty() {
+                self.route_effect_events(side, events, rng, &frame_inputs[side]);
+            }
+        }
+
+        let inputs_side = frame_inputs[0].clone();
+        let reward_counts = [
+            self.enemies[0].reward_enemy_count,
+            self.enemies[1].reward_enemy_count,
+        ];
+        let Self {
+            gm,
+            players,
+            etamas,
+            anm,
+            origins,
+            shared_effects,
+            ..
+        } = self;
+        let mut ctx = EffectUpdateContext {
+            game_manager: gm,
+            players,
+            etamas,
+            rng,
+            frame_inputs: &inputs_side,
+            render_origins: *origins,
+            anm,
+            enemy_reward_counts: reward_counts,
+        };
+        let _ = shared_effects.update(&mut ctx);
+        let events = std::mem::take(&mut shared_effects.events);
+        if !events.is_empty() {
+            self.route_effect_events(2, events, rng, &frame_inputs[0]);
+        }
+    }
+
+    fn route_effect_events(
+        &mut self,
+        pool_index: usize,
+        events: Vec<EffectEvent>,
+        rng: &mut Rng,
+        frame_inputs: &PlayerFrameInputs,
+    ) {
+        let mut spawn_requests = Vec::new();
+        let mut sounds = Vec::new();
+        let mut player_scripts = Vec::new();
+        for event in events {
+            match event {
+                EffectEvent::PlaySound { id, pan } => sounds.push((id, pan)),
+                EffectEvent::ExecutePlayerAnmScriptOnEffectVm { side, script, .. } => {
+                    player_scripts.push((side, script));
+                }
+                EffectEvent::SpawnEnemyFromEffect { .. } => {
+                    spawn_requests.push(event);
+                }
+                EffectEvent::DrawTriangleFan { .. }
+                | EffectEvent::DrawTriangleStrip { .. }
+                | EffectEvent::DrawTexturedStrip { .. }
+                | EffectEvent::DrawLineStrip { .. }
+                | EffectEvent::FlushVertexBuffer { .. } => {}
+            }
+        }
+        for (id, pan) in sounds {
+            self.push_sound(id, pan);
+        }
+        for (side, script) in player_scripts {
+            let side = side.min(1);
+            if script >= 0
+                && let Some(player) = self.players.get_mut(side)
+            {
+                let slot = PLAYER_ANM_SLOTS[side];
+                let _ = self.anm.set_and_execute_script_idx(
+                    slot,
+                    &mut player.main_vm,
+                    script as usize,
+                    rng,
+                );
+            }
+        }
+        let timing = EclTiming {
+            framerate_multiplier: self.gm.speed,
+            volatile_flags: 0,
+        };
+        for event in spawn_requests {
+            let EffectEvent::SpawnEnemyFromEffect {
+                side,
+                subroutine,
+                position,
+                life,
+                defeat_token_type,
+                score,
+                mirror_movement_x,
+                use_opposing_ecl_manager,
+                effect_category_06_08,
+                acceleration_delta,
+                movement_angle,
+            } = event
+            else {
+                continue;
+            };
+            let side = side.min(1);
+            let spawn = EnemyTimelineSpawn {
+                opcode: 0,
+                subroutine,
+                position,
+                life,
+                defeat_token_type: i32::from(defeat_token_type),
+                score,
+                mirror_movement_x,
+                use_opposing_ecl_manager: 0,
+                item_drop_count: None,
+                item_drop_extra_count: None,
+                set_movement_flag: false,
+            };
+            let program = if use_opposing_ecl_manager != 0 {
+                &mut self.player_ecl[1usize.saturating_sub(side)]
+            } else {
+                &mut self.enemy_ecl[side]
+            };
+            if let Some(index) = self.enemies[side].spawn_enemy_record(
+                program,
+                &mut self.gm,
+                rng,
+                timing,
+                &spawn,
+            ) && let Some(enemy) = self.enemies[side].enemies.get_mut(index)
+            {
+                enemy.runtime.secondary_flags = (enemy.runtime.secondary_flags
+                    & !(0x1C0 | 0x0C00))
+                    | ((i32::from(effect_category_06_08) as u32 & 7) << 6)
+                    | ((i32::from(effect_category_06_08) as u32 & 3) << 10);
+                if acceleration_delta != 0.0 || movement_angle != 0.0 {
+                    enemy.runtime.acceleration = acceleration_delta;
+                    enemy.runtime.movement_angle = movement_angle;
+                }
+            }
+        }
+        let _ = (frame_inputs, pool_index);
+    }
+
+    fn update_card_attacks(
+        &mut self,
+        rng: &mut Rng,
+        frame_inputs: &[PlayerFrameInputs; 2],
+    ) {
+        for side in 0..2 {
+            let side_has_category3 = enemy_has_category3(&self.enemies[side]);
+            let speed = self.gm.speed;
+            let attack = &mut self.card_attacks[side];
+            let _ = attack.update(&mut self.gm, side_has_category3, speed);
+            let events = std::mem::take(&mut attack.events);
+            if events.is_empty() {
+                continue;
+            }
+            let mut spawns = Vec::new();
+            for event in events {
+                match event {
+                    CardAttackEvent::SpawnFromCardAttack {
+                        side: event_side,
+                        subroutine,
+                        position,
+                        life,
+                        defeat_token_type,
+                        score,
+                        mirror_movement_x,
+                    } => {
+                        spawns.push((
+                            event_side.min(1),
+                            subroutine,
+                            position,
+                            life,
+                            defeat_token_type,
+                            score,
+                            mirror_movement_x,
+                        ));
+                    }
+                    CardAttackEvent::PlaySound { id, pan } => self.push_sound(id, pan),
+                    CardAttackEvent::ForceKillOpponentCategory3 { side: target } => {
+                        if let Some(manager) = self.enemies.get_mut(target.min(1)) {
+                            for enemy in manager.enemies.iter_mut().take(ENEMY_ACTIVE_SLOTS) {
+                                if enemy.is_active()
+                                    && ((enemy.runtime.secondary_flags >> 10) & 3) == 3
+                                {
+                                    enemy.runtime.primary_flags |= 1 << 8;
+                                }
+                            }
+                        }
+                    }
+                    CardAttackEvent::SetAndExecutePresentationScript { .. }
+                    | CardAttackEvent::SetMainScript { .. }
+                    | CardAttackEvent::SetPresentationSprite { .. }
+                    | CardAttackEvent::SetTextSprite { .. }
+                    | CardAttackEvent::DrawCenteredText { .. }
+                    | CardAttackEvent::ExecuteMainVmScript { .. }
+                    | CardAttackEvent::SetBackgroundTransition { .. }
+                    | CardAttackEvent::ClearSpellBackgroundState { .. }
+                    | CardAttackEvent::ExecuteFrontAuxScript { .. }
+                    | CardAttackEvent::EndCallback { .. } => {}
+                }
+            }
+            let timing = EclTiming {
+                framerate_multiplier: self.gm.speed,
+                volatile_flags: 0,
+            };
+            for (
+                target_side,
+                subroutine,
+                position,
+                life,
+                defeat_token_type,
+                score,
+                mirror_movement_x,
+            ) in spawns
+            {
+                let spawn = EnemyTimelineSpawn {
+                    opcode: 0,
+                    subroutine,
+                    position,
+                    life,
+                    defeat_token_type: i32::from(defeat_token_type),
+                    score,
+                    mirror_movement_x,
+                    use_opposing_ecl_manager: 0,
+                    item_drop_count: None,
+                    item_drop_extra_count: None,
+                    set_movement_flag: false,
+                };
+                let attacker_side = 1usize.saturating_sub(target_side);
+                let _ = self.enemies[target_side].spawn_enemy_record(
+                    &mut self.player_ecl[attacker_side],
+                    &mut self.gm,
+                    rng,
+                    timing,
+                    &spawn,
+                );
+            }
+            let _ = frame_inputs;
+        }
+    }
+
+    fn update_ex_attack(
+        &mut self,
+        rng: &mut Rng,
+        frame_inputs: &[PlayerFrameInputs; 2],
+    ) {
+        let inputs_side = frame_inputs[0].clone();
+        let Self {
+            gm,
+            players,
+            ex_attack,
+            origins,
+            ..
+        } = self;
+        let mut ctx = ExAttackContext {
+            game_manager: gm,
+            players,
+            rng,
+            frame_inputs: &inputs_side,
+            render_origins: *origins,
+        };
+        let _ = ex_attack.update(&mut ctx);
+        let events = std::mem::take(&mut ex_attack.events);
+        let mut sounds = Vec::new();
+        let mut bullets = Vec::new();
+        let mut effects = Vec::new();
+        let mut enemy_spawns = Vec::new();
+        let mut player_scripts = Vec::new();
+        for event in events {
+            match event {
+                ExAttackEvent::PlaySound { id, pan } => sounds.push((id, pan)),
+                ExAttackEvent::SpawnBulletPatternPrimary { side, descriptor } => {
+                    bullets.push((side.min(1), true, descriptor));
+                }
+                ExAttackEvent::SpawnBulletPatternSecondary { side, descriptor } => {
+                    bullets.push((side.min(1), false, descriptor));
+                }
+                ExAttackEvent::SpawnEffect {
+                    side,
+                    id,
+                    position,
+                    count,
+                    color,
+                } => effects.push((side.min(1), id, position, count, color)),
+                ExAttackEvent::SpawnEnemyUsingOpposingEcl {
+                    side,
+                    subroutine,
+                    position,
+                    life,
+                    defeat_token_type,
+                    score,
+                    initial_variables,
+                } => enemy_spawns.push((
+                    side.min(1),
+                    subroutine,
+                    position,
+                    life,
+                    defeat_token_type,
+                    score,
+                    initial_variables,
+                )),
+                ExAttackEvent::ExecutePlayerAnmScript {
+                    side,
+                    vm_index,
+                    script,
+                } => player_scripts.push((side.min(1), vm_index, script)),
+                ExAttackEvent::ExecuteEffectAnmScript { .. }
+                | ExAttackEvent::ExecuteMainVm { .. }
+                | ExAttackEvent::ReleaseRecord { .. }
+                | ExAttackEvent::DrawTriangleFan { .. }
+                | ExAttackEvent::DrawLineStrip { .. }
+                | ExAttackEvent::DrawTexturedTriangleFan { .. }
+                | ExAttackEvent::ConvertNearbyBullets { .. } => {}
+            }
+        }
+        for (id, pan) in sounds {
+            self.push_sound(id, pan);
+        }
+        let speed = self.gm.speed;
+        for (side, primary, descriptor) in bullets {
+            let player_position = self.players[side].position;
+            let etama = &mut self.etamas[side];
+            if primary {
+                etama.spawn_bullet_pattern_primary(
+                    &descriptor,
+                    player_position,
+                    speed,
+                    &mut self.anm,
+                    rng,
+                );
+            } else {
+                etama.spawn_bullet_pattern_secondary(
+                    &descriptor,
+                    player_position,
+                    speed,
+                    &mut self.anm,
+                    rng,
+                );
+            }
+        }
+        for (side, id, position, count, color) in effects {
+            self.spawn_enemy_effect(
+                side,
+                id,
+                position,
+                count,
+                color,
+                None,
+                self.origins[side],
+                rng,
+            );
+        }
+        let timing = EclTiming {
+            framerate_multiplier: speed,
+            volatile_flags: 0,
+        };
+        for (side, subroutine, position, life, defeat_token_type, score, initial_variables) in
+            enemy_spawns
+        {
+            let mut context = EclContext::default();
+            for (slot, value) in context
+                .int_variables_1c
+                .iter_mut()
+                .zip(initial_variables.iter().copied())
+            {
+                *slot = value;
+            }
+            let spawn = EnemyTimelineSpawn {
+                opcode: 0,
+                subroutine,
+                position,
+                life,
+                defeat_token_type: i32::from(defeat_token_type),
+                score,
+                mirror_movement_x: 0,
+                use_opposing_ecl_manager: 0,
+                item_drop_count: None,
+                item_drop_extra_count: None,
+                set_movement_flag: false,
+            };
+            let program = &mut self.player_ecl[1usize.saturating_sub(side)];
+            let _ = self.enemies[side].spawn_enemy(
+                program,
+                &mut self.gm,
+                rng,
+                timing,
+                &spawn,
+                Some(&context),
+            );
+        }
+        for (side, vm_index, script) in player_scripts {
+            if script < 0 {
+                continue;
+            }
+            if let Some(player) = self.players.get_mut(side) {
+                let slot = PLAYER_ANM_SLOTS[side];
+                let vm = if vm_index == 0 {
+                    &mut player.main_vm
+                } else {
+                    let option_index = vm_index.saturating_sub(1);
+                    match player.options.get_mut(option_index) {
+                        Some(option) => &mut option.vm,
+                        None => continue,
+                    }
+                };
+                let _ = self.anm.set_and_execute_script_idx(
+                    slot,
+                    vm,
+                    script as usize,
+                    rng,
+                );
+            }
+        }
+    }
+
+    fn resolve_enemy_collisions(
+        &mut self,
+        rng: &mut Rng,
+        frame_inputs: &[PlayerFrameInputs; 2],
+    ) {
+        let mut deaths: Vec<(usize, usize, i32)> = Vec::new();
+        for side in 0..2 {
+            {
+                let player = &mut self.players[side];
+                let manager = &mut self.enemies[side];
+                for (index, enemy) in manager
+                    .enemies
+                    .iter_mut()
+                    .enumerate()
+                    .take(ENEMY_ACTIVE_SLOTS)
+                {
+                    if !enemy.is_active() {
+                        continue;
+                    }
+                    let flags = enemy.runtime.primary_flags;
+                    if flags & (1 << 2) != 0 && flags & (1 << 5) == 0 {
+                        let position = enemy.runtime.world_position;
+                        let hitbox = enemy.runtime.hitbox_dimensions;
+                        player.append_box_record(position, hitbox, index as i32);
+                    }
+                    if flags & (1 << 6) == 0 {
+                        continue;
+                    }
+                    let position = enemy.runtime.world_position;
+                    let hitbox = enemy.runtime.hitbox_dimensions;
+                    let mut secondary_accumulator = 0i32;
+                    let damage = player.calc_damage_to_enemy(
+                        position,
+                        hitbox,
+                        &mut secondary_accumulator,
+                    );
+                    let was_alive = enemy.runtime.life > 0;
+                    if damage > 0 {
+                        let mut final_damage = damage;
+                        if enemy.runtime.damage_reduction_timer.current > 0 {
+                            if flags & (1 << 1) != 0 {
+                                final_damage /= 9;
+                            } else {
+                                final_damage = 0;
+                            }
+                        }
+                        if final_damage > 0 && flags & (1 << 3) != 0 {
+                            enemy.runtime.life =
+                                enemy.runtime.life.wrapping_sub(final_damage);
+                            enemy.runtime.last_damage = final_damage;
+                            enemy.damage_flash_timer = 1;
+                            if was_alive && enemy.runtime.life <= 0 {
+                                let hit_kind = if secondary_accumulator != 0 { 2 } else { 1 };
+                                deaths.push((side, index, hit_kind));
+                            }
+                        }
+                    }
+                    let old_dx = player.tracking.tracked_x - player.position.x;
+                    let old_dy = player.tracking.tracked_y - player.position.y;
+                    let new_dx = position.x - player.position.x;
+                    let new_dy = position.y - player.position.y;
+                    if old_dx * old_dx + old_dy * old_dy
+                        > new_dx * new_dx + new_dy * new_dy
+                    {
+                        player.tracking.tracked_x = position.x;
+                        player.tracking.tracked_y = position.y;
+                        player.tracking.tracked_z = position.z;
+                    }
+                    if (position.x - player.position.x).abs() < 64.0 {
+                        player.tracking.homing_target = Some(index);
+                    }
+                }
+                let _ = player.update_stage_c(&mut self.gm, rng, &frame_inputs[side]);
+            }
+        }
+        for (side, index, hit_kind) in deaths {
+            self.handle_enemy_death_reward(side, index, hit_kind, rng, &frame_inputs[side]);
+        }
+    }
+
+    fn handle_enemy_death_reward(
+        &mut self,
+        side: usize,
+        index: usize,
+        hit_kind: i32,
+        rng: &mut Rng,
+        frame_inputs: &PlayerFrameInputs,
+    ) {
+        let Some((
+            world_position,
+            position,
+            secondary,
+            effect_variant,
+            sequence_index,
+            defeat_token_type,
+        )) = self
+            .enemies
+            .get(side)
+            .and_then(|manager| manager.enemies.get(index))
+            .filter(|enemy| enemy.is_active())
+            .map(|enemy| {
+                let variant = if enemy.runtime.death_effect_variant2 != 0 {
+                    i32::from(enemy.runtime.death_effect_variant2)
+                } else if enemy.runtime.death_effect_variant1 != 0 {
+                    i32::from(enemy.runtime.death_effect_variant1)
+                } else {
+                    i32::from(enemy.runtime.death_effect_variant0)
+                };
+                (
+                    enemy.runtime.world_position,
+                    enemy.runtime.position,
+                    enemy.runtime.secondary_flags,
+                    variant,
+                    enemy.sequence_index,
+                    enemy.runtime.item_drop_type,
+                )
+            })
+        else {
+            return;
+        };
+        let pan = x_to_pan(world_position.x);
+        let tier = (secondary >> 6) & 7;
+        let reward_level = self
+            .players
+            .get(side)
+            .map_or(0, |p| p.owner_state.state38.max(0));
+        let add_resource = if (secondary & 0x2000) != 0 {
+            self.push_sound(18, pan);
+            let inputs_side = frame_inputs.clone();
+            let Self { gm, players, .. } = self;
+            let player = &mut players[side];
+            player.apply_owner_reward(
+                world_position,
+                400,
+                0,
+                300,
+                1000,
+                gm,
+                rng,
+                &inputs_side,
+            );
+            player.spawn_reward_tail_state(defeat_token_type, position, &inputs_side);
+            (reward_level as f32 * 0.007_812_5 + 1.0).min(2.0)
+        } else {
+            if (secondary & 0x0C00) != 0 {
+                self.push_sound(18, pan);
+                let tail_kind = rng.u32_mod(4) as i32;
+                if let Some(player) = self.players.get_mut(side) {
+                    player.spawn_reward_tail_state(tail_kind, position, frame_inputs);
+                }
+            }
+            let interval = if reward_level > 10 {
+                60
+            } else {
+                reward_level.wrapping_mul(3).wrapping_add(30)
+            };
+            let spread = if tier != 0 {
+                0
+            } else if reward_level > 24 {
+                28
+            } else {
+                reward_level.wrapping_add(4)
+            };
+            let count = match tier {
+                0 => 4,
+                1 => 10,
+                2 => 20,
+                3 => 30,
+                _ => 50,
+            };
+            let mut value = if tier == 0 {
+                if reward_level > 100 {
+                    3000
+                } else {
+                    reward_level.wrapping_mul(30).wrapping_add(10)
+                }
+            } else if reward_level > 50 {
+                11000
+            } else {
+                reward_level.wrapping_add(5).wrapping_mul(200)
+            };
+            if hit_kind != 0 {
+                value = value.wrapping_mul(2);
+            }
+            let inputs_side = frame_inputs.clone();
+            let Self { gm, players, .. } = self;
+            let player = &mut players[side];
+            player.apply_owner_reward(
+                world_position,
+                interval,
+                spread,
+                count,
+                value,
+                gm,
+                rng,
+                &inputs_side,
+            );
+            (reward_level as f32 * 0.007_812_5 + 1.0).min(2.0)
+        };
+        self.push_sound(sequence_index % 2 + 2, pan);
+        if let Some(player) = self.players.get_mut(side) {
+            player.add_respawn_resource(add_resource);
+        }
+        if effect_variant >= 0 {
+            self.spawn_enemy_effect(
+                side,
+                effect_variant + 20,
+                world_position,
+                1,
+                u32::MAX,
+                None,
+                self.origins[side],
+                rng,
+            );
+        }
+    }
+
+    fn flush_deferred_sounds(&mut self, rng: &mut Rng, frame_inputs: &[PlayerFrameInputs; 2]) {
+        for (side, frame_input) in frame_inputs.iter().enumerate() {
+            let events = self
+                .players
+                .get_mut(side)
+                .map(|p| std::mem::take(&mut p.events))
+                .unwrap_or_default();
+            if !events.is_empty() {
+                self.route_player_events(side, events, rng, frame_input);
+            }
+            let effect_events = std::mem::take(&mut self.effects[side].events);
+            if !effect_events.is_empty() {
+                self.route_effect_events(side, effect_events, rng, frame_input);
+            }
+        }
+        let events = std::mem::take(&mut self.shared_effects.events);
+        if !events.is_empty() {
+            self.route_effect_events(2, events, rng, &frame_inputs[0]);
+        }
+    }
+
+    /// Draw the split-screen playfield, stages, entities, bullets, effects,
+    /// HUD and pause/defeat overlays into the shared recorder.
+    pub fn draw(&mut self, rec: &mut Recorder) {
+        rec.set_viewport(crate::out::drawlist::FULLSCREEN);
+        rec.rect(0.0, 0.0, SCREEN_W, SCREEN_H, [5, 7, 13, 255]);
+        let palette = STAGE_PALETTES
+            .get(self.stage_index.clamp(0, 15) as usize)
+            .copied()
+            .unwrap_or(STAGE_PALETTES[0]);
+        for side in 0..2 {
+            self.draw_stage_panel(side, palette, rec);
+        }
+        for side in 0..2 {
+            self.draw_side(side, rec);
+        }
+        self.draw_hud(rec);
+        if self.paused || self.defeated {
+            self.draw_overlay(rec);
+        }
+    }
+
+    fn draw_stage_panel(
+        &self,
+        side: usize,
+        palette: [[u8; 4]; 4],
+        rec: &mut Recorder,
+    ) {
+        let origin = self.origins[side];
+        let x = origin.x as f32;
+        let y = origin.y as f32;
+        rec.rect(x - 2.0, y - 2.0, PLAYFIELD_W + 4.0, PLAYFIELD_H + 4.0, [170, 190, 210, 255]);
+        rec.rect(x, y, PLAYFIELD_W, PLAYFIELD_H, palette[0]);
+        // Layered bands driven by the stage camera/script clock so the
+        // background visibly scrolls even without 3D mesh rasterization.
+        let scroll = self.stage_script.stage_position.y
+            + self.camera.position.y
+            + (self.stage_script.script_timer.current as f32) * 0.35;
+        for band in 0..10i32 {
+            let offset = (scroll * 0.2 + band as f32 * 54.0) % 540.0;
+            let by = y + PLAYFIELD_H - offset;
+            let color = if band % 3 == 0 {
+                palette[1]
+            } else if band % 3 == 1 {
+                palette[2]
+            } else {
+                palette[3]
+            };
+            let mut tinted = color;
+            tinted[3] = 46;
+            rec.rect(x, by.max(y), PLAYFIELD_W, 26.0, tinted);
+        }
+        let drift = (self.frame as f32 * 0.35) % 288.0;
+        for star in 0..14i32 {
+            let sx = x + ((star as f32 * 47.0 + drift + side as f32 * 31.0) % 280.0);
+            let sy = y + ((star as f32 * 83.0 + self.frame as f32 * 0.7) % 430.0);
+            let mut c = palette[3];
+            c[3] = if side == 0 { 150 } else { 100 };
+            rec.rect(sx, sy, 2.0, 2.0, c);
+        }
+        // Center divider and top/bottom frame lines.
+        if side == 0 {
+            rec.rect(x + PLAYFIELD_W + 8.0, 12.0, 2.0, 456.0, [72, 98, 120, 255]);
+        }
+        let focus_color = if side == 0 {
+            [140, 230, 255, 255]
+        } else {
+            [255, 170, 190, 255]
+        };
+        rec.rect(x, y, PLAYFIELD_W, 2.0, focus_color);
+        rec.rect(x, y + PLAYFIELD_H - 2.0, PLAYFIELD_W, 2.0, focus_color);
+        rec.rect(x, y, 2.0, PLAYFIELD_H, focus_color);
+        rec.rect(x + PLAYFIELD_W - 2.0, y, 2.0, PLAYFIELD_H, focus_color);
+    }
+
+    fn draw_side(&mut self, side: usize, rec: &mut Recorder) {
+        let origin = self.origins[side];
+        rec.set_viewport(crate::out::drawlist::Rect::new(
+            origin.x as f32 - 2.0,
+            origin.y as f32 - 2.0,
+            PLAYFIELD_W + 4.0,
+            PLAYFIELD_H + 4.0,
+        ));
+
+        // Player shots.
+        if let Some(player) = self.players.get_mut(side) {
+            player.prepare_active_shot_draw(&self.gm, origin, false);
+            for shot in player.shots.iter().take(PLAYER_SHOT_COUNT) {
+                if shot.state == 1 {
+                    self.anm.draw_2d(&shot.vm, rec);
+                }
+            }
+            player.prepare_active_shot_draw(&self.gm, origin, true);
+            for shot in player.shots.iter().take(PLAYER_SHOT_COUNT) {
+                if shot.state == 2 {
+                    self.anm.draw_2d(&shot.vm, rec);
+                }
+            }
+        }
+
+        // Enemies in native draw-group order.
+        for group in 0..4usize {
+            let indices = self.enemies[side].draw_group_heads[group].clone();
+            for index in indices {
+                let Some(enemy) = self.enemies[side].enemies.get_mut(index) else {
+                    continue;
+                };
+                if !enemy.is_active() {
+                    continue;
+                }
+                draw_enemy(enemy, &self.gm, origin, &self.anm, rec);
+            }
+        }
+
+        // Bullets and lasers.
+        let etama = &mut self.etamas[side];
+        etama.draw(&self.gm, origin, &self.anm, rec);
+
+        // Effects (default layer, then bullet-layer effects).
+        let events = {
+            let manager = &mut self.effects[side];
+            let _ = manager.draw(&self.gm, origin, &self.anm, rec);
+            std::mem::take(&mut manager.events)
+        };
+        draw_effect_events(&self.effects[side], &events, rec);
+
+        // Player sprite and tails.
+        if let Some(player) = self.players.get_mut(side) {
+            let screen_x = self.gm.transform_popup_x(origin.x, player.position.x);
+            let screen_y = self.gm.transform_popup_y(origin.y, player.position.y);
+            player.main_vm.pos = Float3::new(screen_x, screen_y, 0.1);
+            if self.anm.sprite_has_texture(&player.main_vm) {
+                self.anm.draw_2d(&player.main_vm, rec);
+            } else {
+                draw_player_fallback(player, screen_x, screen_y, rec);
+            }
+            for tail in &mut player.tail_states {
+                if tail.active == 0 {
+                    continue;
+                }
+                tail.vm.pos = Float3::new(
+                    self.gm.transform_popup_x(origin.x, tail.position.x),
+                    self.gm.transform_popup_y(origin.y, tail.position.y),
+                    0.15,
+                );
+                self.anm.draw_2d(&tail.vm, rec);
+            }
+        }
+
+        let events = {
+            let manager = &mut self.effects[side];
+            let _ = manager.draw_bullet_layer_effects(&self.gm, origin, &self.anm, rec);
+            std::mem::take(&mut manager.events)
+        };
+        draw_effect_events(&self.effects[side], &events, rec);
+    }
+
+    fn draw_hud(&mut self, rec: &mut Recorder) {
+        rec.set_viewport(crate::out::drawlist::FULLSCREEN);
+        let events = {
+            let _ = self
+                .shared_effects
+                .draw_shared(&self.gm, self.origins[0], &self.anm, rec);
+            std::mem::take(&mut self.shared_effects.events)
+        };
+        draw_effect_events(&self.shared_effects, &events, rec);
+
+        self.ascii.reset_strings();
+        self.ascii.space_width = 9.0;
+        for side in 0..2 {
+            let origin = self.origins[side];
+            let base_x = origin.x as f32 + 8.0;
+            let base_y = origin.y as f32 + 8.0;
+            let label = if side == 0 { "P1 HUMAN" } else { "P2 CPU" };
+            self.push_ascii(base_x, base_y, 0xFFB8F4FF, 1.25, label);
+            self.push_ascii(
+                base_x,
+                base_y + 18.0,
+                0xFFFFF2C0,
+                1.25,
+                &format!("SCORE {:07}", self.player_score(side)),
+            );
+            self.push_ascii(
+                base_x,
+                base_y + 36.0,
+                0xFFFFB6C8,
+                1.25,
+                &format!(
+                    "LIFE {:02}  CHARGE {:03}",
+                    self.player_life(side),
+                    self.players[side].scalar30388 as i32
+                ),
+            );
+            let enemies = self.enemies[side].active_enemy_count;
+            let bullets = self.etamas[side].active_total_count;
+            self.push_ascii(
+                base_x,
+                origin.y as f32 + PLAYFIELD_H - 16.0,
+                0xFFC8FFE0,
+                1.25,
+                &format!("ENEMY {enemies:02}  BULLET {bullets:03}"),
+            );
+        }
+        let stage_label = format!(
+            "STAGE {}  {}  CHAR {} VS {}",
+            self.gm.stage_number + 1,
+            if self.gm.game_mode == 1 {
+                "EXTRA"
+            } else if self.gm.game_mode == 2 {
+                "MATCH"
+            } else {
+                "STORY"
+            },
+            self.gm.sides[0].character_id,
+            self.gm.sides[1].character_id
+        );
+        self.push_ascii(212.0, 2.0, 0xFFFFE8A8, 1.25, &stage_label);
+        self.push_ascii(
+            32.0,
+            467.0,
+            0xFFAFC6D6,
+            1.0,
+            "Move WASD/Arrows | Shoot Z/J | Bomb X/K | Focus Shift | Pause Esc",
+        );
+        self.ascii.draw(&self.anm, rec);
+    }
+
+    fn draw_overlay(&mut self, rec: &mut Recorder) {
+        rec.set_viewport(crate::out::drawlist::FULLSCREEN);
+        rec.rect(0.0, 0.0, SCREEN_W, SCREEN_H, [0, 0, 0, 150]);
+        self.ascii.reset_strings();
+        self.ascii.space_width = 9.0;
+        let title = if self.defeated && !self.paused {
+            "DEFEATED"
+        } else {
+            "PAUSED"
+        };
+        self.push_ascii(266.0, 188.0, 0xFFFFF0B8, 2.0, title);
+        self.push_ascii(
+            170.0,
+            232.0,
+            0xFFE8F4FF,
+            1.25,
+            "Esc: resume    Q: quit to title",
+        );
+        self.push_ascii(
+            150.0,
+            252.0,
+            0xFFE8F4FF,
+            1.25,
+            "Shift: focus    Z/J: shoot    X/K: bomb",
+        );
+        self.ascii.draw(&self.anm, rec);
+    }
+
+    fn push_ascii(&mut self, x: f32, y: f32, color: u32, scale: f32, text: &str) {
+        self.ascii.color = color;
+        self.ascii.scale_x = scale;
+        self.ascii.scale_y = scale;
+        self.ascii.add_string(Float3::new(x, y, 0.0), text);
+    }
+}
+
+fn x_to_pan(x: f32) -> i32 {
+    let value = (x / 144.0 * 1000.0) as i32;
+    value.clamp(-1000, 1000)
+}
+
+fn apply_cancel_payload(
+    effect: &mut crate::core::effect::Effect,
+    cancel: BulletCancelPayload,
+) {
+    effect.set_cancel_payload(
+        cancel.bullet_speed,
+        cancel.bullet_type,
+        cancel.color,
+        cancel.side as i16,
+        i16::from(cancel.extra_attribute),
+    );
+}
+
+fn enemy_has_category3(manager: &EnemyManager) -> bool {
+    manager
+        .enemies
+        .iter()
+        .take(ENEMY_ACTIVE_SLOTS)
+        .any(|enemy| {
+            enemy.is_active() && ((enemy.runtime.secondary_flags >> 10) & 3) == 3
+        })
+}
+
+fn load_anm(
+    manager: &mut AnmManager,
+    slot: usize,
+    path: &str,
+    archive: &Archive,
+    rec: &mut Recorder,
+) -> Result<()> {
+    let bytes = archive
+        .read(path)
+        .map_err(anyhow::Error::msg)
+        .with_context(|| format!("read {path}"))?;
+    manager
+        .load_anm(slot, path, &bytes, archive, rec)
+        .with_context(|| format!("load {path}"))
+}
+
+pub fn stage_paths(value_f4: i32) -> (&'static str, &'static str) {
+    STAGE_FILES
+        .get(value_f4.clamp(0, 15) as usize)
+        .copied()
+        .unwrap_or(STAGE_FILES[0])
+}
+
+pub fn enemy_anm_path(value_f4: i32) -> &'static str {
+    match value_f4 {
+        0 | 3 | 7 => "enemy1.anm",
+        12 | 15 => "enemy13.anm",
+        _ => "enemy.anm",
+    }
+}
+
+/// Apply `GameManagerSetupLayout::OnUpdate` / `GameplaySetupThread` setup
+/// semantics to the title handoff snapshot.
+pub fn prepare_game_manager(
+    gm: &mut GameManagerState,
+    config: &GameConfig,
+    rng: &mut Rng,
+    score: &mut ScoreData,
+) {
+    gm.initialize_coordinate_bounds();
+    gm.flags |= 4;
+    gm.flags &= !0x1800;
+    gm.last_spawn_lane = -1;
+    gm.active_frames = 0;
+    gm.stage_frame_count = 0;
+    gm.instruction_mask = 0xff;
+    gm.rank_tier = 2;
+    gm.rank_tier_frames = 0;
+    gm.ex_gauge_bonus = 0;
+    gm.demo_frame_count = 0;
+    gm.rank_min = 0;
+    gm.speed = 1.0;
+    gm.gameplay_setup_state = 0;
+    gm.in_game_menu = 0;
+    gm.menu_state_97c8_active = 0;
+    gm.menu_state_a7a8_active = 0;
+    gm.sides[0].runtime.value00 = if gm.game_mode == 0 {
+        f32::from(config.value_ac) + 2.0
+    } else {
+        0.0
+    };
+    gm.sides[0].runtime.value14 = 0;
+    gm.sides[1].runtime.value00 = 0.0;
+    gm.sides[1].runtime.value14 = 0;
+    gm.seed_copy = gm.seed;
+    gm.select_opponent_configuration(rng, score, false);
+
+    let game_mode2 = gm.game_mode == 2;
+    let stage = gm.stage_number;
+    match gm.difficulty {
+        0 => {
+            gm.rank_level = 1;
+            gm.rank_step_interval = 1800;
+            gm.rank_max = if game_mode2 { 16 } else { stage / 2 + 6 };
+        }
+        1 => {
+            gm.rank_level = 1;
+            gm.rank_step_interval = if game_mode2 { 900 } else { 1200 };
+            if !game_mode2 {
+                gm.rank_level = stage + 1;
+                gm.rank_max = stage + 10;
+            } else {
+                gm.rank_max = 20;
+            }
+        }
+        2 => {
+            gm.rank_level = 6;
+            gm.rank_step_interval = if game_mode2 { 720 } else { 900 };
+            if game_mode2 {
+                gm.rank_max = 22;
+            } else {
+                gm.rank_level = stage + 3;
+                gm.rank_max = stage / 2 + 15;
+            }
+        }
+        3 => {
+            gm.rank_level = 8;
+            gm.rank_step_interval = if game_mode2 { 900 } else { 720 };
+            if game_mode2 {
+                gm.rank_max = 22;
+            } else {
+                gm.rank_level = stage + 6;
+                gm.rank_max = stage / 2 + 17;
+            }
+        }
+        _ => {
+            gm.rank_level = 18;
+            gm.rank_step_interval = 600;
+            gm.rank_max = 22;
+        }
+    }
+    gm.rank_level = gm.rank_level.max(1);
+    gm.rank_elapsed_frames = 0;
+    gm.playtime_frames = 0;
+    gm.replay_pause_recorded = 0;
+}
+
+fn draw_enemy(
+    enemy: &mut Enemy,
+    gm: &GameManagerState,
+    origin: PlayerRenderOrigin,
+    anm: &AnmManager,
+    rec: &mut Recorder,
+) {
+    let world = enemy.runtime.world_position;
+    let primary_rotation = enemy.runtime.movement_angle;
+    if enemy.runtime.primary_flags & (1 << 22) != 0 {
+        enemy.primary_vm.set_z_rotation(primary_rotation);
+    }
+    let pos = Float3::new(
+        gm.transform_popup_x(origin.x, world.x + enemy.primary_vm.pos2.x),
+        gm.transform_popup_y(origin.y, world.y + enemy.primary_vm.pos2.y),
+        0.25,
+    );
+    enemy.primary_vm.pos = pos;
+    if enemy.runtime.primary_flags & (1 << 4) == 0
+        && enemy.runtime.primary_flags & (1 << 5) == 0
+    {
+        if anm.sprite_has_texture(&enemy.primary_vm) {
+            anm.draw_2d(&enemy.primary_vm, rec);
+        } else {
+            let flash = enemy.damage_flash_timer != 0;
+            let body = if flash {
+                [255, 235, 220, 255]
+            } else {
+                [236, 88, 110, 255]
+            };
+            rec.rect(pos.x - 11.0, pos.y - 11.0, 22.0, 22.0, body);
+            rec.rect(pos.x - 7.0, pos.y - 7.0, 14.0, 14.0, [255, 220, 150, 255]);
+            rec.rect(pos.x - 3.0, pos.y - 3.0, 6.0, 6.0, [90, 20, 40, 255]);
+            if enemy.runtime.max_life > 0 {
+                let ratio = enemy.runtime.life.max(0) as f32
+                    / enemy.runtime.max_life as f32;
+                rec.rect(pos.x - 13.0, pos.y - 18.0, 26.0, 3.0, [28, 14, 18, 220]);
+                rec.rect(
+                    pos.x - 13.0,
+                    pos.y - 18.0,
+                    26.0 * ratio.clamp(0.0, 1.0),
+                    3.0,
+                    [110, 255, 150, 255],
+                );
+            }
+        }
+    }
+    for (secondary_index, vm) in enemy.secondary_vms.iter_mut().enumerate() {
+        if vm.script_index < 0 {
+            continue;
+        }
+        if vm.vm_type != 0 {
+            vm.set_z_rotation(if secondary_index == 0 {
+                primary_rotation
+            } else {
+                -primary_rotation
+            });
+        }
+        let offset = if enemy.runtime.secondary_flags & (1 << 5) != 0 {
+            enemy.primary_vm.pos2
+        } else {
+            vm.pos2
+        };
+        vm.pos = Float3::new(
+            gm.transform_popup_x(origin.x, world.x + offset.x),
+            gm.transform_popup_y(origin.y, world.y + offset.y),
+            0.3,
+        );
+        anm.draw_2d(vm, rec);
+    }
+}
+
+fn draw_player_fallback(
+    player: &PlayerState,
+    x: f32,
+    y: f32,
+    rec: &mut Recorder,
+) {
+    let alpha = player.main_vm.color1[3];
+    let body = if player.side_index == 0 {
+        [80, 190, 255, alpha]
+    } else {
+        [255, 120, 170, alpha]
+    };
+    rec.rect(x - 8.0, y - 12.0, 16.0, 24.0, body);
+    rec.rect(x - 4.0, y - 16.0, 8.0, 8.0, [255, 240, 220, alpha]);
+    rec.rect(x - 3.0, y - 4.0, 6.0, 6.0, [255, 255, 255, alpha]);
+    if player.focus_state() != 0 {
+        let ring = [255, 255, 200, 160];
+        rec.rect(x - 14.0, y - 14.0, 28.0, 2.0, ring);
+        rec.rect(x - 14.0, y + 12.0, 28.0, 2.0, ring);
+        rec.rect(x - 14.0, y - 14.0, 2.0, 28.0, ring);
+        rec.rect(x + 12.0, y - 14.0, 2.0, 28.0, ring);
+    }
+}
+
+fn d3d_to_rgba(color: u32) -> [u8; 4] {
+    let b = color.to_le_bytes();
+    [b[2], b[1], b[0], b[3]]
+}
+
+fn effect_vertex_to_screen(v: &EffectVertex) -> Vertex {
+    Vertex::screen(v.pos.x, v.pos.y, v.pos.z, [0.0, 0.0], d3d_to_rgba(v.diffuse))
+}
+
+fn ring_vertex_to_screen(v: &EffectRingVertex) -> Vertex {
+    Vertex::screen(v.pos.x, v.pos.y, v.pos.z, [v.u, v.v], d3d_to_rgba(v.diffuse))
+}
+
+fn draw_effect_events(
+    manager: &EffectManager,
+    events: &[EffectEvent],
+    rec: &mut Recorder,
+) {
+    let mut draw: EffectDrawEvents = Vec::new();
+    for event in events {
+        if let EffectEvent::DrawTriangleFan {
+            effect_index,
+            vertex_offset,
+            vertex_count,
+        } = event
+        {
+            draw.push((
+                *effect_index,
+                EffectEvent::DrawTriangleFan {
+                    effect_index: *effect_index,
+                    vertex_offset: *vertex_offset,
+                    vertex_count: *vertex_count,
+                },
+            ));
+        }
+    }
+    for (index, event) in draw {
+        let Some(effect) = manager.effects.get(index) else {
+            continue;
+        };
+        if let EffectEvent::DrawTriangleFan {
+            vertex_offset,
+            vertex_count,
+            ..
+        } = event
+        {
+            match &effect.vertices {
+                EffectVertices::Flat(vertices) => {
+                    let start = vertex_offset;
+                    let end = start.saturating_add(vertex_count as usize);
+                    let converted: Vec<Vertex> = vertices
+                        .get(start..end)
+                        .unwrap_or(&[])
+                        .iter()
+                        .map(effect_vertex_to_screen)
+                        .collect();
+                    if converted.len() >= 3 {
+                        rec.fan(Blend::Add, &converted);
+                    }
+                }
+                EffectVertices::Ring(vertices) => {
+                    let start = vertex_offset;
+                    let end = start.saturating_add(vertex_count as usize);
+                    let converted: Vec<Vertex> = vertices
+                        .get(start..end)
+                        .unwrap_or(&[])
+                        .iter()
+                        .map(ring_vertex_to_screen)
+                        .collect();
+                    if converted.len() >= 3 {
+                        rec.fan(Blend::Add, &converted);
+                    }
+                }
+                EffectVertices::Type34(vertices) => {
+                    let converted: Vec<Vertex> = vertices
+                        .fan54
+                        .get(vertex_offset..vertex_offset.saturating_add(vertex_count as usize))
+                        .unwrap_or(&[])
+                        .iter()
+                        .map(effect_vertex_to_screen)
+                        .collect();
+                    if converted.len() >= 3 {
+                        rec.fan(Blend::Add, &converted);
+                    }
+                }
+                EffectVertices::None => {}
+            }
+        }
+    }
+
+    // Triangle strips and ring strips are rendered as additive quads.
+    for event in events {
+        match event {
+            EffectEvent::DrawTriangleStrip {
+                effect_index,
+                vertex_offset,
+                vertex_count,
+            } => {
+                let Some(effect) = manager.effects.get(*effect_index) else {
+                    continue;
+                };
+                let EffectVertices::Flat(vertices) = &effect.vertices else {
+                    continue;
+                };
+                let segments = (*vertex_count as usize) / 2;
+                let base = *vertex_offset;
+                for column in 0..segments.saturating_sub(1) {
+                    let i0 = base + column * 2;
+                    let i1 = i0 + 1;
+                    let i2 = i0 + 2;
+                    let i3 = i0 + 3;
+                    let (Some(a), Some(b), Some(c), Some(d)) = (
+                        vertices.get(i0),
+                        vertices.get(i1),
+                        vertices.get(i2),
+                        vertices.get(i3),
+                    ) else {
+                        continue;
+                    };
+                    let corners = [
+                        [a.pos.x, a.pos.y],
+                        [c.pos.x, c.pos.y],
+                        [b.pos.x, b.pos.y],
+                        [d.pos.x, d.pos.y],
+                    ];
+                    let color = d3d_to_rgba(a.diffuse);
+                    if color[3] == 0 {
+                        continue;
+                    }
+                    rec.solid_quad(Blend::Add, corners, color);
+                }
+            }
+            EffectEvent::DrawTexturedStrip {
+                effect_index,
+                vertex_count,
+            } => {
+                let Some(effect) = manager.effects.get(*effect_index) else {
+                    continue;
+                };
+                let EffectVertices::Ring(vertices) = &effect.vertices else {
+                    continue;
+                };
+                let segments = (*vertex_count as usize) / 2;
+                for segment in 0..segments.saturating_sub(1) {
+                    let o0 = &vertices[segment * 2];
+                    let i0 = &vertices[segment * 2 + 1];
+                    let o1 = &vertices[(segment + 1) * 2];
+                    let i1 = &vertices[(segment + 1) * 2 + 1];
+                    let corners = [
+                        [o0.pos.x, o0.pos.y],
+                        [o1.pos.x, o1.pos.y],
+                        [i0.pos.x, i0.pos.y],
+                        [i1.pos.x, i1.pos.y],
+                    ];
+                    let color = d3d_to_rgba(o0.diffuse);
+                    rec.solid_quad(Blend::Add, corners, color);
+                }
+            }
+            EffectEvent::DrawTriangleFan { .. }
+            | EffectEvent::DrawLineStrip { .. }
+            | EffectEvent::FlushVertexBuffer { .. }
+            | EffectEvent::PlaySound { .. }
+            | EffectEvent::ExecutePlayerAnmScriptOnEffectVm { .. }
+            | EffectEvent::SpawnEnemyFromEffect { .. } => {}
+        }
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::field_reassign_with_default)]
+mod tests {
+    use super::*;
+    use crate::core::input::LEFT;
+    use crate::formats::sjis::SjisString;
+    use crate::formats::sht::{ShtDescriptor, ShtPowerLevel};
+
+    fn empty_sht() -> ShtFile {
+        ShtFile {
+            shot_power_level_count: 1,
+            hurtbox_size: 2.0,
+            graze_box_size: 12.0,
+            item_collection_box_size: 24.0,
+            normal_axis_speed: 4.0,
+            focused_axis_speed: 2.0,
+            normal_diagonal_speed: 4.0 * std::f32::consts::FRAC_1_SQRT_2,
+            focused_diagonal_speed: 2.0 * std::f32::consts::FRAC_1_SQRT_2,
+            charge_rate: 1.0,
+            shot_duration: 30.0,
+            mode_path0: SjisString::default(),
+            mode_path1: SjisString::default(),
+            mode_path2: SjisString::default(),
+            levels: vec![ShtPowerLevel {
+                descriptors: vec![ShtDescriptor {
+                    fire_interval: -1,
+                    ..Default::default()
+                }],
+                unknown_04: 0,
+            }],
+        }
+    }
+
+    fn test_gameplay() -> (Gameplay, InputStates, Rng, GameConfig) {
+        let mut gm = GameManagerState::default();
+        gm.initialize_coordinate_bounds();
+        gm.game_mode = 0;
+        gm.difficulty = 1;
+        gm.sides[0].character_id = 0;
+        gm.sides[1].character_id = 1;
+        gm.side0_life_setting = 10;
+        gm.side1_life_setting = 10;
+        gm.instruction_mask = 0xff;
+        gm.speed = 1.0;
+        gm.rank_level = 1;
+        gm.rank_step_interval = 1200;
+        gm.rank_max = 10;
+        let mut rng = Rng::new(7);
+        let mut players = Vec::new();
+        for side in 0..2 {
+            let mut player = PlayerState::new(side, 0, 0);
+            player.owner_state.reward_callback = side as u32;
+            player.initialize_added(empty_sht(), &mut gm, &mut rng);
+            player.position = Float3::new(0.0, 384.0, 0.49);
+            player.previous_position = player.position;
+            player.set_update_state(3);
+            player.timer303c8.set_current(1);
+            players.push(player);
+        }
+        let players: [PlayerState; 2] = players.try_into().expect("two players");
+        let ecl = EclFile::parse(vec![0x00, 0x09, 0, 0, 0, 0, 0, 0]).expect("empty ECL");
+        let mut card_attacks = [CardAttack::new(0), CardAttack::new(1)];
+        for attack in &mut card_attacks {
+            attack.refresh_resource();
+        }
+        let mut ex_attack = ExAttackController::new();
+        ex_attack.added_callback(&gm);
+        let gameplay = Gameplay {
+            gm,
+            anm: AnmManager::new(),
+            ascii: AsciiManager::new(),
+            players,
+            etamas: [EtamaController::new(0), EtamaController::new(1)],
+            effects: [
+                EffectManager::new(0, 4, 1),
+                EffectManager::new(1, 4, 1),
+            ],
+            shared_effects: EffectManager::new(2, 4, 1),
+            enemies: [EnemyManager::new(0), EnemyManager::new(1)],
+            enemy_ecl: [ecl.clone(), ecl.clone()],
+            player_ecl: [ecl.clone(), ecl],
+            card_attacks,
+            ex_attack,
+            stage: Std {
+                quad_count: 0,
+                stage_name: "test".to_owned(),
+                song_names: std::array::from_fn(|_| String::new()),
+                song_paths: std::array::from_fn(|_| String::new()),
+                objects: Vec::new(),
+                instances: Vec::new(),
+                script: Vec::new(),
+            },
+            stage_script: StageScriptState::default(),
+            camera: CameraState::default(),
+            origins: SIDE_ORIGINS,
+            frame: 0,
+            paused: false,
+            defeated: false,
+            stage_index: 0,
+            music_id: 2,
+            pending_sounds: Vec::new(),
+        };
+        (
+            gameplay,
+            InputStates::new(),
+            rng,
+            GameConfig::initialize(),
+        )
+    }
+
+    #[test]
+    fn stage_and_enemy_resource_tables_match_background_rules() {
+        assert_eq!(stage_paths(0), ("world01.anm", "world01.std"));
+        assert_eq!(stage_paths(1), ("world00.anm", "world00.std"));
+        assert_eq!(stage_paths(15), ("world13.anm", "world13m.std"));
+        assert_eq!(stage_paths(-5), ("world01.anm", "world01.std"));
+        assert_eq!(stage_paths(99), ("world13.anm", "world13m.std"));
+        for value in [0, 3, 7] {
+            assert_eq!(enemy_anm_path(value), "enemy1.anm");
+        }
+        for value in [12, 15] {
+            assert_eq!(enemy_anm_path(value), "enemy13.anm");
+        }
+        assert_eq!(enemy_anm_path(4), "enemy.anm");
+    }
+
+    #[test]
+    fn prepare_game_manager_selects_first_story_opponent_and_rank() {
+        let mut gm = GameManagerState::default();
+        gm.game_mode = 0;
+        gm.difficulty = 1;
+        gm.stage_number = 0;
+        gm.sides[0].character_id = 0;
+        gm.sides[0].selector = 0;
+        gm.sides[1].selector = 1;
+        gm.side0_life_setting = 10;
+        gm.side1_life_setting = 10;
+        let mut rng = Rng::new(1);
+        let mut score = ScoreData::default();
+        let cfg = GameConfig::initialize();
+        prepare_game_manager(&mut gm, &cfg, &mut rng, &mut score);
+        assert_eq!(gm.selected_entry.key00, 0);
+        assert!(matches!(gm.sides[1].character_id, 5 | 7));
+        assert!(matches!(gm.value_f4, 4 | 6));
+        assert_eq!(gm.playfield_width, 288.0);
+        assert_eq!(gm.playfield_height, 448.0);
+        assert_eq!(gm.flags & 0x1800, 0);
+        assert!(gm.rank_level >= 1);
+        assert!(gm.rank_max >= gm.rank_level);
+        assert!(gm.rank_step_interval > 0);
+        let (_, std_path) = stage_paths(gm.value_f4);
+        assert!(std_path.starts_with("world"));
+        assert!(std_path.ends_with(".std"));
+    }
+
+    #[test]
+    fn gameplay_update_moves_player_and_advances_stage_clock() {
+        let (mut gameplay, mut inputs, mut rng, cfg) = test_gameplay();
+        inputs.states[0].update_live(LEFT);
+        inputs.states[0].capture_live_to_history();
+        inputs.states[0].update_history();
+        let start_x = gameplay.players[0].position.x;
+        gameplay.update(&mut inputs, &mut rng, &cfg);
+        assert!(gameplay.players[0].position.x < start_x);
+        assert_eq!(gameplay.players[0].get_update_state(), 0);
+        assert_eq!(gameplay.frame, 1);
+        assert_eq!(gameplay.gm.stage_frame_count, 1);
+        assert_eq!(gameplay.stage_script.script_timer.current, 1);
+        assert_eq!(gameplay.ascii.strings.len(), 0);
+        gameplay.draw(&mut Recorder::new());
+        assert!(gameplay.ascii.strings.iter().any(|line| {
+            String::from_utf8_lossy(&line.text).contains("SCORE")
+        }));
+    }
+}

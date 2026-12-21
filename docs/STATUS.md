@@ -1,6 +1,6 @@
 # Status
 
-Milestone M0 — **translation foundation** + M1 title menus/selection slice (current tree).
+Milestone M0/M1/M2/M3 foundation — title menus/selection and a playable first-stage gameplay vertical slice (current tree).
 
 ## Complete and tested
 
@@ -313,9 +313,21 @@ Milestone M0 — **translation foundation** + M1 title menus/selection slice (cu
       VMs/text strips, unlock-aware list visibility with scrolling, timed song
       comments/warnings via `embeddedVms[49..56]`, track playback/pause/reset/
       20-second fade, `music00.png` surface and DrawMusicRoom selected-row draw.
-- [x] Pending-game summary screen (own framebuffer text) showing the selected
-      mode/characters/stage and returning to the title with Esc while the
-      gameplay runtime is being translated.
+- [x] Playable first-stage gameplay vertical slice (`core::gameplay` +
+      app integration): `Gameplay::load` applies `GameplaySetupThread`
+      selection/rank setup and loads real `worldNN.anm/.std`, `plXX.anm/.sht/
+      .ecl`, `enemy*.anm`, `enemy.ecl`, `etama.anm` and `ascii.anm`; both
+      split-screen sides (16,16 and 336,16, 288×448) run player movement/
+      shots/charge/collision/owner rewards/tails/death respawn, CPU selector
+      AI, EnemyManager schedules/ECL/VM script execution, Etama bullets/lasers
+      with graze/hit handling, EffectManager templates, CardAttack/ExAttack
+      event routing (card-attack bosses spawn with the attacking character's
+      opposing `plXX.ecl`), enemy damage/death rewards (reward ledger,
+      resource gain, tails, score/effects), stage camera/script clock and
+      split-screen rendering with ASCII HUD. Esc pauses/resumes BGM and Q while
+      paused returns to title. Full 3D `.std` meshes, intro `FrontMessage`
+      blocking/dialogue, FrontSide ANM HUD/cut-ins, stage progression/endings
+      and replay recording remain pending.
 - [x] Scripted debug input (`TH09_INPUT`) wired to the host poll.
 - [x] Canonical visible title `東方花映塚　～ Phantasmagoria of Flower View.`
       defined once as `app::WINDOW_TITLE` (U+3000, U+FF5E, ASCII space,
@@ -328,7 +340,7 @@ Milestone M0 — **translation foundation** + M1 title menus/selection slice (cu
 - [x] Text rasteriser updated to TH09 `TextHelper` semantics (gentle falloff
       only for the shadowless path) and CJK font fallback order prefers static
       Regular faces (WenQuanYi / Droid) over Thin-default Noto VF.
-- [x] 205 unit tests + 12 CLI integration tests = 217 passing; clippy clean.
+- [x] 208 unit tests + 12 CLI integration tests = 220 passing; clippy clean.
 - [x] Pure-Rust dependency audit: replaced `chrono` with `src/datetime.rs`
       (Gregorian civil conversion + TZif v1/v2/v3 local-offset parser),
       `directories` with `src/xdg.rs`, `env_logger` with `src/logging.rs` and
@@ -345,8 +357,10 @@ Milestone M0 — **translation foundation** + M1 title menus/selection slice (cu
       (6,222 table entries), 19 `thbgm.fmt` tracks and all 3 demo replays —
       cleanly; title and Options screens render 640×480 RGBA frames from real
       `title01.anm`/`text.anm`/`title00.png` with `TH09_SHOT` capture, and
-      scripted `TH09_INPUT` navigates into Options. `th09.cfg` is written on
-      exit.
+      scripted `TH09_INPUT` navigates into Options and enters first-stage
+      gameplay, where movement, shooting, enemies, bullets/card attacks,
+      score/lives, pause overlay and pause-Q return to title were verified by
+      `TH09_SHOT` captures. `th09.cfg` is written on exit.
 
 ## Next milestones
 

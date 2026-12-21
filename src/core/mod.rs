@@ -22,6 +22,7 @@ pub mod fmath;
 pub mod front_message;
 pub mod game;
 pub mod game_manager;
+pub mod gameplay;
 pub mod input;
 pub mod player;
 pub mod rng;

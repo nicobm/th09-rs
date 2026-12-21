@@ -9,14 +9,14 @@ use crate::core::anm_manager::AnmManager;
 use crate::core::ascii::ASCII_ANM_SLOT;
 use crate::core::game::Session;
 use crate::core::game_manager::GameManagerState;
+use crate::core::gameplay::Gameplay;
 use crate::core::title::{
     RESULT_TEXT_ANM_SLOT, TEXT_ANM_SLOT, TITLE_ANM_SLOT, TitleEvent, TitleScreen,
 };
 use crate::formats::cfg::GameConfig;
 use crate::formats::replay::Replay;
 use crate::formats::score::ScoreData;
-use crate::formats::sjis;
-use crate::out::drawlist::{Recorder, Renderer as _, SCREEN_H, SCREEN_W, TexId, TextCmd};
+use crate::out::drawlist::{Recorder, Renderer as _};
 use crate::pacer::{Pacer, Tick};
 use crate::platform::{AppHost, Storage};
 use crate::render::gfx::Gfx;
@@ -52,8 +52,7 @@ struct Running {
     manager: AnmManager,
     title: TitleScreen,
     input_script: Option<InputScript>,
-    pending_game: Option<GameManagerState>,
-    pending_tex: Option<TexId>,
+    gameplay: Option<Gameplay>,
 }
 
 enum Shell {
@@ -170,8 +169,7 @@ async fn load(
         manager,
         title,
         input_script,
-        pending_game: None,
-        pending_tex: None,
+        gameplay: None,
     }))
 }
 
@@ -343,10 +341,8 @@ fn frame(r: &mut Running) -> Frame {
             raw.keys |= script.keys_at(r.session.frame);
         }
         r.session.tick(&raw);
-        if r.pending_game.is_some() {
-            if r.session.shared_was_pressed(crate::core::input::PAUSE)
-                || r.session.shared_was_pressed(crate::core::input::BOMB)
-            {
+        if r.gameplay.is_some() {
+            if update_gameplay(r) == GameplayStep::ExitToTitle {
                 reset_to_title(r);
             }
             continue;
@@ -419,7 +415,10 @@ fn frame(r: &mut Running) -> Frame {
                 }
                 TitleEvent::StartGame(info) => {
                     log::info!("title requested game start: {info:?}");
-                    r.pending_game = Some(*info);
+                    if let Err(e) = start_gameplay(r, *info) {
+                        log::error!("cannot start gameplay: {e:#}");
+                        eprintln!("th09: cannot start gameplay: {e:#}");
+                    }
                 }
                 TitleEvent::Quit => return Frame::Exit,
             }
@@ -431,8 +430,8 @@ fn frame(r: &mut Running) -> Frame {
         .settings
         .shot
         .is_some_and(|frame| r.session.frame >= frame);
-    if let Some(info) = r.pending_game.clone() {
-        draw_pending_game(r, &info);
+    if let Some(gameplay) = r.gameplay.as_mut() {
+        gameplay.draw(&mut r.rec);
     } else {
         r.title.draw(&r.manager, &r.session.score, &mut r.rec);
     }
@@ -529,9 +528,76 @@ fn load_replay_slots(dir: &std::path::Path) -> Vec<(usize, String, Replay)> {
     out
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum GameplayStep {
+    Continue,
+    ExitToTitle,
+}
+
+fn update_gameplay(r: &mut Running) -> GameplayStep {
+    let pause_pressed = r.session.shared_was_pressed(crate::core::input::PAUSE);
+    let quit_pressed = r.session.shared_was_pressed(crate::core::input::KEY_Q);
+    let Some(gameplay) = r.gameplay.as_mut() else {
+        return GameplayStep::Continue;
+    };
+    if gameplay.paused {
+        if quit_pressed {
+            return GameplayStep::ExitToTitle;
+        }
+        if pause_pressed || r.session.shared_was_pressed(crate::core::input::ENTER) {
+            gameplay.paused = false;
+            r.audio.pause_bgm(false);
+        }
+        return GameplayStep::Continue;
+    }
+    if pause_pressed {
+        gameplay.paused = true;
+        r.audio.pause_bgm(true);
+        return GameplayStep::Continue;
+    }
+    gameplay.update(
+        &mut r.session.inputs,
+        &mut r.session.rng,
+        &r.session.config,
+    );
+    let sounds = gameplay.take_sounds();
+    for (id, pan) in sounds {
+        if let Ok(id) = usize::try_from(id) {
+            r.audio.play_se(id, pan, None);
+        }
+    }
+    GameplayStep::Continue
+}
+
+fn start_gameplay(r: &mut Running, info: GameManagerState) -> anyhow::Result<()> {
+    let gameplay = Gameplay::load(
+        info,
+        &r.data.archive,
+        &mut r.rec,
+        &mut r.session.rng,
+        &mut r.session.score,
+        &r.session.config,
+    )?;
+    log::info!(
+        "stage started: index {} ({}) mode {} difficulty {}",
+        gameplay.selected_stage(),
+        gameplay.stage_name(),
+        gameplay.gm.game_mode,
+        gameplay.gm.difficulty
+    );
+    let music_id = gameplay.music_id;
+    r.gameplay = Some(gameplay);
+    if r.session.config.music_mode == 1 {
+        r.audio.play_music_id(music_id);
+    } else if r.session.config.music_mode == 2 {
+        log::info!("MIDI mode selected; stage track {music_id} not rendered yet");
+    }
+    Ok(())
+}
+
 fn reset_to_title(r: &mut Running) {
-    r.pending_game = None;
-    r.pending_tex = None;
+    r.gameplay = None;
+    r.audio.pause_bgm(false);
     r.title = TitleScreen::new();
     r.title.setup_after_anm(&mut r.manager, &mut r.session.rng);
     match r.data.read("title/title00.png") {
@@ -550,76 +616,6 @@ fn reset_to_title(r: &mut Running) {
     if r.session.config.music_mode == 1 {
         r.audio.play_music_id(0);
     }
-}
-
-fn draw_pending_game(r: &mut Running, info: &GameManagerState) {
-    let tex = match r.pending_tex {
-        Some(t) => t,
-        None => {
-            let zeros = vec![0u8; (SCREEN_W as usize) * (SCREEN_H as usize) * 4];
-            let t = r.rec.create_texture(SCREEN_W as u32, SCREEN_H as u32, &zeros);
-            r.pending_tex = Some(t);
-            t
-        }
-    };
-    r.rec.rect(0.0, 0.0, SCREEN_W, SCREEN_H, [9, 22, 28, 255]);
-    r.rec.rect(24.0, 20.0, SCREEN_W - 48.0, 4.0, [90, 200, 150, 255]);
-    let lines = [
-        ("Game runtime translation pending".to_owned(), 22u32, [255, 235, 180]),
-        (
-            format!(
-                "mode {} / match submode {} / difficulty {}",
-                info.game_mode, info.replay_mode, info.difficulty
-            ),
-            16,
-            [220, 245, 235],
-        ),
-        (
-            format!(
-                "P1 character {} (selector {}, aux {})",
-                info.sides[0].character_id, info.sides[0].selector, info.sides[0].aux_path_index
-            ),
-            16,
-            [220, 245, 235],
-        ),
-        (
-            format!(
-                "P2 character {} (selector {}, aux {})",
-                info.sides[1].character_id, info.sides[1].selector, info.sides[1].aux_path_index
-            ),
-            16,
-            [220, 245, 235],
-        ),
-        (
-            format!(
-                "stage {} / life settings {}/{}",
-                info.selected_stage, info.side0_life_setting, info.side1_life_setting
-            ),
-            16,
-            [220, 245, 235],
-        ),
-        (
-            "Press Esc to return to the title screen.".to_owned(),
-            16,
-            [190, 220, 210],
-        ),
-    ];
-    let mut y = 54u32;
-    for (line, size, color) in lines {
-        r.rec.text(TextCmd {
-            dst: tex,
-            y,
-            w: SCREEN_W as u32,
-            size,
-            text: sjis::encode(&line),
-            color,
-            x: 32.0,
-            edge: SCREEN_W,
-            outline: 0,
-        });
-        y += size + 14;
-    }
-    r.rec.image(tex, 0.0, 0.0);
 }
 
 fn is_fullscreen_key(alt: bool, key: PhysicalKey) -> bool {

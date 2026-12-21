@@ -41,7 +41,12 @@ Technical choices and why they were made.
 - **No game data in the repository.** Tests synthesize archives, ciphers, ANM
   scripts, `.std` files, WAVs, replays and score data in memory. Data-dependent
   checks skip cleanly unless the user supplies files.
-- **Temporary pending-game summary screen.** The real title/menu/select flow and
-  Music Room are translated; until the GameManager/ECL gameplay runtime is
-  translated, confirming a game shows a clearly labelled pending-game summary
-  (with return-to-title) instead of a fake match.
+- **First-stage vertical slice enters the real stage.** Confirming a game no
+  longer stops at a summary screen: `core::gameplay` loads the selected stage
+  resources and runs the translated dual-side gameplay subsystems with real
+  assets. The stage backdrop uses split-screen palette panels/scrolling accents
+  instead of the 3D `.std` object renderer, and intro dialogue/blocking is
+  skipped so the player starts in control immediately; these are documented
+  temporary presentation gaps, not fake gameplay. Pausing with Esc and
+  Q-to-title keep the session recoverable while stage progression/endings and
+  replay recording remain pending.

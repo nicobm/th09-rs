@@ -5,15 +5,17 @@ copy of the original Japanese v1.50a edition of **東方花映塚　～ Phantasm
 with both required archives: `th09.dat` and `thbgm.dat`. The original `th09.exe` is never
 required.
 
-> **Status:** the full game loop is still being translated. Today the binary
-> loads your assets/config/score/BGM/SFX and runs the real-asset title screen:
-> start menu, Options, Key Config, difficulty/mode select, Story/Extra character
-> select, Match character/stage select, with BGM/SFX and menu VM animations.
-> Confirming a game reaches a pending-game summary screen for now (the
-> GameManager/ECL gameplay runtime is the next translation step). The Music
-> Room, Replay browser and Player Data Result rankings are playable; the
-> post-game name-entry and replay-save screens are translated and open from the
-> gameplay result/replay-recording flow, which is still pending.
+> **Status:** the binary loads your assets/config/score/BGM/SFX and runs the
+> real-asset title screen: start menu, Options, Key Config, difficulty/mode
+> select, Story/Extra character select, Match character/stage select, with
+> BGM/SFX and menu VM animations. Confirming a game now enters the selected
+> stage as a playable split-screen field: both players move and shoot, enemy
+> schedules/ECL/ANM scripts run, bullets/lasers/effects/card attacks and
+> enemy death rewards are wired, scores/lives are displayed, Esc pauses and Q
+> while paused returns to the title. The Music Room, Replay browser and Player
+> Data Result rankings are also playable. Full 3D stage meshes, intro
+> `FrontMessage` dialogue/blocking, full FrontSide HUD cut-ins, stage
+> progression/endings and replay recording remain pending.
 
 ## Install
 
@@ -88,9 +90,10 @@ title. In the Replay browser, arrows/directions move among 50 slots (Left/Right
 jump columns), confirm opens the stage list for that replay, confirm again
 starts replay handoff, and cancel steps back. Player Data (Result view) shows
 the five difficulty rankings for the selected character; Left/Right cycles
-unlocked characters and cancel returns to the title. The pending-game screen
-returns to the title with Esc (or Bomb).
-Main-menu Quit exits the application.
+unlocked characters and cancel returns to the title.
+In a stage, WASD/arrows move P1, Z/J shoot (tap for shots, hold to charge),
+X/K bomb, L/Shift focus, Esc pauses/resumes, and Q while paused returns to the
+title. Main-menu Quit exits the application.
 
 Gamepads: two Linux `/dev/input/js*` controllers are supported with an Xbox
 layout (left stick + D-pad move, A shoot, B bomb, RB focus, X skip, Start

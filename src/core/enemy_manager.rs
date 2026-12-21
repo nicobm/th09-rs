@@ -1,6 +1,7 @@
 //! Enemy spawn pool and lifecycle foundation (`EnemyManager::Initialize`,
 //! `ResetForGameplayCleanup`, `SpawnEnemy`, `SpawnEnemyRecord`).
 
+use crate::core::anmvm::AnmVm;
 use crate::core::bullet::EclBulletEvent;
 use crate::core::ecl_runtime::{EclContext, EclRuntime, EclHostEvent};
 use crate::core::ecl_vm::EclTiming;
@@ -59,6 +60,8 @@ fn cleanup_after_deactivation(
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Enemy {
     pub runtime: EclRuntime,
+    pub primary_vm: AnmVm,
+    pub secondary_vms: [AnmVm; 2],
     pub sequence_index: i32,
     pub damage_flash_timer: u8,
     pub display_color: u32,
@@ -139,6 +142,8 @@ impl Enemy {
         runtime.child_ecl_blocks = std::array::from_fn(|_| None);
         runtime.host_events.clear();
 
+        self.primary_vm = AnmVm::default();
+        self.secondary_vms = [AnmVm::default(), AnmVm::default()];
         self.sequence_index = 0;
         self.damage_flash_timer = 0;
         self.display_color = 0;
@@ -472,6 +477,11 @@ impl EnemyManager {
                                 sample.angle = enemy.runtime.movement_angle;
                             }
                         }
+                        enemy.runtime.update_shot_and_anm_post_ecl(
+                            game_manager,
+                            rng,
+                            timing,
+                        );
                     }
                 }
 

@@ -219,8 +219,8 @@ sprite/help interrupts, config snapshot change detection and the title timing
 helpers. It emits platform-neutral `TitleEvent`s (SE/music/surface load/volume/
 fullscreen/audio/start-game/quit) that `app::frame` forwards to `Audio`,
 `AnmManager` and the window; `GameManagerState` carries the chosen mode/
-characters/stage/life settings to the pending-game screen until the stage
-runtime is ported. The Music Room parses `sprt/musiccmt.txt`, renders track
+characters/stage/life settings to `core::gameplay::Gameplay`, which loads the
+stage/player/enemy resources and starts the playable split-screen stage. The Music Room parses `sprt/musiccmt.txt`, renders track
 rows into title01's `@` 512×512 blank entry strips, draws timed comment lines
 through `text.anm` VMs 49..56 and streams selected tracks by basename through
 the BGM mixer (pause/reset/fade included). The Replay browser uses
@@ -240,7 +240,25 @@ selected replay name over `replay00.png`.
 `app::frame` paces logic at 60 Hz (`Pacer`), polls host input (optionally ORed
 with `TH09_INPUT`), updates input live/history state, runs `TitleScreen::update`,
 applies its events, then draws the active title/selection screen through
-`AnmManager` into the 640×480 frame. A `StartGame` event switches to a minimal
-pending-game summary screen (Esc returns to a freshly initialized title).
-`TH09_SHOT` captures that framebuffer. Remaining title screens and gameplay
-subsystems are translated incrementally from N0zoM1z0/th09.
+`AnmManager` into the 640×480 frame. A `StartGame` event calls
+`Gameplay::load`: it applies the `GameplaySetupThread` selection/rank setup,
+loads `ascii.anm`, the selected `worldNN.anm/.std`, `etama.anm`, `enemy*.anm`,
+both `plXX.anm`/`plXX.sht/.ecl` resources into a private `AnmManager`, parses
+`enemy.ecl`, and constructs both players, etama/effect managers, enemy
+managers, CardAttack/ExAttack controllers and stage script/camera state.
+`core::gameplay` then drives the two split-screen viewports from
+`PlayerRenderOrigin` (16,16) and (336,16), 288×448 each: `ReplayInputState`
+feeds human P1 and the CPU pattern selector, players update shots/charge/
+collisions/owner rewards/tails/death respawn, enemy managers run ECL and spawn
+timelines, enemy ANM/bullet/host events route to enemy VMs, the side etama,
+effect managers and card/ExAttack controllers, enemy damage/death rewards feed
+player reward ledgers (which trigger card attacks, ExAttacks and shared reward
+effects), and collision records drive same-frame player hits. Host effects are
+emitted as sound requests consumed by `Audio`. Drawing renders split stage
+panels with camera/stage scroll accents, player/enemy ANM VMs (with geometric
+fallbacks for missing textures), player shots, Etama bullets/lasers, effect VMs
+plus flat/ring vertex buffers, and an ASCII HUD/overlay. Esc toggles pause with
+BGM pause/resume; Q while paused returns to a freshly initialized title.
+`TH09_SHOT` captures that framebuffer. Remaining parity work: full `.std`
+object/instance meshes, blocking intro dialogue/FrontSide HUD/cut-ins,
+stage progression/endings, replay recording/playback and netplay.
