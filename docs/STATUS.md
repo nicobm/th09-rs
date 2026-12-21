@@ -151,6 +151,17 @@ Milestone M0 — **translation foundation** + M1 title menus/selection slice (cu
       type17 variants, type18/24 reflected trails, ring types 19/21 with UV/
       history updates + textured-fan draw and bullet-conversion request
       boundaries, and type20 spawner.
+- [x] `core::effect`: EffectManager runtime — dynamic primary/secondary
+      pools with native scan rotation and fixed slots, all 38 template rows
+      with VM script allocation, 15 initialize callbacks (random-axes Hermite
+      paths, ring/fan/type16/17/29/30/31/32/34/35/37 resources, oriented
+      offset, type27/36 strips), 22 update callbacks (random-axes delay/Hermite
+      and bullet spawning, enemy-trail spawn requests, FromVm/follow-player,
+      radial/double-fan growth, Type34 width/jitter, Type35 player shots),
+      17 draw callbacks (ring/radial/aperture/double/type16/type27/29/31/32/
+      34/36/37 vertex generation and typed draw events), draw-group linked
+      lists, suppression/VM-liveness termination, reset/release and effect
+      spawn/sound/enemy/draw bridge events.
 - [x] `core::etama`: EtamaController dual-side bullet/laser runtime —
       initialized slide/primary/secondary/laser pools (175+1, 360+1, 536
       linear scan, 48 lasers), `AddedCallback` 23-row sprite-template builder
@@ -317,7 +328,7 @@ Milestone M0 — **translation foundation** + M1 title menus/selection slice (cu
 - [x] Text rasteriser updated to TH09 `TextHelper` semantics (gentle falloff
       only for the shadowless path) and CJK font fallback order prefers static
       Regular faces (WenQuanYi / Droid) over Thin-default Noto VF.
-- [x] 198 unit tests + 12 CLI integration tests = 210 passing; clippy clean.
+- [x] 205 unit tests + 12 CLI integration tests = 217 passing; clippy clean.
 - [x] Pure-Rust dependency audit: replaced `chrono` with `src/datetime.rs`
       (Gregorian civil conversion + TZif v1/v2/v3 local-offset parser),
       `directories` with `src/xdg.rs`, `env_logger` with `src/logging.rs` and
@@ -355,10 +366,10 @@ Milestone M0 — **translation foundation** + M1 title menus/selection slice (cu
 3. **M3 — Player + PvP:** SHT, movement/shots/options, charge, collision
    queries/damage, owner rewards/tails, death/bomb/state transitions, OnUpdate
    orchestration, pattern selector AI, position/enemy callbacks and CardAttack
-   CardAttack, the complete ExAttack controller + 27 callback families and
-   the EtamaController bullet/laser runtime are translated. Next:
-   EffectManager, EnemyManager player-damage/collision integration and
-   round/HUD state.
+   CardAttack, the complete ExAttack controller + 27 callback families,
+   the EtamaController bullet/laser runtime and EffectManager template
+   callbacks are translated. Next: EnemyManager player-damage/collision
+   integration, effect/player/etama event wiring and round/HUD state.
 4. **M4 — Front HUD, dialogue, endings:** FrontSide/FrontManager rendering,
    24-opcode FrontMessage interpreter, spell cut-ins, result screens, endings,
    staff roll.

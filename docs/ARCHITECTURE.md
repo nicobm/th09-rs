@@ -154,7 +154,16 @@ spawn suppression/immunity, the full 18-record transform-program interpreter
 (accelerations, direction changes, bounce, wrap, wait, cull delay, sprite
 swap, sound, despawn and child-pattern spawning), bullet/laser `OnUpdate`
 with ANM script execution, graze/cancel/collision query records and offscreen
-culling, and `OnDraw` presentation of laser caps and draw-bucket bullet VMs. ECL state/late opcodes update boss/life/callback/child-context/trail/
+culling, and `OnDraw` presentation of laser caps and draw-bucket bullet VMs.
+`core::effect` owns the EffectManager runtime: primary/secondary effect pools
+with scan rotation, fixed slots and one failure sentinel; all 38
+`g_EffectTemplates` rows with VM script allocation and initialize/update/draw
+callback coverage (random-axes Hermite motion with delayed bullet spawning,
+enemy-trail spawn requests, ring/fan/aperture/double-fan/strip/type16/29/31/
+32/34/35/37 vertex buffers and draw callbacks), linked draw groups,
+suppression and VM-liveness termination, reset/release, and typed events for
+sounds, player-ANM script handoff, enemy spawns, triangle/line/textured-strip
+draws and vertex-buffer flushes. ECL state/late opcodes update boss/life/callback/child-context/trail/
 flag/timer fields and queue `EclHostEvent` requests (boss markers, effects,
 bullet cleanup, background labels, ex-instruction callbacks, side-owner
 triggers) alongside `EclAnmEvent` interrupt/strip requests. `formats::std` parses the 0x490-byte header, object pointer table, variable
