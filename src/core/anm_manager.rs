@@ -133,12 +133,27 @@ impl AnmManager {
         }
     }
 
+    pub fn has_anm(&self, slot: usize) -> bool {
+        self.slots.get(slot).is_some_and(Option::is_some)
+    }
+
     pub fn set_sprite(&mut self, slot: usize, vm: &mut AnmVm, index: i32) -> bool {
         let Some(anm_slot) = self.slots.get_mut(slot).and_then(Option::as_mut) else {
             return false;
         };
         vm.bind_sprite_for(&anm_slot.file, slot as i16, index);
         true
+    }
+
+    /// `AnmLoaded::InitializeAndSetSprite`: reset the VM prefix and bind a sprite.
+    pub fn initialize_and_set_sprite(
+        &mut self,
+        slot: usize,
+        vm: &mut AnmVm,
+        sprite_index: i32,
+    ) -> bool {
+        vm.initialize();
+        self.set_sprite(slot, vm, sprite_index)
     }
 
     pub fn sprite_has_texture(&self, vm: &AnmVm) -> bool {
@@ -209,12 +224,39 @@ impl AnmManager {
         }
     }
 
-    pub fn execute_script(&mut self, vm: &mut AnmVm, rng: &mut Rng) {
-        let Some(slot_idx) = self.vm_slot_index(vm) else { return };
-        let Some(anm_slot) = self.slots.get_mut(slot_idx).and_then(Option::as_mut) else {
-            return;
+    pub fn execute_script(&mut self, vm: &mut AnmVm, rng: &mut Rng) -> bool {
+        self.execute_script_with_timing(vm, rng, 1.0, 0)
+    }
+
+    /// `AnmManager::ExecuteScript` with explicit Supervisor game speed and
+    /// volatile flags. Returns true when the script has ended (native 1).
+    pub fn execute_script_with_timing(
+        &mut self,
+        vm: &mut AnmVm,
+        rng: &mut Rng,
+        game_speed: f32,
+        volatile_flags: u32,
+    ) -> bool {
+        let Some(slot_idx) = self.vm_slot_index(vm) else {
+            return true;
         };
-        vm.execute_script(&mut anm_slot.file, rng, 1.0, 0);
+        let Some(anm_slot) = self.slots.get_mut(slot_idx).and_then(Option::as_mut) else {
+            return true;
+        };
+        vm.execute_script(&mut anm_slot.file, rng, game_speed, volatile_flags)
+    }
+
+    /// Unit-test helper: install an in-memory runtime ANM slot without
+    /// textures, mirroring a preloaded `etama.anm` script/sprite table.
+    #[cfg(test)]
+    pub(crate) fn install_test_file(&mut self, slot: usize, file: AnmRuntimeFile) {
+        let texture_count = file.sprites.iter().map(|s| s.tex_entry + 1).max().unwrap_or(0);
+        if let Some(entry) = self.slots.get_mut(slot) {
+            *entry = Some(AnmSlot {
+                file,
+                textures: vec![None; texture_count],
+            });
+        }
     }
 
     fn vm_slot_index(&self, vm: &AnmVm) -> Option<usize> {

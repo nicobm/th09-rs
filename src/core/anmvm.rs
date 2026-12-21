@@ -289,6 +289,13 @@ impl AnmVm {
         }
     }
 
+    /// `AnmVm::SetZRotation` / `PlayerAnmVm::SetZRotation`: store Z rotation
+    /// and enable the VM's rotation update flag (bit 2).
+    pub fn set_z_rotation(&mut self, angle: f32) {
+        self.rotation.z = angle;
+        self.flags |= F_UPDATE_ROT;
+    }
+
     pub fn set_interrupt(&mut self, id: i16) {
         self.pending_interrupt = id;
     }

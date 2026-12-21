@@ -143,10 +143,18 @@ rewards are applied directly).
 `core::front_message` owns the dialogue runtime: weighted message selection,
 text-line/portrait state, wait/skip input handling and the 24-opcode message
 script interpreter emitting `FrontMessageEvent`s for ANM text/portrait, music,
-screen-fade and stage-transition requests. `core::bullet` owns bullet/laser descriptors, 18-slot transforms, laser
-runtime state and `EclBulletEvent` requests consumed by the future
-EtamaController; ECL opcodes 96–123 populate descriptors and emit spawn/clear
-events. ECL state/late opcodes update boss/life/callback/child-context/trail/
+screen-fade and stage-transition requests. `core::bullet` owns bullet/laser
+descriptors, 18-slot transform records and installers, laser runtime state
+(with body/start-cap VMs) and `EclBulletEvent` requests; ECL opcodes 96–123
+populate descriptors and emit spawn/clear events. `core::etama` owns the
+EtamaController runtime: 175+1 primary and 360+1 secondary bullet pools (536
+linear scan) plus 48 lasers, `AddedCallback` 23-row sprite templates and
+collision-size/draw-bucket metadata, all 9 aim modes with RNG selection,
+spawn suppression/immunity, the full 18-record transform-program interpreter
+(accelerations, direction changes, bounce, wrap, wait, cull delay, sprite
+swap, sound, despawn and child-pattern spawning), bullet/laser `OnUpdate`
+with ANM script execution, graze/cancel/collision query records and offscreen
+culling, and `OnDraw` presentation of laser caps and draw-bucket bullet VMs. ECL state/late opcodes update boss/life/callback/child-context/trail/
 flag/timer fields and queue `EclHostEvent` requests (boss markers, effects,
 bullet cleanup, background labels, ex-instruction callbacks, side-owner
 triggers) alongside `EclAnmEvent` interrupt/strip requests. `formats::std` parses the 0x490-byte header, object pointer table, variable

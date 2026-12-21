@@ -1,6 +1,7 @@
 //! Enemy bullet/laser descriptor and runtime state shared by ECL bullet
-//! opcodes, Enemy post-ECL updates and the future EtamaController.
+//! opcodes, Enemy post-ECL updates and `EtamaController`.
 
+use crate::core::anmvm::AnmVm;
 use crate::core::ecl_runtime::angle_to_player;
 use crate::core::timer::ZunTimer;
 use crate::core::types::Float3;
@@ -8,6 +9,46 @@ use crate::core::types::Float3;
 pub const BULLET_TRANSFORM_CAPACITY: usize = 18;
 pub const LASER_SLOT_CAPACITY: usize = 32;
 
+/// Descriptor `transformFlags` bits selecting which transform records run.
+pub const BULLET_TRANSFORM_DECELERATE: u32 = 0x0000_0001;
+pub const BULLET_TRANSFORM_SPAWN_FAST: u32 = 0x0000_0002;
+pub const BULLET_TRANSFORM_SPAWN_NORMAL: u32 = 0x0000_0004;
+pub const BULLET_TRANSFORM_SPAWN_SLOW: u32 = 0x0000_0008;
+pub const BULLET_TRANSFORM_ACCELERATE_VECTOR: u32 = 0x0000_0010;
+pub const BULLET_TRANSFORM_ACCELERATE_POLAR: u32 = 0x0000_0020;
+pub const BULLET_TRANSFORM_CHANGE_DIRECTION_RELATIVE: u32 = 0x0000_0040;
+pub const BULLET_TRANSFORM_CHANGE_DIRECTION_AIMED: u32 = 0x0000_0080;
+pub const BULLET_TRANSFORM_CHANGE_DIRECTION_ABSOLUTE: u32 = 0x0000_0100;
+pub const BULLET_TRANSFORM_PLAY_SPAWN_SOUND: u32 = 0x0000_0200;
+pub const BULLET_TRANSFORM_BOUNCE_ALL_EDGES: u32 = 0x0000_0400;
+pub const BULLET_TRANSFORM_BOUNCE_EXCEPT_BOTTOM: u32 = 0x0000_0800;
+pub const BULLET_TRANSFORM_CANCEL_IMMUNE: u32 = 0x0000_1000;
+pub const BULLET_TRANSFORM_WAIT: u32 = 0x0002_0000;
+pub const BULLET_TRANSFORM_WRAP_X: u32 = 0x0040_0000;
+pub const BULLET_TRANSFORM_WRAP_Y: u32 = 0x0080_0000;
+
+/// Transform record opcodes (`BulletAdvanceTransformKind`).
+pub const ADVANCE_TRANSFORM_NONE: u32 = 0x0000_0000;
+pub const ADVANCE_TRANSFORM_DECELERATE: u32 = 0x0000_0001;
+pub const ADVANCE_TRANSFORM_ACCELERATE_VECTOR: u32 = 0x0000_0010;
+pub const ADVANCE_TRANSFORM_ACCELERATE_POLAR: u32 = 0x0000_0020;
+pub const ADVANCE_TRANSFORM_CHANGE_DIRECTION_RELATIVE: u32 = 0x0000_0040;
+pub const ADVANCE_TRANSFORM_CHANGE_DIRECTION_AIMED: u32 = 0x0000_0080;
+pub const ADVANCE_TRANSFORM_CHANGE_DIRECTION_ABSOLUTE: u32 = 0x0000_0100;
+pub const ADVANCE_TRANSFORM_BOUNCE_ALL_EDGES: u32 = 0x0000_0400;
+pub const ADVANCE_TRANSFORM_BOUNCE_EXCEPT_BOTTOM: u32 = 0x0000_0800;
+pub const ADVANCE_TRANSFORM_SET_CULL_DELAY: u32 = 0x0000_2000;
+pub const ADVANCE_TRANSFORM_SET_SPRITE: u32 = 0x0000_4000;
+pub const ADVANCE_TRANSFORM_WAIT: u32 = 0x0002_0000;
+pub const ADVANCE_TRANSFORM_DESPAWN: u32 = 0x0004_0000;
+pub const ADVANCE_TRANSFORM_PLAY_SOUND: u32 = 0x0008_0000;
+pub const ADVANCE_TRANSFORM_WRAP_X: u32 = 0x0040_0000;
+pub const ADVANCE_TRANSFORM_WRAP_Y: u32 = 0x0080_0000;
+pub const ADVANCE_TRANSFORM_SPAWN_CHILD_PATTERN: u32 = 0x0100_0000;
+
+/// One 0x18-byte `BulletTransformRecord`. `float0/float1/int0/int1`
+/// correspond to the four native payload dwords and are interpreted by the
+/// record `kind` (vector/polar acceleration, direction change, bounce, raw).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct BulletTransformRecord {
     pub float0: f32,
@@ -74,15 +115,92 @@ impl Default for BulletSpawnDescriptor {
             unknown_1fa: 0,
             transform_flags: 0,
             spawn_sound: 0,
-            transform_sound: 0,
+            transform_sound: -1,
             transform_start_index: 0,
             extra_attribute: 0,
         }
     }
 }
 
+impl BulletSpawnDescriptor {
+    /// `BulletSpawnDescriptor::InstallTransformRecord`: write one record,
+    /// OR its kind into `transformFlags` and return the payload record.
+    pub fn install_transform_record(
+        &mut self,
+        index: i32,
+        allow_while_active: i32,
+        kind: u32,
+    ) -> Option<&mut BulletTransformRecord> {
+        let record = usize::try_from(index)
+            .ok()
+            .and_then(|i| self.transforms.get_mut(i))?;
+        record.kind = kind;
+        record.allow_while_active = allow_while_active;
+        self.transform_flags |= kind;
+        Some(record)
+    }
+
+    /// `BulletSpawnDescriptor::InstallPolarAccelerationTransform`.
+    pub fn install_polar_acceleration_transform(
+        &mut self,
+        index: i32,
+        allow_while_active: i32,
+        duration_frames: i32,
+        angle_delta: f32,
+        speed_delta: f32,
+    ) {
+        if let Some(record) = self.install_transform_record(
+            index,
+            allow_while_active,
+            ADVANCE_TRANSFORM_ACCELERATE_POLAR,
+        ) {
+            record.float0 = speed_delta;
+            record.float1 = angle_delta;
+            record.int0 = duration_frames;
+        }
+    }
+
+    /// `BulletSpawnDescriptor::InstallVectorAccelerationTransform`.
+    pub fn install_vector_acceleration_transform(
+        &mut self,
+        index: i32,
+        allow_while_active: i32,
+        duration_frames: i32,
+        magnitude: f32,
+        angle: f32,
+    ) {
+        if let Some(record) = self.install_transform_record(
+            index,
+            allow_while_active,
+            ADVANCE_TRANSFORM_ACCELERATE_VECTOR,
+        ) {
+            record.float0 = magnitude;
+            record.float1 = angle;
+            record.int0 = duration_frames;
+        }
+    }
+
+    /// `BulletSpawnDescriptor::InstallWaitTransform`.
+    pub fn install_wait_transform(
+        &mut self,
+        index: i32,
+        allow_while_active: i32,
+        duration_frames: i32,
+    ) {
+        if let Some(record) = self.install_transform_record(
+            index,
+            allow_while_active,
+            ADVANCE_TRANSFORM_WAIT,
+        ) {
+            record.int0 = duration_frames;
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Laser {
+    pub body_vm: AnmVm,
+    pub start_cap_vm: AnmVm,
     pub position: Float3,
     pub angle: f32,
     pub start_offset: f32,
@@ -107,6 +225,8 @@ pub struct Laser {
 impl Default for Laser {
     fn default() -> Self {
         Self {
+            body_vm: AnmVm::default(),
+            start_cap_vm: AnmVm::default(),
             position: Float3::default(),
             angle: 0.0,
             start_offset: 0.0,
@@ -157,11 +277,13 @@ impl Laser {
             color: descriptor.color,
             state: u8::from(descriptor.laser_start_time == 0),
             hide_cap_during_startup: 0,
+            body_vm: AnmVm::default(),
+            start_cap_vm: AnmVm::default(),
         }
     }
 }
 
-/// Side-effect requests emitted by ECL bullet/laser opcodes for the future
+/// Side-effect requests emitted by ECL bullet/laser opcodes for the
 /// EtamaController/EnemyManager runtime.
 #[derive(Clone, Debug, PartialEq)]
 pub enum EclBulletEvent {
