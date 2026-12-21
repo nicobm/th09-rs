@@ -246,7 +246,7 @@ loads `ascii.anm`, the selected `worldNN.anm/.std`, `etama.anm`, `enemy*.anm`,
 both `plXX.anm`/`plXX.sht/.ecl` resources into a private `AnmManager`, parses
 `enemy.ecl`, and constructs both players, etama/effect managers, enemy
 managers, CardAttack/ExAttack controllers and stage script/camera state.
-`core::stage_background` executes the world-ANM script for each `.std` quad VM and projects the stage objects/instances with the current background camera: object positions, per-quad widths/heights, VM scale/rotation/anchor/UV-scroll/color/blend state, camera billboard/oriented corner projection, per-z-level painter sorting, depth fog and ribbon camera-facing strips are rendered as textured `Recorder::quad` calls. `Gfx::do_quad` triangulates the native D3D strip order (TL, TR, BL, BR) and rect/image paths use matching corner order so sprite/HUD quads render without missing halves.
+`core::front_side` translates `FrontSide` HUD ownership: `AddedCallback` binds `front.anm` slot 10 and initializes status 7..17, stock 35..39, gauge 52..58, score 20..29, rank 40..46 and counter 47..51 VM groups; `OnUpdate` executes every group, derives spell/score/life/charge digits and colors from the live player ledger/runtime, animates `GameSideRuntime.value04` toward the real score, drives auxiliary overlay VMs through the side player ANM slot (side+5) for CardAttack front scripts, and updates meter/marker/timing/state VMs plus aux transition timers; `OnDraw` places each group via popup/player coordinates and renders `front.anm` VMs and the transition triangles. `core::stage_background` executes the world-ANM script for each `.std` quad VM and projects the stage objects/instances with the current background camera: object positions, per-quad widths/heights, VM scale/rotation/anchor/UV-scroll/color/blend state, camera billboard/oriented corner projection, per-z-level painter sorting, depth fog and ribbon camera-facing strips are rendered as textured `Recorder::quad` calls. `Gfx::do_quad` triangulates the native D3D strip order (TL, TR, BL, BR) and rect/image paths use matching corner order so sprite/HUD quads render without missing halves.
 `core::gameplay` then drives the two split-screen viewports from
 `PlayerRenderOrigin` (16,16) and (336,16), 288×448 each: `ReplayInputState`
 feeds human P1 and the CPU pattern selector, players update shots/charge/
@@ -258,8 +258,8 @@ effects), and collision records drive same-frame player hits. Host effects are
 emitted as sound requests consumed by `Audio`. Drawing renders the projected `.std`/world-ANM
 stage background, player/enemy ANM VMs (with geometric fallbacks for missing
 textures), player shots, Etama bullets/lasers, effect VMs plus flat/ring vertex
-buffers, and an ASCII HUD/overlay. Esc toggles pause with BGM pause/resume; Q
-while paused returns to a freshly initialized title. `TH09_SHOT` captures that
-framebuffer. Remaining parity work: blocking intro dialogue/FrontSide ANM HUD/
-spell cut-ins, stage progression/endings, replay recording/playback and
-netplay.
+buffers, the real `FrontSide` HUD from `front.anm`, and an ASCII stage header/
+hint/overlay. Esc toggles pause with BGM pause/resume; Q while paused returns
+to a freshly initialized title. `TH09_SHOT` captures that framebuffer.
+Remaining parity work: blocking intro dialogue, FrontFactory top panel/spell
+cut-ins, stage progression/endings, replay recording/playback and netplay.

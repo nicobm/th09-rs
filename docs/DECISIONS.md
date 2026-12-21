@@ -48,7 +48,8 @@ Technical choices and why they were made.
   projects the `.std` objects/instances through the background camera with
   fog/UV scroll/blending, replacing the early palette placeholder; intro
   dialogue/blocking is still skipped so the player starts in control
-  immediately, and FrontSide ANM HUD/spell cut-ins are not yet ported. Pausing
+  immediately; the real `FrontSide` HUD (`front.anm`) is ported, while the
+  FrontFactory top panel/spell cut-ins remain pending. Pausing
   with Esc and Q-to-title keep the session recoverable while stage
   progression/endings and replay recording remain pending. The default Slow
   charge type preserves the original tap-to-shoot/hold-to-charge behavior;

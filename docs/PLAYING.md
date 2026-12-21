@@ -12,10 +12,11 @@ required.
 > stage as a playable split-screen field with real projected `.std`/world-ANM
 > backgrounds: both players move and shoot, enemy schedules/ECL/ANM scripts
 > run, bullets/lasers/effects/card attacks and enemy death rewards are wired,
-> scores/lives are displayed, Esc pauses and Q while paused returns to the
-> title. The Music Room, Replay browser and Player Data Result rankings are
-> also playable. Intro `FrontMessage` dialogue/blocking, full FrontSide ANM
-> HUD cut-ins, stage progression/endings and replay recording remain pending.
+> the real `FrontSide` HUD (`front.anm` spell points/hearts/gauges/digits) is
+> displayed, Esc pauses and Q while paused returns to the title. The Music
+> Room, Replay browser and Player Data Result rankings are also playable. Intro
+> `FrontMessage` dialogue/blocking, FrontFactory top panel/spell cut-ins, stage
+> progression/endings and replay recording remain pending.
 
 ## Install
 

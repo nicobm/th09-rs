@@ -327,12 +327,17 @@ Milestone M0/M1/M2/M3 foundation — title menus/selection and a playable first-
       projected `.std` stage object/instance backgrounds through world-ANM
       quad script VMs (`core::stage_background`: widths/heights, scale/rotation/
       anchor/UV scroll/color/blend, z-level painter sorting, fog, ribbons) and
-      split-screen rendering with ASCII HUD. Esc pauses/resumes BGM and Q while
-      paused returns to title. The original Slow/Charge focus-mode semantics
+      split-screen rendering, the real `core::front_side::FrontSide` HUD from
+      `front.anm` slot 10 (status/stock/gauge/score/rank/counter/meter/marker/
+      state/timing VMs, CardAttack aux VM scripts on side+5, transition
+      overlay, `GameSideRuntime.value04` score animation) with only an ASCII
+      stage header/hint overlay. Esc pauses/resumes BGM and Q while paused
+      returns to title. The original Slow/Charge focus-mode semantics
       are verified: default Slow taps fire/holds charge, Charge mode holds
       Z/J to autofire with Shift charging, and the HUD hint reflects the active
-      mode. Intro `FrontMessage` blocking/dialogue, FrontSide ANM HUD/spell
-      cut-ins, stage progression/endings and replay recording remain pending.
+      mode. Intro `FrontMessage` blocking/dialogue, FrontFactory top panel/
+      spell cut-ins, stage progression/endings and replay recording remain
+      pending.
 - [x] Renderer quad triangulation fix: `Gfx::do_quad` now uses the native D3D
       vertex-strip index order for ANM/stage/HUD quads (TL,TR,BL,BR) while
       rect/image/sprite paths emit matching anchored TL,TR,BL,BR corners,
@@ -349,7 +354,7 @@ Milestone M0/M1/M2/M3 foundation — title menus/selection and a playable first-
 - [x] Text rasteriser updated to TH09 `TextHelper` semantics (gentle falloff
       only for the shadowless path) and CJK font fallback order prefers static
       Regular faces (WenQuanYi / Droid) over Thin-default Noto VF.
-- [x] 209 unit tests + 12 CLI integration tests = 221 passing; clippy clean.
+- [x] 212 unit tests + 12 CLI integration tests = 224 passing; clippy clean.
 - [x] Pure-Rust dependency audit: replaced `chrono` with `src/datetime.rs`
       (Gregorian civil conversion + TZif v1/v2/v3 local-offset parser),
       `directories` with `src/xdg.rs`, `env_logger` with `src/logging.rs` and

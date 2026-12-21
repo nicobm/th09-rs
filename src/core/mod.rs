@@ -20,6 +20,7 @@ pub mod etama;
 pub mod ex_attack;
 pub mod fmath;
 pub mod front_message;
+pub mod front_side;
 pub mod game;
 pub mod game_manager;
 pub mod gameplay;
