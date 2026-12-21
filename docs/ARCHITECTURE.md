@@ -168,7 +168,8 @@ motion modes with their exact constants and wrap periods (480/4800/2048).
 ## Audio
 
 `audio::Audio` keeps a `Mixer` behind a mutex and a producer thread writing
-512-frame stereo f32 buffers to an `oxisound-pulse` stream. SFX: 39 WAVs loaded
+512-frame stereo f32 buffers to an `oxisound-pulse` stream opened with the
+game window title as the client/application name. SFX: 39 WAVs loaded
 from `th09.dat`; 54 SFX IDs map to (buffer index, attenuation) pairs. BGM: a
 background decoder streams `thbgm.dat` into a 16-chunk ring (`Pcm`/`PcmWriter`),
 modelled after the original DirectSound streaming ring with loop points from

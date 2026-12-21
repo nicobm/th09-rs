@@ -15,7 +15,8 @@ Milestone M0 — **translation foundation** + M1 title menus/selection slice (cu
       `--assets`, `--help`), directory + ZIP scanning, atomic writes, desktop
       entry + embedded SVG icon, 12 CLI tests.
 - [x] `oxisound-pulse` producer/mixer (SoundIdx 0..53 table, 39 WAV buffers,
-      54 voices, pan/volume dB rules, 16-chunk BGM streaming ring), WAV parser.
+      54 voices, pan/volume dB rules, 16-chunk BGM streaming ring) with the
+      game title as PulseAudio/PipeWire client name, WAV parser.
 - [x] `th09.dat` PBGZ archive reader, encrypted header/file table, payload
       cipher table, LZSS codec, case-insensitive lookup.
 - [x] `th09.cfg` 0xCC codec, defaults, validation, controller bindings.
