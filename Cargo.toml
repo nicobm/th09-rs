@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.98"
 license = "GPL-3.0-only"
-description = "Pure-Rust Wayland/Vulkan translation of 東方花映塚 ～ Phantasmagoria of Flower View. (v1.50a)"
+description = "Pure-Rust Wayland/Vulkan translation of 東方花映塚　～ Phantasmagoria of Flower View."
 
 [lib]
 path = "src/lib.rs"

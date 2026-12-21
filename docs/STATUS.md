@@ -306,6 +306,10 @@ Milestone M0 — **translation foundation** + M1 title menus/selection slice (cu
       mode/characters/stage and returning to the title with Esc while the
       gameplay runtime is being translated.
 - [x] Scripted debug input (`TH09_INPUT`) wired to the host poll.
+- [x] Canonical visible title `東方花映塚　～ Phantasmagoria of Flower View.`
+      defined once as `app::WINDOW_TITLE` (U+3000, U+FF5E, ASCII space,
+      trailing period) and reused for the window/CSD title, audio client name,
+      desktop entry, CLI help and missing-assets help.
 - [x] Window mode: every launch starts in borderless fullscreen regardless of
       the saved config byte; toggling windowed (F11/Alt+Enter/Options) requests
       the 1024×768 default window size and keeps App/Running fullscreen state
@@ -313,7 +317,7 @@ Milestone M0 — **translation foundation** + M1 title menus/selection slice (cu
 - [x] Text rasteriser updated to TH09 `TextHelper` semantics (gentle falloff
       only for the shadowless path) and CJK font fallback order prefers static
       Regular faces (WenQuanYi / Droid) over Thin-default Noto VF.
-- [x] 197 unit tests + 12 CLI integration tests = 209 passing; clippy clean.
+- [x] 198 unit tests + 12 CLI integration tests = 210 passing; clippy clean.
 - [x] Pure-Rust dependency audit: replaced `chrono` with `src/datetime.rs`
       (Gregorian civil conversion + TZif v1/v2/v3 local-offset parser),
       `directories` with `src/xdg.rs`, `env_logger` with `src/logging.rs` and

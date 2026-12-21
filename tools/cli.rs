@@ -170,6 +170,10 @@ fn help_runs_without_home_or_display() {
             !text.contains("--stage") && !text.contains("Settings ("),
             "port-only settings leaked into help: {text}"
         );
+        assert!(
+            text.contains(th09::app::WINDOW_TITLE),
+            "canonical title missing from help: {text}"
+        );
     }
     sandbox.assert_no_install_writes();
 }
@@ -187,6 +191,10 @@ fn missing_assets_print_help_and_exit_two() {
     assert!(
         err.contains("This repository contains NO game data"),
         "missing-assets help not printed: {err}"
+    );
+    assert!(
+        err.contains(th09::app::WINDOW_TITLE),
+        "canonical title missing from missing-assets help: {err}"
     );
     assert!(
         !err.contains("chooser"),
@@ -371,10 +379,10 @@ fn nested_zip_with_extra_files_installs_only_game_assets() {
     write_zip(
         &zip,
         &[
-            ("TH09 ~ Phantasmagoria of Flower View./bbs1/TH09.DAT", b"fake main content"),
-            ("TH09 ~ Phantasmagoria of Flower View./bbs1/thbgm.dat", b"fake bgm"),
-            ("TH09 ~ Phantasmagoria of Flower View./bbs1/th09.exe", b"ignored exe"),
-            ("TH09 ~ Phantasmagoria of Flower View./bbs1/custom.exe", b"ignored custom"),
+            ("TH09_archive/bbs1/TH09.DAT", b"fake main content"),
+            ("TH09_archive/bbs1/thbgm.dat", b"fake bgm"),
+            ("TH09_archive/bbs1/th09.exe", b"ignored exe"),
+            ("TH09_archive/bbs1/custom.exe", b"ignored custom"),
         ],
     );
     let output = sandbox.run(&["install", zip.to_str().expect("UTF-8 path")]);
