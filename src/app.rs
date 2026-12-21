@@ -31,7 +31,7 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{Fullscreen, Window, WindowId};
 
-pub const WINDOW_TITLE: &str = "東方花映塚\u{3000}～ Phantasmagoria of Flower View.";
+pub const WINDOW_TITLE: &str = "東方花映塚　～ Phantasmagoria of Flower View.";
 /// Default windowed-mode window size requested when leaving fullscreen.
 pub const DEFAULT_WINDOWED_WIDTH: u32 = 1024;
 pub const DEFAULT_WINDOWED_HEIGHT: u32 = 768;
@@ -680,19 +680,18 @@ mod tests {
 
     #[test]
     fn canonical_window_title_uses_fullwidth_space_tilde_and_trailing_period() {
+        assert_eq!(
+            WINDOW_TITLE,
+            "東方花映塚　～ Phantasmagoria of Flower View."
+        );
         let chars: Vec<char> = WINDOW_TITLE.chars().collect();
-        assert_eq!(chars.iter().take(5).collect::<String>(), "東方花映塚");
-        assert_eq!(chars.get(5), Some(&'\u{3000}'));
-        assert_eq!(chars.get(6), Some(&'\u{ff5e}'));
+        assert_eq!(chars.get(5), Some(&'　'));
+        assert_eq!(chars.get(6), Some(&'～'));
         assert_eq!(chars.get(7), Some(&' '));
         assert!(WINDOW_TITLE.ends_with("Phantasmagoria of Flower View."));
-        assert_eq!(WINDOW_TITLE.matches('\u{3000}').count(), 1);
-        assert_eq!(WINDOW_TITLE.matches('\u{ff5e}').count(), 1);
-        assert!(
-            !chars
-                .windows(2)
-                .any(|w| w[0] == ' ' && w[1] == '\u{ff5e}')
-        );
+        assert_eq!(WINDOW_TITLE.matches('　').count(), 1);
+        assert_eq!(WINDOW_TITLE.matches('～').count(), 1);
+        assert!(!chars.windows(2).any(|w| w[0] == ' ' && w[1] == '～'));
         assert!(!WINDOW_TITLE.contains("v1.50a"));
     }
 
