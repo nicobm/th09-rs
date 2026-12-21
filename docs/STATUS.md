@@ -316,7 +316,8 @@ Milestone M0/M1/M2/M3 foundation — title menus/selection and a playable first-
 - [x] Playable first-stage gameplay vertical slice (`core::gameplay` +
       app integration): `Gameplay::load` applies `GameplaySetupThread`
       selection/rank setup and loads real `worldNN.anm/.std`, `plXX.anm/.sht/
-      .ecl`, `enemy*.anm`, `enemy.ecl`, `etama.anm` and `ascii.anm`; both
+      .ecl`, `enemy*.anm`, `enemy.ecl`, `etama.anm`, `text.anm`, `front.anm`
+      and `ascii.anm`; both
       split-screen sides (16,16 and 336,16, 288×448) run player movement/
       shots/charge/collision/owner rewards/tails/death respawn, CPU selector
       AI, EnemyManager schedules/ECL/VM script execution, Etama bullets/lasers
@@ -330,14 +331,22 @@ Milestone M0/M1/M2/M3 foundation — title menus/selection and a playable first-
       split-screen rendering, the real `core::front_side::FrontSide` HUD from
       `front.anm` slot 10 (status/stock/gauge/score/rank/counter/meter/marker/
       state/timing VMs, CardAttack aux VM scripts on side+5, transition
-      overlay, `GameSideRuntime.value04` score animation) with only an ASCII
-      stage header/hint overlay. Esc pauses/resumes BGM and Q while paused
-      returns to title. The original Slow/Charge focus-mode semantics
-      are verified: default Slow taps fire/holds charge, Charge mode holds
-      Z/J to autofire with Shift charging, and the HUD hint reflects the active
-      mode. Intro `FrontMessage` blocking/dialogue, FrontFactory top panel/
-      spell cut-ins, stage progression/endings and replay recording remain
-      pending.
+      overlay, `GameSideRuntime.value04` score animation), the real
+      `core::front_manager::FrontManager` (`front.anm` border VMs 0..6,
+      `ascii.anm` enemy markers, result stage labels 85/86, BGM label script
+      87/82+id, panel line strips and death flash, `STAGE n mm:ss` ASCII) and
+      real intro `FrontMessage` dialogue (setup message index
+      `selected_entry.field06`/201, weighted random match selection,
+      `plXX.anm` portrait VMs with flipped side-1 copies, `text.anm` lines,
+      translucent expanding text box, confirm/skip input, blocking of player
+      actions and enemy schedule). CardAttack presentation events execute
+      scripts 18/19 and 30..34 on `front.anm`, set text sprites on `text.anm`
+      and draw the centered spell text on the side viewport. Esc
+      pauses/resumes BGM and Q while paused returns to title. The original
+      Slow/Charge focus-mode semantics are verified: default Slow taps
+      fire/holds charge, Charge mode holds Z/J to autofire with Shift charging.
+      FrontFactory round/result transition flow, stage progression/endings and
+      replay recording remain pending.
 - [x] Renderer quad triangulation fix: `Gfx::do_quad` now uses the native D3D
       vertex-strip index order for ANM/stage/HUD quads (TL,TR,BL,BR) while
       rect/image/sprite paths emit matching anchored TL,TR,BL,BR corners,
@@ -354,7 +363,7 @@ Milestone M0/M1/M2/M3 foundation — title menus/selection and a playable first-
 - [x] Text rasteriser updated to TH09 `TextHelper` semantics (gentle falloff
       only for the shadowless path) and CJK font fallback order prefers static
       Regular faces (WenQuanYi / Droid) over Thin-default Noto VF.
-- [x] 212 unit tests + 12 CLI integration tests = 224 passing; clippy clean.
+- [x] 217 unit tests + 12 CLI integration tests = 229 passing; clippy clean.
 - [x] Pure-Rust dependency audit: replaced `chrono` with `src/datetime.rs`
       (Gregorian civil conversion + TZif v1/v2/v3 local-offset parser),
       `directories` with `src/xdg.rs`, `env_logger` with `src/logging.rs` and
@@ -389,8 +398,8 @@ Milestone M0/M1/M2/M3 foundation — title menus/selection and a playable first-
    timeline runtime is translated.
    Enemy pool/spawn template + timeline spawn consumer are now translated.
    Next: manager-side remote-slot binding/spawn-event consumption, player
-   runtime and collision/damage integration, ANM script execution for enemies,
-   Front HUD/rendering of FrontMessage events. `EnemyManager` pools (128+1 per side), timelines, spawn/schedule,
+   runtime and collision/damage integration, ANM script execution for enemies.
+   `EnemyManager` pools (128+1 per side), timelines, spawn/schedule,
    bullets/lasers/Etama controller, collision, effects.
 3. **M3 — Player + PvP:** SHT, movement/shots/options, charge, collision
    queries/damage, owner rewards/tails, death/bomb/state transitions, OnUpdate
@@ -400,8 +409,9 @@ Milestone M0/M1/M2/M3 foundation — title menus/selection and a playable first-
    callbacks are translated. Next: EnemyManager player-damage/collision
    integration, effect/player/etama event wiring and round/HUD state.
 4. **M4 — Front HUD, dialogue, endings:** FrontSide/FrontManager rendering,
-   24-opcode FrontMessage interpreter, spell cut-ins, result screens, endings,
-   staff roll.
+   24-opcode FrontMessage interpreter and intro dialogue, spell cut-ins and
+   centered text are translated; next are FrontFactory result/round
+   transitions, result screens, endings and staff roll.
 5. **M5 — Presentation & audio parity:** ANM manager draw batching for 3D/2D,
    `.std` object rendering, BGM fade/preload commands, MIDI mode
    (`midly`/`rustysynth` + SoundFont lookup), screenshots/offline verification,

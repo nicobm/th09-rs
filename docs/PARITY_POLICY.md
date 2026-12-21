@@ -28,10 +28,12 @@
    `panic` in library code. Any FFI or native dependency is a regression.
 6. **Truthful status.** No module is described as complete unless its
    translation and tests exist. The first-stage gameplay slice is documented
-   with its remaining presentation gaps (skipped intro dialogue/blocking and
-   FrontFactory top panel/spell cut-ins; the per-side `FrontSide` HUD is real
-   `front.anm` VM rendering) so it is not mistaken for full presentation parity;
-   `.std` backgrounds use the real projected world-ANM object/instance path.
+   with its remaining flow gaps (FrontFactory round/result transition and
+   stage progression/ending handoff; the intro `FrontMessage` dialogue,
+   `FrontFactory` top panel/markers, CardAttack spell cut-ins and per-side
+   `FrontSide` HUD are real ANM VM/text rendering) so it is not mistaken for
+   full flow parity; `.std` backgrounds use the real projected world-ANM
+   object/instance path.
 7. **Tests without copyrighted data.** Unit/integration tests use synthetic
    in-memory fixtures that exercise the same byte layouts and edge cases; they
    never download or embed game assets. Pure-Rust codecs, crypto round trips,

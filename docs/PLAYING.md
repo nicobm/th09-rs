@@ -13,10 +13,13 @@ required.
 > backgrounds: both players move and shoot, enemy schedules/ECL/ANM scripts
 > run, bullets/lasers/effects/card attacks and enemy death rewards are wired,
 > the real `FrontSide` HUD (`front.anm` spell points/hearts/gauges/digits) is
-> displayed, Esc pauses and Q while paused returns to the title. The Music
-> Room, Replay browser and Player Data Result rankings are also playable. Intro
-> `FrontMessage` dialogue/blocking, FrontFactory top panel/spell cut-ins, stage
-> progression/endings and replay recording remain pending.
+> displayed, Esc pauses and Q while paused returns to the title. Stage intros
+> play the real `FrontMessage` portraits/text (Z/Enter advances, Shift skips),
+> the `FrontFactory` top panel/borders, enemy markers and BGM/stage labels are
+> drawn, and CardAttack spell cut-ins use real `front.anm`/`text.anm` VMs. The
+> Music Room, Replay browser and Player Data Result rankings are also playable.
+> Multi-round/result transition flow, stage progression/endings and replay
+> recording remain pending.
 
 ## Install
 

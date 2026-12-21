@@ -46,11 +46,15 @@ Technical choices and why they were made.
   resources and runs the translated dual-side gameplay subsystems with real
   assets. `core::stage_background` executes the world-ANM quad scripts and
   projects the `.std` objects/instances through the background camera with
-  fog/UV scroll/blending, replacing the early palette placeholder; intro
-  dialogue/blocking is still skipped so the player starts in control
-  immediately; the real `FrontSide` HUD (`front.anm`) is ported, while the
-  FrontFactory top panel/spell cut-ins remain pending. Pausing
-  with Esc and Q-to-title keep the session recoverable while stage
+  fog/UV scroll/blending, replacing the early palette placeholder; stage
+  intros run the real `FrontMessage` portraits/text with the native
+  skippable/confirm wait handling and block the Player/Enemy schedule through
+  `FrontFactory::IsBlocked`; `core::front_manager` renders the real
+  `FrontFactory` top panel, borders, enemy markers, BGM/stage labels and
+  panel flash, `FrontSide` renders the per-side `front.anm` HUD, and
+  CardAttack spell cut-ins execute/render their presentation scripts and
+  centered spell text. Pausing with Esc and Q-to-title keep the session
+  recoverable while the FrontFactory round/result transition flow, stage
   progression/endings and replay recording remain pending. The default Slow
   charge type preserves the original tap-to-shoot/hold-to-charge behavior;
   Options → Key Config → Charge selects hold-to-autofire with Shift charging.

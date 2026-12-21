@@ -8,6 +8,7 @@
 use anyhow::{Context, Result, bail};
 
 use crate::core::anm_manager::AnmManager;
+use crate::core::anmvm::F_DRAW_ENABLED;
 use crate::core::ascii::{ASCII_ANM_SLOT, AsciiManager};
 use crate::core::background::{CameraState, StageScriptState};
 use crate::core::bullet::EclBulletEvent;
@@ -26,6 +27,7 @@ use crate::core::etama::{
     ETAMA_ANM_SLOT, EtamaContext, EtamaController, EtamaEvent,
 };
 use crate::core::ex_attack::{ExAttackContext, ExAttackController, ExAttackEvent};
+use crate::core::front_manager::{FrontManager, FrontManagerEvent, FRONT_TEXT_ANM_SLOT};
 use crate::core::front_side::FrontSide;
 use crate::core::game_manager::GameManagerState;
 use crate::core::input::InputStates;
@@ -39,6 +41,7 @@ use crate::core::types::Float3;
 use crate::formats::archive::Archive;
 use crate::formats::cfg::GameConfig;
 use crate::formats::ecl::EclFile;
+use crate::formats::frontmsg::MessageFile;
 use crate::formats::score::ScoreData;
 use crate::formats::sht::ShtFile;
 use crate::formats::std::Std;
@@ -112,6 +115,7 @@ pub struct Gameplay {
     pub player_ecl: [EclFile; 2],
     pub card_attacks: [CardAttack; 2],
     pub front_sides: [FrontSide; 2],
+    pub front_manager: FrontManager,
     pub ex_attack: ExAttackController,
     pub stage: Std,
     pub stage_script: StageScriptState,
@@ -145,6 +149,7 @@ impl Gameplay {
         load_anm(&mut anm, ASCII_ANM_SLOT, "ascii.anm", archive, rec)?;
         load_anm(&mut anm, WORLD_ANM_SLOT, world_anm, archive, rec)?;
         load_anm(&mut anm, ETAMA_ANM_SLOT, "etama.anm", archive, rec)?;
+        load_anm(&mut anm, FRONT_TEXT_ANM_SLOT, "text.anm", archive, rec)?;
         load_anm(&mut anm, crate::core::front_side::FRONT_ANM_SLOT, "front.anm", archive, rec)?;
         let enemy_anm = enemy_anm_path(stage_index);
         load_anm(&mut anm, ENEMY_ANM_SLOT, enemy_anm, archive, rec)?;
@@ -212,6 +217,31 @@ impl Gameplay {
         let enemy_program =
             EclFile::parse(enemy_bytes).context("parse enemy.ecl")?;
         let enemy_ecl = [enemy_program.clone(), enemy_program];
+        let side0_character = selection
+            .sides
+            .first()
+            .map_or(0, |s| s.character_id);
+        let side1_character = selection
+            .sides
+            .get(1)
+            .map_or(0, |s| s.character_id);
+        let (primary_message, secondary_message) = load_front_messages(
+            archive,
+            selection.is_game_mode2(),
+            side0_character,
+            side1_character,
+        );
+        let intro_index = if selection.rank_min == 0 {
+            i32::from(selection.selected_entry.field06)
+        } else {
+            201
+        };
+        let intro_active = primary_message.as_ref().is_some_and(|message| {
+            usize::try_from(intro_index)
+                .ok()
+                .and_then(|index| message.entries.get(index))
+                .is_some_and(|entry| entry.offset != 0)
+        });
 
         let mut players = Vec::with_capacity(2);
         for (side, sht) in sht_files.into_iter().enumerate() {
@@ -236,12 +266,15 @@ impl Gameplay {
                     rng,
                 );
             }
-            // The title handoff skips the intro dialogue; begin in the
-            // playable movement state with a short spawn-in transition.
-            player.position = Float3::new(0.0, 384.0, 0.49);
-            player.previous_position = player.position;
-            player.set_update_state(3);
-            player.timer303c8.set_current(1);
+            // With a real intro message the native state-5 hold and the
+            // script's UpdateState(1) event drive the spawn-in transition.
+            // Without message data (synthetic tests) start directly in play.
+            if !intro_active {
+                player.position = Float3::new(0.0, 384.0, 0.49);
+                player.previous_position = player.position;
+                player.set_update_state(3);
+                player.timer303c8.set_current(1);
+            }
             player.header.state84 = if side == 0 {
                 selection.side0_life_setting.max(1)
             } else {
@@ -277,14 +310,6 @@ impl Gameplay {
             EnemyManager::new(0),
             EnemyManager::new(1),
         ];
-        let side0_character = selection
-            .sides
-            .first()
-            .map_or(0, |s| s.character_id);
-        let side1_character = selection
-            .sides
-            .get(1)
-            .map_or(0, |s| s.character_id);
         enemies[0].setup_schedule(&enemy_ecl[0], rng, side0_character);
         enemies[1].enemy_subroutine_schedule = enemies[0].enemy_subroutine_schedule;
         enemies[1].setup_schedule(&enemy_ecl[1], rng, side1_character);
@@ -297,6 +322,13 @@ impl Gameplay {
             FrontSide::added_callback(0, selection.is_game_mode2(), &mut anm, rng),
             FrontSide::added_callback(1, selection.is_game_mode2(), &mut anm, rng),
         ];
+        let front_manager = FrontManager::added_callback(
+            &selection,
+            primary_message,
+            secondary_message,
+            &mut anm,
+            rng,
+        );
         let mut ex_attack = ExAttackController::new();
         ex_attack.added_callback(&selection);
         let background = StageBackground::new(&stage, &mut anm, rng);
@@ -314,6 +346,7 @@ impl Gameplay {
             player_ecl,
             card_attacks,
             front_sides,
+            front_manager,
             ex_attack,
             stage,
             stage_script: StageScriptState::default(),
@@ -373,6 +406,7 @@ impl Gameplay {
         }
         self.frame = self.frame.wrapping_add(1);
         self.update_counters();
+        let shared_input = inputs.shared().clone();
 
         let mut stage_events = Vec::new();
         self.stage_script.update(
@@ -423,7 +457,8 @@ impl Gameplay {
             let enemy_inputs = EnemyUpdateInputs {
                 player_focus_active: focus,
                 player_update_state: update_state,
-                front_transition_active: false,
+                front_transition_active: self.front_manager.transition_vm_count != 0,
+                front_blocked: self.front_manager.is_blocked(),
             };
             let manager = &mut self.enemies[side];
             let program = &mut self.enemy_ecl[side];
@@ -435,6 +470,26 @@ impl Gameplay {
                 enemy_inputs,
             );
             self.route_enemy_events(side, rng, timing, &frame_inputs[side]);
+        }
+        for side in 0..2 {
+            let enemy_position = self.enemies[side]
+                .enemies
+                .iter()
+                .take(ENEMY_ACTIVE_SLOTS)
+                .rfind(|enemy| {
+                    enemy.is_active()
+                        && ((enemy.runtime.secondary_flags >> 10) & 3) == 3
+                })
+                .map(|enemy| enemy.runtime.world_position);
+            let player_x = self.players[side].position.x;
+            let origin_x = self.origins[side].x;
+            self.front_manager.set_side_enemy_indicator_position(
+                side,
+                enemy_position,
+                player_x,
+                &self.gm,
+                origin_x,
+            );
         }
 
         // 3. Bullets and lasers move, collide and emit graze/cancel events.
@@ -464,9 +519,37 @@ impl Gameplay {
         // 4. Per-side and shared effect managers.
         self.update_effect_managers(rng, &frame_inputs);
 
-        // 5. Card attacks and the shared ExAttack controller.
+        // 5. Card attacks, the shared ExAttack controller and the global
+        //    FrontFactory/message pass (native calc priority 22).
         self.update_card_attacks(rng, &frame_inputs);
         self.update_ex_attack(rng, &frame_inputs);
+        let speed = self.gm.speed;
+        let music_id = self.music_id;
+        let front_events = self.front_manager.update(
+            &shared_input,
+            &mut self.gm,
+            &mut self.players,
+            &mut self.anm,
+            rng,
+            speed,
+            music_id,
+        );
+        for event in front_events {
+            match event {
+                FrontManagerEvent::LoadFrontSideScript67 => {
+                    for front in &mut self.front_sides {
+                        front.load_script67(&mut self.anm, rng);
+                    }
+                }
+                FrontManagerEvent::PlayMusic { .. }
+                | FrontManagerEvent::StopMusic
+                | FrontManagerEvent::FadeOutMusic { .. }
+                | FrontManagerEvent::InitializeResultBonus
+                | FrontManagerEvent::StartScreenFade { .. }
+                | FrontManagerEvent::SetSupervisorState { .. }
+                | FrontManagerEvent::SetPendingStageLabel { .. } => {}
+            }
+        }
         for side in 0..2 {
             let front = &mut self.front_sides[side];
             front.update(
@@ -474,7 +557,7 @@ impl Gameplay {
                 &self.players[side],
                 &mut self.anm,
                 rng,
-                self.gm.speed,
+                speed,
             );
         }
 
@@ -506,7 +589,7 @@ impl Gameplay {
 
     fn update_counters(&mut self) {
         self.gm.playtime_frames = self.gm.playtime_frames.wrapping_add(1);
-        if self.gm.flags & 0x1800 != 0 {
+        if self.gm.flags & 0x1800 != 0 || self.front_manager.is_blocked() {
             return;
         }
         self.gm.active_frames = self.gm.active_frames.wrapping_add(1);
@@ -588,9 +671,9 @@ impl Gameplay {
         PlayerFrameInputs {
             opponent_has_side_category3: self.side_has_category3(opponent),
             opponent_reward_enemy_count: opponent_manager.reward_enemy_count,
-            transition_block_flag: false,
-            front_blocked: false,
-            front_transition_vm_count: 0,
+            transition_block_flag: self.front_manager.transition_block_flag(),
+            front_blocked: self.front_manager.is_blocked(),
+            front_transition_vm_count: self.front_manager.transition_vm_count,
             opponent_header_timer5c: opponent_player.header.timer5c.current,
             opponent_active_frame_counter: opponent_player.owner_state.active_frame_counter,
             opponent_selected_parameter: self.gm.sides[opponent].selected_parameter,
@@ -623,6 +706,7 @@ impl Gameplay {
             player_ecl,
             card_attacks,
             front_sides,
+            front_manager,
             ex_attack,
             origins,
             pending_sounds,
@@ -954,8 +1038,10 @@ impl Gameplay {
                         front.update_meter_hundreds(level, anm, rng);
                     }
                 }
+                PlayerEvent::SetFrontNativeTimer { side: s, timer, color } => {
+                    front_manager.set_panel_flash(s.min(1), timer, color);
+                }
                 PlayerEvent::SelectOpponentSide { .. }
-                | PlayerEvent::SetFrontNativeTimer { .. }
                 | PlayerEvent::OptionUpdateCallback { .. }
                 | PlayerEvent::CreateScorePopup { .. }
                 | PlayerEvent::DeactivateStateEffect { .. } => {}
@@ -1501,9 +1587,11 @@ impl Gameplay {
         for side in 0..2 {
             let side_has_category3 = enemy_has_category3(&self.enemies[side]);
             let speed = self.gm.speed;
-            let attack = &mut self.card_attacks[side];
-            let _ = attack.update(&mut self.gm, side_has_category3, speed);
-            let events = std::mem::take(&mut attack.events);
+            let events = {
+                let attack = &mut self.card_attacks[side];
+                let _ = attack.update(&mut self.gm, side_has_category3, speed);
+                std::mem::take(&mut attack.events)
+            };
             if events.is_empty() {
                 continue;
             }
@@ -1541,15 +1629,62 @@ impl Gameplay {
                             }
                         }
                     }
-                    CardAttackEvent::SetAndExecutePresentationScript { .. }
-                    | CardAttackEvent::SetMainScript { .. }
-                    | CardAttackEvent::SetPresentationSprite { .. }
-                    | CardAttackEvent::SetTextSprite { .. }
-                    | CardAttackEvent::DrawCenteredText { .. }
-                    | CardAttackEvent::ExecuteMainVmScript { .. }
-                    | CardAttackEvent::SetBackgroundTransition { .. }
-                    | CardAttackEvent::ClearSpellBackgroundState { .. }
-                    | CardAttackEvent::EndCallback { .. } => {}
+                    CardAttackEvent::SetAndExecutePresentationScript { target, script } => {
+                        if script >= 0
+                            && let Some(vm) = self.card_attacks[side].vm_mut(target)
+                        {
+                            let _ = self.anm.set_and_execute_script_idx(
+                                crate::core::front_side::FRONT_ANM_SLOT,
+                                vm,
+                                script as usize,
+                                rng,
+                            );
+                        }
+                    }
+                    CardAttackEvent::SetMainScript {
+                        side: event_side,
+                        target,
+                        script,
+                    } => {
+                        let target_side = event_side.min(1);
+                        if script >= 0
+                            && let Some(vm) = self.card_attacks[target_side].vm_mut(target)
+                        {
+                            let _ = self.anm.set_and_execute_script_idx(
+                                crate::core::front_side::FRONT_ANM_SLOT,
+                                vm,
+                                script as usize,
+                                rng,
+                            );
+                        }
+                    }
+                    CardAttackEvent::SetPresentationSprite { target, sprite } => {
+                        if let Some(vm) = self.card_attacks[side].vm_mut(target) {
+                            self.anm.set_sprite(
+                                crate::core::front_side::FRONT_ANM_SLOT,
+                                vm,
+                                sprite,
+                            );
+                        }
+                    }
+                    CardAttackEvent::SetTextSprite { target, sprite } => {
+                        if let Some(vm) = self.card_attacks[side].vm_mut(target) {
+                            self.anm.set_sprite(FRONT_TEXT_ANM_SLOT, vm, sprite);
+                        }
+                    }
+                    CardAttackEvent::DrawCenteredText { color, text, .. } => {
+                        self.card_attacks[side].pending_centered_text = Some((color, text));
+                    }
+                    CardAttackEvent::ExecuteMainVmScript { target } => {
+                        let speed = self.gm.speed;
+                        if let Some(vm) = self.card_attacks[side].vm_mut(target)
+                            && self
+                                .anm
+                                .execute_script_with_timing(vm, rng, speed, 0)
+                        {
+                            vm.flags &= !F_DRAW_ENABLED;
+                        }
+                    }
                     CardAttackEvent::ExecuteFrontAuxScript {
                         side: s,
                         vm_index,
@@ -1559,6 +1694,9 @@ impl Gameplay {
                             front.execute_aux_script(vm_index, script, &mut self.anm, rng);
                         }
                     }
+                    CardAttackEvent::SetBackgroundTransition { .. }
+                    | CardAttackEvent::ClearSpellBackgroundState { .. }
+                    | CardAttackEvent::EndCallback { .. } => {}
                 }
             }
             let timing = EclTiming {
@@ -2154,6 +2292,35 @@ impl Gameplay {
             std::mem::take(&mut manager.events)
         };
         draw_effect_events(&self.effects[side], &events, rec);
+
+        // CardAttack presentation VMs and centered spell-cut-in text.
+        let pending_text = self
+            .card_attacks
+            .get_mut(side)
+            .and_then(|attack| attack.pending_centered_text.clone());
+        if let Some((color, text)) = pending_text
+            && let Some(attack) = self.card_attacks.get_mut(side)
+        {
+            self.anm.draw_text_centered(
+                &mut attack.main_vms[1],
+                color,
+                0,
+                text.as_bytes(),
+                rec,
+            );
+        }
+        if let Some(attack) = self.card_attacks.get_mut(side) {
+            attack.prepare_draw(&self.gm, origin);
+            if attack.main_vms[0].flags & F_DRAW_ENABLED != 0 {
+                self.anm.draw_no_rotation(&attack.main_vms[0], rec);
+                self.anm.draw_no_rotation(&attack.main_vms[1], rec);
+            }
+            for vm in &attack.secondary_vms {
+                if vm.flags & F_DRAW_ENABLED != 0 {
+                    self.anm.draw_no_rotation(vm, rec);
+                }
+            }
+        }
     }
 
     fn draw_hud(&mut self, rec: &mut Recorder) {
@@ -2174,6 +2341,15 @@ impl Gameplay {
             );
         }
         rec.set_viewport(crate::out::drawlist::FULLSCREEN);
+        self.ascii.reset_strings();
+        self.ascii.space_width = 9.0;
+        self.front_manager.draw(
+            &self.gm,
+            &self.players,
+            &self.anm,
+            &mut self.ascii,
+            rec,
+        );
         let events = {
             let _ = self
                 .shared_effects
@@ -2181,34 +2357,6 @@ impl Gameplay {
             std::mem::take(&mut self.shared_effects.events)
         };
         draw_effect_events(&self.shared_effects, &events, rec);
-
-        self.ascii.reset_strings();
-        self.ascii.space_width = 9.0;
-        let stage_label = format!(
-            "STAGE {}  {}  CHAR {} VS {}",
-            self.gm.stage_number + 1,
-            if self.gm.game_mode == 1 {
-                "EXTRA"
-            } else if self.gm.game_mode == 2 {
-                "MATCH"
-            } else {
-                "STORY"
-            },
-            self.gm.sides[0].character_id,
-            self.gm.sides[1].character_id
-        );
-        self.push_ascii(212.0, 2.0, 0xFFFFE8A8, 1.25, &stage_label);
-        self.push_ascii(
-            24.0,
-            467.0,
-            0xFFAFC6D6,
-            1.0,
-            if self.focus_modes[0] == 1 {
-                "Z/J shoot: hold autofire | Shift charge | X/K bomb | Esc pause"
-            } else {
-                "Z/J shoot: tap/charge | Shift focus | X/K bomb | Esc pause"
-            },
-        );
         self.ascii.draw(&self.anm, rec);
     }
 
@@ -2274,6 +2422,30 @@ fn enemy_has_category3(manager: &EnemyManager) -> bool {
         .any(|enemy| {
             enemy.is_active() && ((enemy.runtime.secondary_flags >> 10) & 3) == 3
         })
+}
+
+fn load_front_messages(
+    archive: &Archive,
+    game_mode2: bool,
+    side0_character: i32,
+    side1_character: i32,
+) -> (Option<MessageFile>, Option<MessageFile>) {
+    let side0 = side0_character.clamp(0, 15);
+    let side1 = side1_character.clamp(0, 15);
+    let load = |name: String| {
+        archive
+            .read(&name)
+            .ok()
+            .and_then(|bytes| MessageFile::parse(bytes).ok())
+    };
+    if game_mode2 {
+        (
+            load(format!("pl{side0:02}_match.msg")),
+            load(format!("pl{side1:02}_match.msg")),
+        )
+    } else {
+        (load(format!("pl{side0:02}.msg")), None)
+    }
 }
 
 fn load_anm(
@@ -2736,6 +2908,7 @@ mod tests {
         let mut anm = AnmManager::new();
         let background = StageBackground::new(&stage, &mut anm, &mut rng);
         let front_sides = [FrontSide::new(0), FrontSide::new(1)];
+        let front_manager = FrontManager::new();
         let gameplay = Box::new(Gameplay {
             gm,
             anm,
@@ -2752,6 +2925,7 @@ mod tests {
             player_ecl: [ecl.clone(), ecl],
             card_attacks,
             front_sides,
+            front_manager,
             ex_attack,
             stage,
             stage_script: StageScriptState::default(),
@@ -2788,6 +2962,27 @@ mod tests {
             assert_eq!(enemy_anm_path(value), "enemy13.anm");
         }
         assert_eq!(enemy_anm_path(4), "enemy.anm");
+    }
+
+    #[test]
+    fn card_attack_presentation_events_store_centered_spell_text() {
+        let (mut gameplay, _, mut rng, _) = test_gameplay();
+        gameplay.card_attacks[0]
+            .events
+            .push(CardAttackEvent::DrawCenteredText {
+                target: crate::core::card_attack::CardAttackVmTarget::Main(1),
+                color: crate::core::card_attack::CARD_ATTACK_PRESENTATION_COLOR,
+                text: crate::formats::sjis::SjisString(b"Spell".to_vec()),
+            });
+        let frame_inputs = [PlayerFrameInputs::default(), PlayerFrameInputs::default()];
+        gameplay.update_card_attacks(&mut rng, &frame_inputs);
+        assert_eq!(
+            gameplay.card_attacks[0].pending_centered_text,
+            Some((
+                crate::core::card_attack::CARD_ATTACK_PRESENTATION_COLOR,
+                crate::formats::sjis::SjisString(b"Spell".to_vec())
+            ))
+        );
     }
 
     #[test]

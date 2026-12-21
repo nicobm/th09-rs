@@ -24,6 +24,7 @@ pub struct EnemyUpdateInputs {
     pub player_focus_active: bool,
     pub player_update_state: i32,
     pub front_transition_active: bool,
+    pub front_blocked: bool,
 }
 
 fn cleanup_after_deactivation(
@@ -318,7 +319,7 @@ impl EnemyManager {
         if game_manager.flags & 0x1800 != 0 {
             return 1;
         }
-        if !inputs.front_transition_active {
+        if !inputs.front_transition_active && !inputs.front_blocked {
             self.update_schedule(program, game_manager, rng, timing);
         }
         let side_index = self.side_index;
@@ -1330,6 +1331,7 @@ mod tests {
             player_focus_active: false,
             player_update_state: 0,
             front_transition_active: true,
+            front_blocked: false,
         };
         assert_eq!(
             manager.update(&mut program, &mut gm, &mut rng, timing, inputs),

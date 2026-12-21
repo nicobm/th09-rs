@@ -140,10 +140,19 @@ limits, spawn/update/draw-list scheduling, interpolation and all 27 type
 init/update/draw callbacks (bullet-pattern, enemy, ANM, effect and type-21
 bullet-conversion boundaries are typed events; player collision queries/cancel
 rewards are applied directly).
-`core::front_message` owns the dialogue runtime: weighted message selection,
-text-line/portrait state, wait/skip input handling and the 24-opcode message
-script interpreter emitting `FrontMessageEvent`s for ANM text/portrait, music,
-screen-fade and stage-transition requests. `core::bullet` owns bullet/laser
+`core::front_message` owns the dialogue interpreter: weighted message
+selection, text-line/portrait state, wait/skip input handling and the
+24-opcode message script interpreter emitting `FrontMessageEvent`s for ANM
+text/portrait, music, screen-fade and stage-transition requests.
+`core::front_manager` translates `FrontFactoryConstructView` and message
+presentation: it binds `front.anm` border VMs (0..6), `ascii.anm` enemy
+indicators, result label VMs 85/86, the dynamic BGM label VM (script 87,
+sprites 82+id), per-side panel line strips with death-flash timers, the
+`FrontMessage` VM/text rendering (eight player-ANM portrait VMs with flipped
+side-1 copies, two `text.anm` line VMs, intro VM, translucent expanding box and
+stage timers), intro setup/blocking and `FrontMessageEvent` application;
+CardAttack spell cut-ins execute presentation scripts 18/19 and 30..34 on
+`front.anm` and render the centered `text.anm` spell text. `core::bullet` owns bullet/laser
 descriptors, 18-slot transform records and installers, laser runtime state
 (with body/start-cap VMs) and `EclBulletEvent` requests; ECL opcodes 96–123
 populate descriptors and emit spawn/clear events. `core::etama` owns the
@@ -242,10 +251,11 @@ with `TH09_INPUT`), updates input live/history state, runs `TitleScreen::update`
 applies its events, then draws the active title/selection screen through
 `AnmManager` into the 640×480 frame. A `StartGame` event calls
 `Gameplay::load`: it applies the `GameplaySetupThread` selection/rank setup,
-loads `ascii.anm`, the selected `worldNN.anm/.std`, `etama.anm`, `enemy*.anm`,
-both `plXX.anm`/`plXX.sht/.ecl` resources into a private `AnmManager`, parses
-`enemy.ecl`, and constructs both players, etama/effect managers, enemy
-managers, CardAttack/ExAttack controllers and stage script/camera state.
+loads `ascii.anm`, `text.anm`, the selected `worldNN.anm/.std`, `etama.anm`,
+`enemy*.anm`, both `plXX.anm`/`plXX.sht/.ecl` resources and the dialogue
+`.msg` files into a private `AnmManager`, parses `enemy.ecl`, and constructs
+both players, etama/effect managers, enemy managers, CardAttack/ExAttack
+controllers, `FrontFactory`/message runtime and stage script/camera state.
 `core::front_side` translates `FrontSide` HUD ownership: `AddedCallback` binds `front.anm` slot 10 and initializes status 7..17, stock 35..39, gauge 52..58, score 20..29, rank 40..46 and counter 47..51 VM groups; `OnUpdate` executes every group, derives spell/score/life/charge digits and colors from the live player ledger/runtime, animates `GameSideRuntime.value04` toward the real score, drives auxiliary overlay VMs through the side player ANM slot (side+5) for CardAttack front scripts, and updates meter/marker/timing/state VMs plus aux transition timers; `OnDraw` places each group via popup/player coordinates and renders `front.anm` VMs and the transition triangles. `core::stage_background` executes the world-ANM script for each `.std` quad VM and projects the stage objects/instances with the current background camera: object positions, per-quad widths/heights, VM scale/rotation/anchor/UV-scroll/color/blend state, camera billboard/oriented corner projection, per-z-level painter sorting, depth fog and ribbon camera-facing strips are rendered as textured `Recorder::quad` calls. `Gfx::do_quad` triangulates the native D3D strip order (TL, TR, BL, BR) and rect/image paths use matching corner order so sprite/HUD quads render without missing halves.
 `core::gameplay` then drives the two split-screen viewports from
 `PlayerRenderOrigin` (16,16) and (336,16), 288×448 each: `ReplayInputState`
@@ -258,8 +268,9 @@ effects), and collision records drive same-frame player hits. Host effects are
 emitted as sound requests consumed by `Audio`. Drawing renders the projected `.std`/world-ANM
 stage background, player/enemy ANM VMs (with geometric fallbacks for missing
 textures), player shots, Etama bullets/lasers, effect VMs plus flat/ring vertex
-buffers, the real `FrontSide` HUD from `front.anm`, and an ASCII stage header/
-hint/overlay. Esc toggles pause with BGM pause/resume; Q while paused returns
-to a freshly initialized title. `TH09_SHOT` captures that framebuffer.
-Remaining parity work: blocking intro dialogue, FrontFactory top panel/spell
-cut-ins, stage progression/endings, replay recording/playback and netplay.
+buffers, CardAttack spell-cut-in VMs and centered text, the real `FrontSide`
+HUD from `front.anm`, the `FrontFactory` panels/markers/message dialogue and
+ASCII stage/timer labels/overlay. Esc toggles pause with BGM pause/resume; Q
+while paused returns to a freshly initialized title. `TH09_SHOT` captures that
+framebuffer. Remaining parity work: FrontFactory round/result transition and
+stage progression/endings, replay recording/playback and netplay.

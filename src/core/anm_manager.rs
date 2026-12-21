@@ -335,6 +335,37 @@ impl AnmManager {
         rec.quad(tex, Self::blend_for_vm(vm), corners, uvs, color);
     }
 
+    /// `AnmManager::DrawNoRotationFlippedX`: axis-aligned sprite with reversed
+    /// horizontal UVs (used by the right-side portrait copies).
+    pub fn draw_no_rotation_flipped_x(&self, vm: &AnmVm, rec: &mut Recorder) {
+        let color = Self::color_for_vm(vm);
+        if !Self::can_draw(vm, color) {
+            return;
+        }
+        let (Some(loaded), Some(tex)) = (vm.loaded_sprite, self.texture_for_vm(vm)) else {
+            return;
+        };
+        let half_w = (vm.sprite_size.x * vm.scale.x) / 2.0;
+        let half_h = (vm.sprite_size.y * vm.scale.y) / 2.0;
+        let (x0, x1) = if vm.flags & (1 << 11) == 0 {
+            (vm.pos.x - half_w, vm.pos.x + half_w)
+        } else {
+            (vm.pos.x, vm.pos.x + half_w + half_w)
+        };
+        let (y0, y1) = if vm.flags & (1 << 12) == 0 {
+            (vm.pos.y - half_h, vm.pos.y + half_h)
+        } else {
+            (vm.pos.y, vm.pos.y + half_h + half_h)
+        };
+        let rnd = |v: f32| v.round_ties_even() - 0.5;
+        let (x0, x1, y0, y1) = (rnd(x0), rnd(x1), rnd(y0), rnd(y1));
+        let (u0, u1) = (loaded.uv[0] + vm.uv_scroll_pos.x, loaded.uv[2] + vm.uv_scroll_pos.x);
+        let (v0, v1) = (loaded.uv[1] + vm.uv_scroll_pos.y, loaded.uv[3] + vm.uv_scroll_pos.y);
+        let corners = [[x0, y0], [x1, y0], [x0, y1], [x1, y1]];
+        let uvs = [[u1, v0], [u0, v0], [u1, v1], [u0, v1]];
+        rec.quad(tex, Self::blend_for_vm(vm), corners, uvs, color);
+    }
+
     /// `AnmManager::Draw2D`: rotation around Z with top-left anchor offset.
     pub fn draw_2d(&self, vm: &AnmVm, rec: &mut Recorder) {
         if vm.rotation.z == 0.0 {

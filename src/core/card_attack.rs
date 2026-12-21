@@ -107,6 +107,7 @@ pub struct CardAttack {
     pub extra_1360_active: bool,
     pub extra_1364_active: bool,
     pub text18: SjisString,
+    pub pending_centered_text: Option<(u32, SjisString)>,
     pub resource_ready: bool,
     pub events: Vec<CardAttackEvent>,
 }
@@ -135,6 +136,7 @@ impl CardAttack {
             extra_1360_active: false,
             extra_1364_active: false,
             text18: SjisString::default(),
+            pending_centered_text: None,
             resource_ready: false,
             events: Vec::new(),
         }
@@ -413,6 +415,13 @@ impl CardAttack {
         }
         self.timer98.tick(framerate_multiplier);
         1
+    }
+
+    pub fn vm_mut(&mut self, target: CardAttackVmTarget) -> Option<&mut AnmVm> {
+        match target {
+            CardAttackVmTarget::Main(index) => self.main_vms.get_mut(index),
+            CardAttackVmTarget::Secondary(index) => self.secondary_vms.get_mut(index),
+        }
     }
 
     /// Prepare main/secondary presentation VM transforms for the draw pass.
