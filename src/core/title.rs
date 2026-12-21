@@ -1148,8 +1148,8 @@ fn switch_options_menu(
             }
             TITLE_OPTIONS_ITEM_WINDOW_MODE => {
                 title.play_se(events, SOUND_MOVE_MENU, 0);
-                config.windowed = if config.windowed == 0 { 1 } else { config.windowed - 1 };
-                title.set_menu_selection_sprites(manager, i32::from(config.windowed), 34, 2);
+                let windowed = if config.windowed == 0 { 1 } else { config.windowed - 1 };
+                set_window_mode_option(title, manager, config, events, windowed);
             }
             _ => handled = false,
         }
@@ -1181,8 +1181,8 @@ fn switch_options_menu(
             }
             TITLE_OPTIONS_ITEM_WINDOW_MODE => {
                 title.play_se(events, SOUND_MOVE_MENU, 0);
-                config.windowed = if config.windowed >= 1 { 0 } else { config.windowed + 1 };
-                title.set_menu_selection_sprites(manager, i32::from(config.windowed), 34, 2);
+                let windowed = if config.windowed >= 1 { 0 } else { config.windowed + 1 };
+                set_window_mode_option(title, manager, config, events, windowed);
             }
             _ => handled = false,
         }
@@ -1273,6 +1273,22 @@ fn options_leave(
         return 5;
     }
     1
+}
+
+fn set_window_mode_option(
+    title: &mut TitleScreen,
+    manager: &mut AnmManager,
+    config: &mut GameConfig,
+    events: &mut Vec<TitleEvent>,
+    windowed: u8,
+) {
+    if config.windowed == windowed {
+        return;
+    }
+    config.windowed = windowed;
+    title.config_snapshot.windowed = windowed;
+    title.set_menu_selection_sprites(manager, i32::from(windowed), 34, 2);
+    events.push(TitleEvent::FullscreenChanged(windowed == 0));
 }
 
 fn update_option_volume_sprites(title: &mut TitleScreen, manager: &mut AnmManager, config: &GameConfig) {
@@ -5255,6 +5271,28 @@ mod tests {
         assert_eq!(h.title.keyboard_selection, TITLE_START_MENU_OPTIONS);
         assert!(h.events.contains(&TitleEvent::FullscreenChanged(true)));
         h.title.draw(&h.mgr, &h.score, &mut h.rec);
+    }
+
+    #[test]
+    fn window_mode_option_changes_window_state_immediately() {
+        let mut h = Harness::new();
+        h.title.current_screen = TITLE_SCREEN_OPTIONS;
+        h.title.previous_screen = TITLE_SCREEN_START_MENU;
+        h.title.vms = vec![AnmVm::default(); 223];
+        h.title.menu_vm_start = 9;
+        h.title.menu_item_count = 9;
+        h.run(5);
+        for _ in 0..5 {
+            h.tap(DOWN);
+        }
+        assert_eq!(h.title.keyboard_selection, TITLE_OPTIONS_ITEM_WINDOW_MODE);
+        h.tap(RIGHT);
+        assert_eq!(h.config.windowed, 1);
+        assert!(h.events.contains(&TitleEvent::FullscreenChanged(false)));
+        h.events.clear();
+        h.tap(LEFT);
+        assert_eq!(h.config.windowed, 0);
+        assert!(h.events.contains(&TitleEvent::FullscreenChanged(true)));
     }
 
     #[test]

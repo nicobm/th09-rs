@@ -357,13 +357,14 @@ Milestone M0/M1/M2/M3 foundation — title menus/selection and a playable first-
       trailing period) and reused for the window/CSD title, audio client name,
       desktop entry, CLI help and missing-assets help.
 - [x] Window mode: every launch starts in borderless fullscreen regardless of
-      the saved config byte; toggling windowed (F11/Alt+Enter/Options) requests
-      the 1024×768 default window size and keeps App/Running fullscreen state
+      the saved config byte; selecting Window/Fullscreen in Options applies
+      immediately, and toggling windowed (F11/Alt+Enter/Options) requests the
+      1024×768 default window size while keeping App/Running fullscreen state
       synchronized.
 - [x] Text rasteriser updated to TH09 `TextHelper` semantics (gentle falloff
       only for the shadowless path) and CJK font fallback order prefers static
       Regular faces (WenQuanYi / Droid) over Thin-default Noto VF.
-- [x] 217 unit tests + 12 CLI integration tests = 229 passing; clippy clean.
+- [x] 218 unit tests + 12 CLI integration tests = 230 passing; clippy clean.
 - [x] Pure-Rust dependency audit: replaced `chrono` with `src/datetime.rs`
       (Gregorian civil conversion + TZif v1/v2/v3 local-offset parser),
       `directories` with `src/xdg.rs`, `env_logger` with `src/logging.rs` and

@@ -52,6 +52,7 @@ struct Running {
     manager: AnmManager,
     title: TitleScreen,
     input_script: Option<InputScript>,
+    windowed_resize_frames: u8,
     gameplay: Option<Gameplay>,
 }
 
@@ -169,6 +170,7 @@ async fn load(
         manager,
         title,
         input_script,
+        windowed_resize_frames: 0,
         gameplay: None,
     }))
 }
@@ -299,6 +301,7 @@ impl App {
         self.fullscreen = on;
         if let Shell::Running(r) = &mut self.shell {
             r.fullscreen = on;
+            r.windowed_resize_frames = if on { 0 } else { 2 };
         }
         apply_window_mode(self.window(), on);
     }
@@ -389,6 +392,7 @@ fn frame(r: &mut Running) -> Frame {
                 TitleEvent::VolumesChanged { bgm, sfx } => r.audio.set_volumes(bgm, sfx),
                 TitleEvent::FullscreenChanged(fullscreen) => {
                     r.fullscreen = fullscreen;
+                    r.windowed_resize_frames = if fullscreen { 0 } else { 2 };
                     apply_window_mode(&r.window, fullscreen);
                 }
                 TitleEvent::PlayAudio(path) => {
@@ -423,6 +427,13 @@ fn frame(r: &mut Running) -> Frame {
                 TitleEvent::Quit => return Frame::Exit,
             }
         }
+    }
+    if r.windowed_resize_frames > 0
+        && !r.fullscreen
+        && r.window.fullscreen().is_none()
+    {
+        let _ = r.window.request_inner_size(default_windowed_size());
+        r.windowed_resize_frames -= 1;
     }
     let size = r.window.inner_size();
     r.gfx.resize(size.width, size.height);
@@ -644,7 +655,6 @@ fn apply_window_mode(window: &Window, fullscreen: bool) {
         window.set_fullscreen(Some(Fullscreen::Borderless(None)));
     } else {
         window.set_fullscreen(None);
-        let _ = window.request_inner_size(default_windowed_size());
     }
 }
 
