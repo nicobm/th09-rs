@@ -41,8 +41,7 @@ ZunMemory allocation handles	engine	test:src/zun_memory.rs::alloc_free_reuses_sl
 SoundManager volume and fade state	audio	test:src/audio/audio.rs::streaming_fade_state_machine_matches_native_steps	BGM/SFX volume curves and 60 Hz streaming fade state transitions
 Audio output graceful shutdown	audio	test:src/audio/audio.rs::audio_shutdown_stops_mixer_and_output_stream	Mixer/output stream shutdown stops playback and joins the producer before exit
 Installer binary overwrite	cli	test:tools/cli.rs::reinstall_overwrites_stale_installed_binary	Reinstall replaces a stale installed th09 binary with the freshly built executable
-CLI version identity	cli	test:tools/cli.rs::version_reports_package_and_commit_without_assets	--version/-V report package version and embedded git commit without assets
-VERSION file synchronization	cli	test:src/version.rs::version_file_matches_package_version	Root VERSION file matches the Cargo package version
+CLI version identity	cli	test:tools/cli.rs::version_reports_package_and_commit_without_assets	--version/-V/version report SemVer + v prefix and embedded git commit without assets
 Wave/PCM streaming ring	audio	test:src/audio/bgm.rs::pcm_writer_stops_on_callback_and_reports_underrun	PCM block publication, callback stop and underrun reporting
 SampleNetworkInput polling	input	test:src/core/game.rs::sample_network_input_gates_keyboard_and_polls_controllers	Window-active keyboard gating, per-side controller polling and live edges
 SupervisorNetwork IP.txt configuration	engine	test:src/core/supervisor_network.rs::config_parser_handles_keys_values_whitespace_and_comments	IPAddress/Port/Sync/Side keys, whitespace, comments and defaults

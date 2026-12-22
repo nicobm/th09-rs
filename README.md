@@ -19,11 +19,12 @@ th09
 `--release` is recommended for playable performance.
 
 ```bash
-th09 --version    # th09 0.1.0 (commit <short-hash>)
+th09 --version    # th09 v1.0.0 (commit <short-hash>)
 ```
 
-The release version is tracked in the repository root `VERSION` file and
-embedded together with the short git commit by `th09 --version`.
+`--version` shows the SemVer package version from `Cargo.toml` with a `v`
+prefix plus the short git commit embedded at build time (`-dirty` when tracked
+files are modified, `unknown` outside a git checkout).
 
 ## Usage
 
@@ -80,7 +81,7 @@ required runtime scenario rows and repository guardrails.
 <!-- VERIFY-LEDGER:START -->
 | Metric | Covered | Required | Coverage |
 | :--- | ---: | ---: | ---: |
-| Golden format / pipeline checks | 77 | 77 | 100.00% |
+| Golden format / pipeline checks | 76 | 76 | 100.00% |
 | Headless scenarios | 39 | 39 | 100.00% |
 | Live-asset scenarios | 8 | 8 | 100.00% |
 | All required scenarios | 47 | 47 | 100.00% |

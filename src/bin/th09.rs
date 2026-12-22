@@ -40,8 +40,8 @@ fn main() -> ExitCode {
                 th09::installer::print_cli_help();
                 return ExitCode::SUCCESS;
             }
-            "-V" | "--version" => {
-                println!("{}", th09::version::label());
+            "-V" | "--version" | "version" => {
+                th09::installer::print_cli_version();
                 return ExitCode::SUCCESS;
             }
             "verify" => {

@@ -185,7 +185,7 @@ fn help_runs_without_home_or_display() {
 #[test]
 fn version_reports_package_and_commit_without_assets() {
     let sandbox = Sandbox::new();
-    for args in [&["--version"][..], &["-V"][..]] {
+    for args in [&["--version"][..], &["-V"][..], &["version"][..]] {
         let output = Command::new(env!("CARGO_BIN_EXE_th09"))
             .env_clear()
             .current_dir(&sandbox.cwd)
