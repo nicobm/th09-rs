@@ -988,14 +988,16 @@ fn case_live_audio_output(assets: &Path, binary: &Path) -> Result<()> {
     let bgm_first_count = log.matches(": first").count();
     let select_se = log.contains("se idx 10 ");
     let pause_se = log.contains("se idx 34 ");
+    let clean_shutdown = !log.contains("Reactor error") && !log.contains("Client disconnected");
     println!(
-        "  audio: backend={backend} title_bgm={title_bgm} bgm_streams={bgm_first_count} se10={select_se} se34={pause_se}"
+        "  audio: backend={backend} title_bgm={title_bgm} bgm_streams={bgm_first_count} se10={select_se} se34={pause_se} clean_shutdown={clean_shutdown}"
     );
     check(backend, "oxisound-pulse live output stream did not start")?;
     check(title_bgm, "real title BGM did not prebuffer/stream")?;
     check(bgm_first_count >= 2, "stage BGM did not start after title")?;
     check(select_se, "real title SOUND_SELECT playback was not invoked")?;
     check(pause_se, "real pause SOUND_PAUSE playback was not invoked")?;
+    check(clean_shutdown, "PulseAudio reactor reported disconnect during shutdown")?;
     // Verify the real SE table was loaded by exercising the public audio
     // loader once in-process as well (no Pulse server required for parse).
     let data = GameData::open(assets)?;

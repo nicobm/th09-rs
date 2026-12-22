@@ -349,6 +349,31 @@ fn install_defaults_to_home_local_paths_when_xdg_is_unset() {
 }
 
 #[test]
+fn reinstall_overwrites_stale_installed_binary() {
+    let sandbox = Sandbox::new();
+    let source = sandbox.root.join("source");
+    write_fake_assets(&source);
+    fs::create_dir_all(sandbox.installed_binary().parent().expect("bin parent"))
+        .expect("create bin dir");
+    fs::write(
+        sandbox.installed_binary(),
+        b"stale-binary-from-an-older-commit",
+    )
+    .expect("seed stale installed binary");
+    let output = sandbox.run(&["install", source.to_str().expect("UTF-8 path")]);
+    assert!(
+        output.status.success(),
+        "install failed: {}",
+        stderr(&output)
+    );
+    let installed = fs::read(sandbox.installed_binary()).expect("read installed binary");
+    let running =
+        fs::read(env!("CARGO_BIN_EXE_th09")).expect("read freshly built binary");
+    assert_eq!(installed, running);
+    assert_ne!(installed.as_slice(), b"stale-binary-from-an-older-commit");
+}
+
+#[test]
 fn invalid_zip_is_rejected_by_verify_and_install_without_writes() {
     let sandbox = Sandbox::new();
     let zip = sandbox.root.join("traversal.zip");

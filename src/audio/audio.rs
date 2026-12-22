@@ -525,6 +525,7 @@ pub struct Audio {
     stream: Option<Box<dyn OutputStream>>,
     lost: Arc<AtomicBool>,
     started: bool,
+    shutting_down: bool,
     no_audio: bool,
     retry_at: Option<std::time::Instant>,
     tracks: Vec<Track>,
@@ -566,6 +567,7 @@ impl Audio {
             stream: None,
             lost: Arc::new(AtomicBool::new(false)),
             started: false,
+            shutting_down: false,
             no_audio,
             retry_at: None,
             tracks: Vec::new(),
@@ -817,14 +819,38 @@ impl Audio {
         m.bgm_ended = false;
     }
 
+    /// Stop the mixer and join the output thread, discarding queued audio so
+    /// the PulseAudio stream closes cleanly on program exit.
+    pub fn shutdown(&mut self) {
+        if self.shutting_down {
+            return;
+        }
+        self.shutting_down = true;
+        {
+            let mut m = lock(&self.mixer);
+            m.stopped = true;
+            m.bgm_fade.fade_type = FADE_NONE;
+            m.bgm_ended = false;
+            m.music = None;
+            m.generation = m.generation.wrapping_add(1);
+            m.stop_midi();
+        }
+        if let Some(stream) = self.stream.as_mut() {
+            stream.shutdown();
+        }
+        self.stream = None;
+        self.started = false;
+    }
+
     pub fn ensure_started(&mut self) {
-        if !self.started {
+        if !self.started && !self.shutting_down {
             self.open();
         }
     }
 
     fn reopen_if_lost(&mut self, now: std::time::Instant) {
         if self.no_audio
+            || self.shutting_down
             || !self.started
             || (self.stream.is_some() && !self.lost.load(Ordering::Relaxed))
             || self.retry_at.is_some_and(|t| now < t)
@@ -837,8 +863,10 @@ impl Audio {
     }
 
     fn open(&mut self) {
-        if self.no_audio {
-            self.started = true;
+        if self.no_audio || self.shutting_down {
+            if self.no_audio {
+                self.started = true;
+            }
             return;
         }
         self.lost.store(false, Ordering::Relaxed);
@@ -852,18 +880,40 @@ impl Audio {
     }
 }
 
-trait OutputStream {}
+impl Drop for Audio {
+    fn drop(&mut self) {
+        self.shutdown();
+    }
+}
+
+trait OutputStream: Send {
+    /// Stop the producer thread and flush pending audio before dropping.
+    fn shutdown(&mut self) {}
+}
 struct PulseStream {
     stop: Arc<AtomicBool>,
+    graceful: Arc<AtomicBool>,
     handle: Option<std::thread::JoinHandle<()>>,
 }
-impl OutputStream for PulseStream {}
-impl Drop for PulseStream {
-    fn drop(&mut self) {
+impl PulseStream {
+    fn finish(&mut self, graceful: bool) {
+        if graceful {
+            self.graceful.store(true, Ordering::Release);
+        }
         self.stop.store(true, Ordering::Release);
         if let Some(h) = self.handle.take() {
             let _ = h.join();
         }
+    }
+}
+impl OutputStream for PulseStream {
+    fn shutdown(&mut self) {
+        self.finish(true);
+    }
+}
+impl Drop for PulseStream {
+    fn drop(&mut self) {
+        self.finish(false);
     }
 }
 
@@ -888,16 +938,21 @@ fn open_stream(mixer: Arc<Mutex<Mixer>>, lost: Arc<AtomicBool>) -> Result<Box<dy
         .map_err(|e| anyhow::anyhow!("oxisound-pulse open: {e}"))?;
     lock(&mixer).out_rate = f64::from(rate);
     let stop = Arc::new(AtomicBool::new(false));
+    let graceful = Arc::new(AtomicBool::new(false));
     let thread_stop = stop.clone();
+    let thread_graceful = graceful.clone();
     let handle = std::thread::Builder::new()
         .name("th09-audio".to_owned())
         .spawn(move || {
             let mut buf = vec![0.0f32; chunk_frames * channels];
-            while !thread_stop.load(Ordering::Acquire) {
+            'audio: loop {
+                if thread_stop.load(Ordering::Acquire) {
+                    break;
+                }
                 render_guarded(&mixer, &mut buf, channels);
                 loop {
                     if thread_stop.load(Ordering::Acquire) {
-                        return;
+                        break 'audio;
                     }
                     match stream.write(&buf) {
                         Ok(()) => break,
@@ -905,14 +960,34 @@ fn open_stream(mixer: Arc<Mutex<Mixer>>, lost: Arc<AtomicBool>) -> Result<Box<dy
                         Err(e) => {
                             log::warn!("audio error: {e}");
                             lost.store(true, Ordering::Relaxed);
-                            return;
+                            break 'audio;
                         }
                     }
                 }
             }
+            if thread_graceful.load(Ordering::Acquire) {
+                if let Err(e) = stream.discard_buffered() {
+                    log::debug!("audio shutdown discard: {e}");
+                }
+                // Dropping the stream queues DELETE_PLAYBACK_STREAM while the
+                // connection is still alive. A round-trip makes the reactor
+                // write that delete before we park the connection.
+                drop(stream);
+                let _ = device.server_info();
+                // oxisound-pulse 0.2.1 shuts its socket down in
+                // PulseConnection::drop, which the pulseaudio reactor reports as
+                // `Reactor error: Client disconnected`. Keep the idle
+                // connection alive until process exit instead of emitting that
+                // spurious error during graceful shutdown.
+                std::mem::forget(device);
+            }
         })?;
     log::info!("audio: oxisound-pulse {rate} Hz × {channels}, chunk {chunk_frames} frames");
-    Ok(Box::new(PulseStream { stop, handle: Some(handle) }))
+    Ok(Box::new(PulseStream {
+        stop,
+        graceful,
+        handle: Some(handle),
+    }))
 }
 
 // Keep the unused `Frame` alias visible to future BGM samplers/tests.
@@ -1066,6 +1141,54 @@ mod tests {
         assert_eq!(db_gain(0), 1.0);
         assert_eq!(db_gain(DSBVOLUME_MIN), 0.0);
         assert!((db_gain(-2000) - 0.1).abs() < 1e-5);
+    }
+
+    #[test]
+    fn audio_shutdown_stops_mixer_and_output_stream() {
+        struct RecordingStream {
+            shutdown: Arc<AtomicBool>,
+            dropped: Arc<AtomicBool>,
+        }
+        impl OutputStream for RecordingStream {
+            fn shutdown(&mut self) {
+                self.shutdown.store(true, Ordering::SeqCst);
+            }
+        }
+        impl Drop for RecordingStream {
+            fn drop(&mut self) {
+                self.dropped.store(true, Ordering::SeqCst);
+            }
+        }
+
+        let mut audio = Audio::new(AudioConfig { no_audio: true });
+        let shutdown = Arc::new(AtomicBool::new(false));
+        let dropped = Arc::new(AtomicBool::new(false));
+        audio.started = true;
+        audio.stream = Some(Box::new(RecordingStream {
+            shutdown: shutdown.clone(),
+            dropped: dropped.clone(),
+        }));
+        {
+            let mut m = lock(&audio.mixer);
+            m.stopped = false;
+            m.bgm_fade.fade_out(1.0);
+            m.bgm_fade_accum = 3.0;
+        }
+        audio.shutdown();
+        assert!(shutdown.load(Ordering::SeqCst));
+        assert!(dropped.load(Ordering::SeqCst));
+        assert!(audio.stream.is_none());
+        {
+            let m = lock(&audio.mixer);
+            assert!(m.stopped);
+            assert_eq!(m.bgm_fade.fade_type, FADE_NONE);
+            assert!(m.music.is_none());
+            assert!(m.midi.is_none());
+        }
+        // Shutdown is idempotent and does not reopen the output.
+        audio.shutdown();
+        audio.ensure_started();
+        assert!(audio.stream.is_none());
     }
 
     #[test]

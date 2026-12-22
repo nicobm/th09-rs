@@ -37,6 +37,7 @@ replay_runtime_playback	headless	test:src/core/replay_runtime.rs::playback_resto
 screen_effect_chain	headless	test:src/core/screen_effect.rs::fade_hold_release_and_arcade_pulse	Screen effect hold release and arcade pulse progression
 audio_mixer_render	headless	test:src/audio/audio.rs::wav_parse_and_mixer_render	WAV parse and pure-Rust mixer render
 cli_verify_install	headless	test:tools/cli.rs::verify_reports_checksums_and_never_writes_to_the_install_destination	Headless verify/install contract and destination safety
+cli_reinstall_overwrite	headless	test:tools/cli.rs::reinstall_overwrites_stale_installed_binary	Reinstall replaces an existing installed binary with the current build
 live_title_fade	live-assets	example:tools/verify_gameplay.rs::live_title_fade	Live binary TH09_SHOT=10/100 real title fade delta plus non-blank/color checks
 live_menu_options_navigation	live-assets	example:tools/verify_gameplay.rs::live_menu_options_navigation	Scripted title navigation to Options and cursor-down frame delta
 live_stage1_gameplay	live-assets	example:tools/verify_gameplay.rs::live_stage1_gameplay	Scripted Story start to real stage frame; non-blank and title delta
@@ -44,4 +45,4 @@ live_front_dialogue	live-assets	example:tools/verify_gameplay.rs::live_front_dia
 live_hud_and_result_transition	live-assets	example:tools/verify_gameplay.rs::live_hud_and_result_transition	Real FrontSide HUD draw, final-life death, FrontManager transition/result bonus/menu
 live_replay_playback	live-assets	example:tools/verify_gameplay.rs::live_replay_playback	Real demorpy0.rpy stage header restore and 120-frame input/FPS playback
 live_ending_playback	live-assets	example:tools/verify_gameplay.rs::live_ending_playback	All 14 real endXX.end scripts load, draw text/staff, finish and emit music/fade events
-live_audio_output	live-assets	example:tools/verify_gameplay.rs::live_audio_output	Live PulseAudio stream start, real title/stage BGM prebuffer, SOUND_SELECT/PAUSE trace and 19 thbgm tracks
+live_audio_output	live-assets	example:tools/verify_gameplay.rs::live_audio_output	Live PulseAudio stream start, real title/stage BGM prebuffer, SOUND_SELECT/PAUSE trace, clean shutdown and 19 thbgm tracks

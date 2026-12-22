@@ -39,6 +39,8 @@ ZunTimer clocks	timer	test:src/core/timer.rs::tick_and_increment	Tick/increment/
 GameErrorContext message buffer	ui	test:src/logging.rs::game_error_context_log_fatal_limit_reset_and_flush	Bounded log/fatal accumulation, reset, limit and file flush
 ZunMemory allocation handles	engine	test:src/zun_memory.rs::alloc_free_reuses_slots_and_tracks_registry_flags	Safe allocation slots, free reuse and AddToRegistry handle behavior
 SoundManager volume and fade state	audio	test:src/audio/audio.rs::streaming_fade_state_machine_matches_native_steps	BGM/SFX volume curves and 60 Hz streaming fade state transitions
+Audio output graceful shutdown	audio	test:src/audio/audio.rs::audio_shutdown_stops_mixer_and_output_stream	Mixer/output stream shutdown stops playback and joins the producer before exit
+Installer binary overwrite	cli	test:tools/cli.rs::reinstall_overwrites_stale_installed_binary	Reinstall replaces a stale installed th09 binary with the freshly built executable
 Wave/PCM streaming ring	audio	test:src/audio/bgm.rs::pcm_writer_stops_on_callback_and_reports_underrun	PCM block publication, callback stop and underrun reporting
 SampleNetworkInput polling	input	test:src/core/game.rs::sample_network_input_gates_keyboard_and_polls_controllers	Window-active keyboard gating, per-side controller polling and live edges
 SupervisorNetwork IP.txt configuration	engine	test:src/core/supervisor_network.rs::config_parser_handles_keys_values_whitespace_and_comments	IPAddress/Port/Sync/Side keys, whitespace, comments and defaults

@@ -1060,6 +1060,40 @@ mod tests {
     }
 
     #[test]
+    fn reinstall_overwrites_existing_installed_binary() {
+        let root = TestDir::new("replace-binary");
+        let source = make_source(
+            root.path(),
+            &[("th09.dat", b"main"), ("thbgm.dat", b"bgm")],
+        );
+        let paths = install_paths(&root.path().join("home"));
+        let first_binary = root.path().join("first-th09");
+        write(&first_binary, b"older-installed-binary");
+        install_from_source_at(&source, &paths, &first_binary).unwrap();
+        assert_eq!(
+            fs::read(&paths.bin_path).unwrap(),
+            b"older-installed-binary"
+        );
+
+        let second_binary = root.path().join("second-th09");
+        write(&second_binary, b"freshly-built-binary-v2");
+        let report = install_from_source_at(&source, &paths, &second_binary).unwrap();
+        assert_eq!(
+            fs::read(&paths.bin_path).unwrap(),
+            b"freshly-built-binary-v2"
+        );
+        assert_eq!(report.binary.sha256, sha256(b"freshly-built-binary-v2"));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(
+                fs::metadata(&paths.bin_path).unwrap().permissions().mode() & 0o777,
+                0o755
+            );
+        }
+    }
+
+    #[test]
     fn installing_the_running_binary_does_not_overwrite_it() {
         let root = TestDir::new("same-binary");
         let source = make_source(

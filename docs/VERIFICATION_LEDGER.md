@@ -125,13 +125,13 @@ diagnostic; do not copy its output by hand into these tables.
 
 | Metric | Covered | Required | Coverage |
 | :--- | ---: | ---: | ---: |
-| Golden format / pipeline checks | 72 | 72 | 100.00% |
-| Headless scenarios | 38 | 38 | 100.00% |
+| Golden format / pipeline checks | 74 | 74 | 100.00% |
+| Headless scenarios | 39 | 39 | 100.00% |
 | Live-asset scenarios | 8 | 8 | 100.00% |
-| All required scenarios | 46 | 46 | 100.00% |
+| All required scenarios | 47 | 47 | 100.00% |
 | Engineering guardrails | 3 | 3 | 100.00% |
 
-Detected Rust `#[test]` functions: 332.
+Detected Rust `#[test]` functions: 335.
 
 ### Engineering guardrails
 
@@ -187,6 +187,8 @@ Guardrails passing: 3 / 3 (100.00%).
 | GameErrorContext message buffer | ui | `test:src/logging.rs::game_error_context_log_fatal_limit_reset_and_flush` | covered | Bounded log/fatal accumulation, reset, limit and file flush |
 | ZunMemory allocation handles | engine | `test:src/zun_memory.rs::alloc_free_reuses_slots_and_tracks_registry_flags` | covered | Safe allocation slots, free reuse and AddToRegistry handle behavior |
 | SoundManager volume and fade state | audio | `test:src/audio/audio.rs::streaming_fade_state_machine_matches_native_steps` | covered | BGM/SFX volume curves and 60 Hz streaming fade state transitions |
+| Audio output graceful shutdown | audio | `test:src/audio/audio.rs::audio_shutdown_stops_mixer_and_output_stream` | covered | Mixer/output stream shutdown stops playback and joins the producer before exit |
+| Installer binary overwrite | cli | `test:tools/cli.rs::reinstall_overwrites_stale_installed_binary` | covered | Reinstall replaces a stale installed th09 binary with the freshly built executable |
 | Wave/PCM streaming ring | audio | `test:src/audio/bgm.rs::pcm_writer_stops_on_callback_and_reports_underrun` | covered | PCM block publication, callback stop and underrun reporting |
 | SampleNetworkInput polling | input | `test:src/core/game.rs::sample_network_input_gates_keyboard_and_polls_controllers` | covered | Window-active keyboard gating, per-side controller polling and live edges |
 | SupervisorNetwork IP.txt configuration | engine | `test:src/core/supervisor_network.rs::config_parser_handles_keys_values_whitespace_and_comments` | covered | IPAddress/Port/Sync/Side keys, whitespace, comments and defaults |
@@ -262,6 +264,7 @@ Guardrails passing: 3 / 3 (100.00%).
 | screen_effect_chain | headless | `test:src/core/screen_effect.rs::fade_hold_release_and_arcade_pulse` | covered | Screen effect hold release and arcade pulse progression |
 | audio_mixer_render | headless | `test:src/audio/audio.rs::wav_parse_and_mixer_render` | covered | WAV parse and pure-Rust mixer render |
 | cli_verify_install | headless | `test:tools/cli.rs::verify_reports_checksums_and_never_writes_to_the_install_destination` | covered | Headless verify/install contract and destination safety |
+| cli_reinstall_overwrite | headless | `test:tools/cli.rs::reinstall_overwrites_stale_installed_binary` | covered | Reinstall replaces an existing installed binary with the current build |
 | live_title_fade | live-assets | `example:tools/verify_gameplay.rs::live_title_fade` | covered | Live binary TH09_SHOT=10/100 real title fade delta plus non-blank/color checks |
 | live_menu_options_navigation | live-assets | `example:tools/verify_gameplay.rs::live_menu_options_navigation` | covered | Scripted title navigation to Options and cursor-down frame delta |
 | live_stage1_gameplay | live-assets | `example:tools/verify_gameplay.rs::live_stage1_gameplay` | covered | Scripted Story start to real stage frame; non-blank and title delta |
@@ -269,5 +272,5 @@ Guardrails passing: 3 / 3 (100.00%).
 | live_hud_and_result_transition | live-assets | `example:tools/verify_gameplay.rs::live_hud_and_result_transition` | covered | Real FrontSide HUD draw, final-life death, FrontManager transition/result bonus/menu |
 | live_replay_playback | live-assets | `example:tools/verify_gameplay.rs::live_replay_playback` | covered | Real demorpy0.rpy stage header restore and 120-frame input/FPS playback |
 | live_ending_playback | live-assets | `example:tools/verify_gameplay.rs::live_ending_playback` | covered | All 14 real endXX.end scripts load, draw text/staff, finish and emit music/fade events |
-| live_audio_output | live-assets | `example:tools/verify_gameplay.rs::live_audio_output` | covered | Live PulseAudio stream start, real title/stage BGM prebuffer, SOUND_SELECT/PAUSE trace and 19 thbgm tracks |
+| live_audio_output | live-assets | `example:tools/verify_gameplay.rs::live_audio_output` | covered | Live PulseAudio stream start, real title/stage BGM prebuffer, SOUND_SELECT/PAUSE trace, clean shutdown and 19 thbgm tracks |
 <!-- VERIFICATION-LEDGER:END -->
