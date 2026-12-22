@@ -305,7 +305,7 @@ impl MainMenu {
     /// `MainMenu::TitleSetupThread`: load the 14 help/card text VMs, the
     /// result-text sprites, and the initial title surface. Resources
     /// (`text.anm`, `title01.anm`, `resulttext.anm`) are loaded by the app.
-    pub fn setup_after_anm(&mut self, manager: &mut SpriteEngine, rng: &mut Rng) {
+    pub fn loading_thread(&mut self, manager: &mut SpriteEngine, rng: &mut Rng) {
         for i in 0..14 {
             let _ = manager.set_and_execute_script_idx(
                 TEXT_ANM_SLOT,
@@ -331,7 +331,7 @@ impl MainMenu {
         self.surface_name = "title/title00.png";
     }
 
-    pub fn change_current_screen(&mut self, screen: i32) {
+    pub fn set_state(&mut self, screen: i32) {
         self.previous_screen = self.current_screen;
         self.current_screen = screen;
         self.state_timer = 0;
@@ -755,7 +755,7 @@ impl MainMenu {
         if self.chain_state != 0 {
             return;
         }
-        self.ascii.reset_strings();
+        self.ascii.clear_strings();
         manager.draw_surface(0, rec);
         for (index, vm) in self.vms.iter_mut().enumerate() {
             if self.current_screen == TITLE_SCREEN_MODE_SELECT && index == 135 {
@@ -800,7 +800,7 @@ impl MainMenu {
         }
         manager.flush_vertex_buffer(rec);
         if !self.ascii.strings.is_empty() {
-            self.ascii.draw(manager, rec);
+            self.ascii.draw_strings(manager, rec);
         }
     }
 }
@@ -851,7 +851,7 @@ fn switch_start_menu(
                 }
                 if title.resume_state != 0 {
                     title.keyboard_selection = title.gm.replay_mode;
-                    title.change_current_screen(TITLE_SCREEN_MODE_SELECT);
+                    title.set_state(TITLE_SCREEN_MODE_SELECT);
                     manager.set_interrupt_array(&mut title.vms, 5);
                     return 1;
                 }
@@ -911,7 +911,7 @@ fn switch_start_menu(
             }
         }
         TITLE_SUBSCREEN_STATE_EXIT_TRANSITION if title.state_timer >= 30 => {
-            title.change_current_screen(TITLE_SCREEN_OPTIONS);
+            title.set_state(TITLE_SCREEN_OPTIONS);
             title.keyboard_selection = 0;
             title.config_snapshot = config.clone();
             return 1;
@@ -973,7 +973,7 @@ fn switch_start_menu_active(
                     if title.keyboard_selection >= 4 {
                         title.keyboard_selection = 2;
                     }
-                    title.change_current_screen(TITLE_SCREEN_DIFFICULTY_STORY);
+                    title.set_state(TITLE_SCREEN_DIFFICULTY_STORY);
                     manager.set_interrupt_array(&mut title.vms, 5);
                     title.gm.side0_life_setting = 10;
                     title.gm.side1_life_setting = 10;
@@ -985,7 +985,7 @@ fn switch_start_menu_active(
                         if title.keyboard_selection >= 4 {
                             title.keyboard_selection = 2;
                         }
-                        title.change_current_screen(TITLE_SCREEN_DIFFICULTY_EXTRA);
+                        title.set_state(TITLE_SCREEN_DIFFICULTY_EXTRA);
                         manager.set_interrupt_array(&mut title.vms, 5);
                         title.gm.side0_life_setting = 10;
                         title.gm.side1_life_setting = 10;
@@ -997,7 +997,7 @@ fn switch_start_menu_active(
                 TITLE_START_MENU_MATCH => {
                     title.play_se(events, SOUND_SELECT, 0);
                     title.keyboard_selection = title.gm.replay_mode;
-                    title.change_current_screen(TITLE_SCREEN_MODE_SELECT);
+                    title.set_state(TITLE_SCREEN_MODE_SELECT);
                     manager.set_interrupt_array(&mut title.vms, 5);
                     title.gm.side0_life_setting = 10;
                     title.gm.side1_life_setting = 10;
@@ -1005,7 +1005,7 @@ fn switch_start_menu_active(
                 }
                 TITLE_START_MENU_REPLAY => {
                     title.play_se(events, SOUND_SELECT, 0);
-                    title.change_current_screen(TITLE_SCREEN_REPLAY_MENU);
+                    title.set_state(TITLE_SCREEN_REPLAY_MENU);
                     manager.set_interrupt_array(&mut title.vms, 5);
                     if let Some(vm) = title
                         .current_help_text_vm
@@ -1017,7 +1017,7 @@ fn switch_start_menu_active(
                 }
                 TITLE_START_MENU_MUSIC_ROOM => {
                     title.play_se(events, SOUND_SELECT, 0);
-                    title.change_current_screen(TITLE_SCREEN_MUSIC_ROOM);
+                    title.set_state(TITLE_SCREEN_MUSIC_ROOM);
                     manager.set_interrupt_array(&mut title.vms, 5);
                     if let Some(vm) = title
                         .current_help_text_vm
@@ -1029,7 +1029,7 @@ fn switch_start_menu_active(
                 }
                 TITLE_START_MENU_PLAYER_DATA => {
                     title.play_se(events, SOUND_SELECT, 0);
-                    title.change_current_screen(TITLE_SCREEN_RESULT_VIEW);
+                    title.set_state(TITLE_SCREEN_RESULT_VIEW);
                     manager.set_interrupt_array(&mut title.vms, 5);
                     return Some(1);
                 }
@@ -1223,7 +1223,7 @@ fn switch_options_menu(
             }
             TITLE_OPTIONS_ITEM_KEY_CONFIG => {
                 title.keyboard_selection = 0;
-                title.change_current_screen(TITLE_SCREEN_KEY_CONFIG);
+                title.set_state(TITLE_SCREEN_KEY_CONFIG);
                 title.play_se(events, SOUND_SELECT, 0);
                 return 1;
             }
@@ -1267,7 +1267,7 @@ fn options_leave(
     events: &mut Vec<MainMenuEvent>,
 ) -> i32 {
     title.keyboard_selection = TITLE_START_MENU_OPTIONS;
-    title.change_current_screen(TITLE_SCREEN_START_MENU);
+    title.set_state(TITLE_SCREEN_START_MENU);
     let _ = switch_start_menu(title, manager, input, config, score, rng, rec, events);
     title.play_se(events, SOUND_BACK, 0);
     if title.config_snapshot.value_ad != config.value_ad
@@ -1883,7 +1883,7 @@ fn switch_difficulty_select(
                         vm.pending_interrupt = 9;
                     }
                     if title.resume_state == 1 {
-                        title.change_current_screen(TITLE_SCREEN_MATCH_CHARACTER_SELECT);
+                        title.set_state(TITLE_SCREEN_MATCH_CHARACTER_SELECT);
                         if title.gm.replay_mode == 0 {
                             title.update_screen8_mode0(manager, inputs, config, score, rng, events);
                         } else if (1..=3).contains(&title.gm.replay_mode) {
@@ -1910,7 +1910,7 @@ fn switch_difficulty_select(
                             vm.pending_interrupt = 10;
                         }
                         title.resume_state = 0;
-                        title.change_current_screen(TITLE_SCREEN_MATCH_CHARACTER_SELECT);
+                        title.set_state(TITLE_SCREEN_MATCH_CHARACTER_SELECT);
                         return 1;
                     }
                 }
@@ -1943,7 +1943,7 @@ fn switch_difficulty_select(
                 config.difficulty = title.keyboard_selection as u8;
                 title.play_se(events, SOUND_SELECT, 0);
                 if title.current_screen == TITLE_SCREEN_DIFFICULTY_MATCH {
-                    title.change_current_screen(TITLE_SCREEN_MATCH_CHARACTER_SELECT);
+                    title.set_state(TITLE_SCREEN_MATCH_CHARACTER_SELECT);
                     if title.gm.replay_mode == 0 {
                         title.update_screen8_mode0(manager, inputs, config, score, rng, events);
                     } else if (1..=3).contains(&title.gm.replay_mode) {
@@ -1963,9 +1963,9 @@ fn switch_difficulty_select(
                     return 1;
                 }
                 if title.current_screen == TITLE_SCREEN_DIFFICULTY_STORY {
-                    title.change_current_screen(TITLE_SCREEN_CHARACTER_STORY);
+                    title.set_state(TITLE_SCREEN_CHARACTER_STORY);
                 } else {
-                    title.change_current_screen(TITLE_SCREEN_CHARACTER_EXTRA);
+                    title.set_state(TITLE_SCREEN_CHARACTER_EXTRA);
                 }
                 title.on_update_character_select(
                     manager,
@@ -1987,7 +1987,7 @@ fn switch_difficulty_select(
                 title.play_se(events, SOUND_BACK, 0);
                 title.state_timer = 0;
                 if title.current_screen == TITLE_SCREEN_DIFFICULTY_MATCH {
-                    title.change_current_screen(TITLE_SCREEN_MODE_SELECT);
+                    title.set_state(TITLE_SCREEN_MODE_SELECT);
                     return 1;
                 }
                 manager.set_interrupt_array(&mut title.vms, 6);
@@ -1996,7 +1996,7 @@ fn switch_difficulty_select(
         }
         TITLE_SUBSCREEN_STATE_EXIT_TRANSITION if title.state_timer >= 20 => {
             let old_screen = title.current_screen;
-            title.change_current_screen(TITLE_SCREEN_START_MENU);
+            title.set_state(TITLE_SCREEN_START_MENU);
             title.keyboard_selection = if old_screen != TITLE_SCREEN_DIFFICULTY_STORY { 1 } else { 0 };
             return 1;
         }
@@ -2028,7 +2028,7 @@ fn switch_mode_select(
                 manager.set_interrupt_array(&mut title.vms, 11);
                 manager.execute_script_array(&mut title.vms, rng);
                 if title.resume_state != 0 {
-                    title.change_current_screen(TITLE_SCREEN_DIFFICULTY_MATCH);
+                    title.set_state(TITLE_SCREEN_DIFFICULTY_MATCH);
                     title.on_update_difficulty_select(
                         manager,
                         &crate::core::unsorted::input::InputStates::default(),
@@ -2063,7 +2063,7 @@ fn switch_mode_select(
             if input.word_06 & 0x1001 != 0 {
                 title.gm.replay_mode = title.keyboard_selection;
                 title.play_se(events, SOUND_SELECT, 0);
-                title.change_current_screen(TITLE_SCREEN_DIFFICULTY_MATCH);
+                title.set_state(TITLE_SCREEN_DIFFICULTY_MATCH);
                 title.on_update_difficulty_select(
                     manager,
                     &crate::core::unsorted::input::InputStates::default(),
@@ -2088,7 +2088,7 @@ fn switch_mode_select(
             }
         }
         TITLE_SUBSCREEN_STATE_EXIT_TRANSITION if title.state_timer >= 20 => {
-            title.change_current_screen(TITLE_SCREEN_START_MENU);
+            title.set_state(TITLE_SCREEN_START_MENU);
             title.keyboard_selection = 2;
             return 1;
         }
@@ -2324,11 +2324,11 @@ fn switch_character_select(
                 title.state_timer = 0;
                 title.gm.sides[0].character_id = character;
                 if title.current_screen == TITLE_SCREEN_CHARACTER_STORY {
-                    title.change_current_screen(TITLE_SCREEN_DIFFICULTY_STORY);
+                    title.set_state(TITLE_SCREEN_DIFFICULTY_STORY);
                 } else if title.current_screen == TITLE_SCREEN_CHARACTER_EXTRA {
-                    title.change_current_screen(TITLE_SCREEN_DIFFICULTY_EXTRA);
+                    title.set_state(TITLE_SCREEN_DIFFICULTY_EXTRA);
                 } else {
-                    title.change_current_screen(TITLE_SCREEN_DIFFICULTY_MATCH);
+                    title.set_state(TITLE_SCREEN_DIFFICULTY_MATCH);
                 }
                 return 1;
             }
@@ -2825,7 +2825,7 @@ fn switch_screen8_mode0(
                 title.gm.side0_life_setting = title.side0_character_setting;
                 title.gm.side1_life_setting = title.side1_character_setting;
                 title.play_se(events, SOUND_SELECT, 0);
-                title.change_current_screen(TITLE_SCREEN_STAGE_SELECT);
+                title.set_state(TITLE_SCREEN_STAGE_SELECT);
                 title.update_screen16(manager, inputs, config, score, rng, events);
                 return 1;
             }
@@ -2838,11 +2838,11 @@ fn switch_screen8_mode0(
                 title.gm.sides[0].character_id = characters[0];
                 title.gm.sides[1].character_id = characters[1];
                 if title.current_screen == TITLE_SCREEN_CHARACTER_STORY {
-                    title.change_current_screen(TITLE_SCREEN_DIFFICULTY_STORY);
+                    title.set_state(TITLE_SCREEN_DIFFICULTY_STORY);
                 } else if title.current_screen == TITLE_SCREEN_CHARACTER_EXTRA {
-                    title.change_current_screen(TITLE_SCREEN_DIFFICULTY_EXTRA);
+                    title.set_state(TITLE_SCREEN_DIFFICULTY_EXTRA);
                 } else {
-                    title.change_current_screen(TITLE_SCREEN_DIFFICULTY_MATCH);
+                    title.set_state(TITLE_SCREEN_DIFFICULTY_MATCH);
                 }
                 return 1;
             }
@@ -3258,7 +3258,7 @@ fn switch_screen8_mode123(
                 title.gm.side0_life_setting = title.side0_character_setting;
                 title.gm.side1_life_setting = title.side1_character_setting;
                 title.play_se(events, SOUND_SELECT, 0);
-                title.change_current_screen(TITLE_SCREEN_STAGE_SELECT);
+                title.set_state(TITLE_SCREEN_STAGE_SELECT);
                 title.update_screen16(manager, inputs, config, score, rng, events);
                 return 1;
             }
@@ -3270,11 +3270,11 @@ fn switch_screen8_mode123(
                 title.gm.sides[0].character_id = characters[0];
                 title.gm.sides[1].character_id = characters[1];
                 if title.current_screen == TITLE_SCREEN_CHARACTER_STORY {
-                    title.change_current_screen(TITLE_SCREEN_DIFFICULTY_STORY);
+                    title.set_state(TITLE_SCREEN_DIFFICULTY_STORY);
                 } else if title.current_screen == TITLE_SCREEN_CHARACTER_EXTRA {
-                    title.change_current_screen(TITLE_SCREEN_DIFFICULTY_EXTRA);
+                    title.set_state(TITLE_SCREEN_DIFFICULTY_EXTRA);
                 } else {
-                    title.change_current_screen(TITLE_SCREEN_DIFFICULTY_MATCH);
+                    title.set_state(TITLE_SCREEN_DIFFICULTY_MATCH);
                 }
                 return 1;
             }
@@ -3455,7 +3455,7 @@ fn switch_screen16(
             if input.word_06 & 0x000A != 0 {
                 title.play_se(events, SOUND_BACK, 0);
                 title.state_timer = 0;
-                title.change_current_screen(TITLE_SCREEN_MATCH_CHARACTER_SELECT);
+                title.set_state(TITLE_SCREEN_MATCH_CHARACTER_SELECT);
                 if title.gm.replay_mode == 0 {
                     title.update_screen8_mode0(manager, inputs, config, score, rng, events);
                 } else if (1..=3).contains(&title.gm.replay_mode) {
@@ -3772,7 +3772,7 @@ fn switch_key_config(
         match title.keyboard_selection {
             9 => {
                 title.play_se(events, SOUND_BACK, 0);
-                title.change_current_screen(TITLE_SCREEN_OPTIONS);
+                title.set_state(TITLE_SCREEN_OPTIONS);
                 config.bindings = title.key_config_mapping;
                 title.keyboard_selection = TITLE_OPTIONS_ITEM_KEY_CONFIG;
                 return 1;
@@ -4037,7 +4037,7 @@ fn switch_music_room(
         if input.word_06 & 0x000A != 0 {
             title.play_se(events, SOUND_BACK, 0);
             title.state_timer = 0;
-            title.change_current_screen(TITLE_SCREEN_START_MENU);
+            title.set_state(TITLE_SCREEN_START_MENU);
             title.keyboard_selection = 5;
             return 1;
         }
@@ -4270,7 +4270,7 @@ fn switch_replay_menu(
             if input.word_06 & 0x000A != 0 {
                 title.play_se(events, SOUND_BACK, 0);
                 title.state_timer = 0;
-                title.change_current_screen(TITLE_SCREEN_START_MENU);
+                title.set_state(TITLE_SCREEN_START_MENU);
                 title.keyboard_selection = 3;
                 return 1;
             }
@@ -4519,7 +4519,7 @@ fn switch_result_view(
             if word & 0x000A != 0 {
                 title.play_se(events, SOUND_BACK, 0);
                 title.state_timer = 0;
-                title.change_current_screen(TITLE_SCREEN_START_MENU);
+                title.set_state(TITLE_SCREEN_START_MENU);
                 title.keyboard_selection = 4;
                 return 1;
             }
@@ -4553,7 +4553,7 @@ fn switch_result_name_entry(
                 manager.execute_script_array(&mut title.vms, rng);
                 if title.gm.game_mode == 2 {
                     title.state_timer = 0;
-                    title.change_current_screen(TITLE_SCREEN_REPLAY_SAVE);
+                    title.set_state(TITLE_SCREEN_REPLAY_SAVE);
                     return 1;
                 }
                 title.name_bank_index = title.gm.sides[0].character_id;
@@ -4636,7 +4636,7 @@ fn switch_result_name_entry(
                     events.push(MainMenuEvent::SaveScore(encoded));
                     title.play_se(events, SOUND_BACK, 0);
                     title.state_timer = 0;
-                    title.change_current_screen(TITLE_SCREEN_REPLAY_SAVE);
+                    title.set_state(TITLE_SCREEN_REPLAY_SAVE);
                     if slot < 5
                         && let Some(rec) = score.record_mut(
                             title.name_bank_index.clamp(0, 15) as usize,
@@ -4905,7 +4905,7 @@ fn switch_replay_save(
             if title.state_timer2 == 0 {
                 if title.gm.flags & 0x2000 != 0 {
                     title.state_timer = 0;
-                    title.change_current_screen(TITLE_SCREEN_START_MENU);
+                    title.set_state(TITLE_SCREEN_START_MENU);
                     title.keyboard_selection = 0;
                     return 1;
                 }
@@ -4947,7 +4947,7 @@ fn switch_replay_save(
                 } else {
                     title.play_se(events, SOUND_BACK, 0);
                     title.state_timer = 0;
-                    title.change_current_screen(TITLE_SCREEN_START_MENU);
+                    title.set_state(TITLE_SCREEN_START_MENU);
                     title.keyboard_selection = 0;
                     if let Some(rec) = score.record(
                         title.name_bank_index.clamp(0, 15) as usize,
@@ -4964,7 +4964,7 @@ fn switch_replay_save(
                 if cancel {
                     title.play_se(events, SOUND_BACK, 0);
                     title.state_timer = 0;
-                    title.change_current_screen(TITLE_SCREEN_START_MENU);
+                    title.set_state(TITLE_SCREEN_START_MENU);
                     title.keyboard_selection = 0;
                     if let Some(rec) = score.record(
                         title.name_bank_index.clamp(0, 15) as usize,
@@ -5060,7 +5060,7 @@ fn switch_replay_save(
                         name: title.replay_name,
                     });
                     title.state_timer = 0;
-                    title.change_current_screen(TITLE_SCREEN_START_MENU);
+                    title.set_state(TITLE_SCREEN_START_MENU);
                     title.keyboard_selection = 0;
                     score.last_name.name = title.replay_name;
                     early = true;

@@ -159,7 +159,7 @@ async fn load(
         .load_surface(0, "title/title00.png", &title_bytes, &mut rec)
         .map_err(|e| anyhow::anyhow!("load title surface: {e:#}"))?;
     let mut title = MainMenu::new();
-    title.setup_after_anm(&mut manager, &mut session.rng);
+    title.loading_thread(&mut manager, &mut session.rng);
     title.loaded_surface = Some("title/title00.png");
     match data.read("sprt/musiccmt.txt") {
         Ok(bytes) => {
@@ -861,7 +861,7 @@ fn reset_to_title(r: &mut Running) {
     if let Some(record) = result_record {
         r.title.set_result_score_record(record);
     }
-    r.title.setup_after_anm(&mut r.manager, &mut r.session.rng);
+    r.title.loading_thread(&mut r.manager, &mut r.session.rng);
     r.title_effects = ScreenEffectManager::new();
     r.title_effects.register(
         ScreenEffectKind::FullFadeIn,

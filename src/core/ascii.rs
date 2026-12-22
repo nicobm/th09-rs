@@ -930,14 +930,14 @@ impl AsciiText {
                 std::array::from_fn(|_| AsciiPopup::default())
             }),
         };
-        a.reset();
+        a.initialize();
         a
     }
 
     /// `AsciiText::Reset`: clear queues/VMs/menu and popup state and
     /// restore defaults. Sprite initialization is applied by
-    /// [`Self::reset_with_anm`] when the `ascii.anm` slot is available.
-    pub fn reset(&mut self) {
+    /// [`Self::initialize_with_anm`] when the `ascii.anm` slot is available.
+    pub fn initialize(&mut self) {
         self.large_text = Sprite::default();
         self.small_score_text = Sprite::default();
         self.popup_text = Sprite::default();
@@ -962,13 +962,13 @@ impl AsciiText {
         self.large_text.flags |= F_ANCHOR_MASK;
         self.small_score_text.flags |= F_ANCHOR_MASK;
         self.popup_text.flags |= F_ANCHOR_MASK;
-        self.set_space_width(9);
+        self.set_glyph_width(9);
     }
 
     /// `AsciiText::Reset` sprite setup: `InitializeAndSetSprite` for the
     /// score text (sprite 97) and large text (sprite 32) from `ascii.anm`.
-    pub fn reset_with_anm(&mut self, anm: &mut SpriteEngine) {
-        self.reset();
+    pub fn initialize_with_anm(&mut self, anm: &mut SpriteEngine) {
+        self.initialize();
         self.large_text.flags |= F_ANCHOR_MASK;
         self.small_score_text.flags |= F_ANCHOR_MASK;
         self.popup_text.flags |= F_ANCHOR_MASK;
@@ -980,7 +980,7 @@ impl AsciiText {
         self.reset_field_8294 = 0;
         self.reset_field_829c = 0;
         self.is_selected = 0;
-        self.set_space_width(9);
+        self.set_glyph_width(9);
     }
 
     /// `AsciiText::AddedCallback`: verify `ascii.anm` is loaded and reset
@@ -989,7 +989,7 @@ impl AsciiText {
         if !anm.has_anm(ASCII_ANM_SLOT) {
             return -1;
         }
-        self.reset_with_anm(anm);
+        self.initialize_with_anm(anm);
         0
     }
 
@@ -999,7 +999,7 @@ impl AsciiText {
         anm.release_anm(CAPTURE_ANM_SLOT);
     }
 
-    pub fn set_space_width(&mut self, space_width: i32) {
+    pub fn set_glyph_width(&mut self, space_width: i32) {
         self.space_width = space_width as f32;
     }
 
@@ -1042,7 +1042,7 @@ impl AsciiText {
 
     /// `AsciiText::CreateScorePopup`: append digits into one of the two
     /// 100-entry rolling popup banks.
-    pub fn create_score_popup(
+    pub fn add_popup(
         &mut self,
         player_index: usize,
         position: Float3,
@@ -1087,7 +1087,7 @@ impl AsciiText {
         self.next_score_popup_index += 1;
     }
 
-    pub fn reset_strings(&mut self) {
+    pub fn clear_strings(&mut self) {
         self.strings.clear();
     }
 
@@ -1098,7 +1098,7 @@ impl AsciiText {
 
     /// `AsciiText::AddFormatText`: format into the fixed stack buffer and
     /// forward to `AddString`.
-    pub fn add_format_text(&mut self, position: Float3, args: std::fmt::Arguments<'_>) {
+    pub fn add_format(&mut self, position: Float3, args: std::fmt::Arguments<'_>) {
         let text = args.to_string();
         self.add_string(position, &text);
     }
@@ -1205,7 +1205,7 @@ impl AsciiText {
     /// `AsciiText::DrawStrings`: newline advances y by `14 * scaleY` and
     /// resets x; space advances by `spaceWidth * scaleX`; glyphs advance x by
     /// the same scaled space width after drawing.
-    pub fn draw(&self, manager: &SpriteEngine, rec: &mut Recorder) {
+    pub fn draw_strings(&self, manager: &SpriteEngine, rec: &mut Recorder) {
         for s in &self.strings {
             let mut pos = s.position;
             let space = self.space_width * s.scale_x;
@@ -1227,7 +1227,7 @@ impl AsciiText {
 
     /// `AsciiText::OnDrawHighPrio` / `OnDrawHighPrioImpl`: draw both
     /// score-popup banks, one per gameplay viewport.
-    pub fn draw_high_prio(
+    pub fn on_draw(
         &mut self,
         anm: &mut SpriteEngine,
         gm: &GameManager,
@@ -1292,7 +1292,7 @@ impl AsciiText {
 
     /// `AsciiText::OnDrawLowPrio`: draw queued strings, reset the queue,
     /// then draw the pause, game-over and retry menu overlays.
-    pub fn draw_low_prio(
+    pub fn on_draw2(
         &mut self,
         gm: &GameManager,
         anm: &SpriteEngine,
@@ -1300,8 +1300,8 @@ impl AsciiText {
         rec: &mut Recorder,
     ) {
         rec.set_viewport(FULLSCREEN);
-        self.draw(anm, rec);
-        self.reset_strings();
+        self.draw_strings(anm, rec);
+        self.clear_strings();
         self.pause_menu.on_draw(gm, anm, rec);
         self.menu_state_97c8.on_draw(gm, anm, volatile_flags, rec);
         self.menu_state_a7a8.on_draw(gm, anm, rec);
@@ -1392,15 +1392,15 @@ mod tests {
         assert_eq!(ascii.space_width, 9.0);
 
         ascii.set_scale(2.0, 0.5);
-        ascii.set_space_width(12);
+        ascii.set_glyph_width(12);
         assert_eq!((ascii.scale_x, ascii.scale_y), (2.0, 0.5));
         assert_eq!(ascii.space_width, 12.0);
         ascii.set_alpha(0x1234);
         assert_eq!(ascii.color, 0x34FF_FFFF);
         ascii.color = COLOR_WHITE;
-        ascii.add_format_text(Float3::new(1.0, 2.0, 0.0), format_args!("{:4}", 7));
+        ascii.add_format(Float3::new(1.0, 2.0, 0.0), format_args!("{:4}", 7));
         assert_eq!(ascii.strings[0].text, b"   7");
-        ascii.reset_strings();
+        ascii.clear_strings();
 
         ascii.set_boss_marker_state(2, 7);
         ascii.set_boss_marker_interrupt(1, 3);
@@ -1418,7 +1418,7 @@ mod tests {
         assert_eq!(ascii.strings[0].color, COLOR_WHITE);
         assert_eq!(ascii.strings[0].scale_x, 2.0);
 
-        ascii.reset_strings();
+        ascii.clear_strings();
         assert!(ascii.strings.is_empty());
         anm.install_test_file(CAPTURE_ANM_SLOT, test_file());
         ascii.deleted_callback(&mut anm);
@@ -1432,7 +1432,7 @@ mod tests {
         let mut ascii = AsciiText::new();
         assert_eq!(ascii.added_callback(&mut anm), 0);
 
-        ascii.create_score_popup(0, Float3::new(20.0, 30.0, 0.0), 12345, 0xFFFF_FF00);
+        ascii.add_popup(0, Float3::new(20.0, 30.0, 0.0), 12345, 0xFFFF_FF00);
         let popup = &ascii.score_popups[0][0];
         assert!(popup.in_use);
         assert_eq!(popup.character_count, 5);
@@ -1440,19 +1440,19 @@ mod tests {
         assert_eq!(popup.color, 0xFFFF_FF00);
         assert_eq!(popup.position, Float3::new(20.0, 30.0, 0.0));
 
-        ascii.create_score_popup(0, Float3::new(1.0, 2.0, 0.0), 0, 0xFFFF_FFFF);
+        ascii.add_popup(0, Float3::new(1.0, 2.0, 0.0), 0, 0xFFFF_FFFF);
         assert_eq!(ascii.score_popups[0][1].character_count, 1);
         assert_eq!(ascii.score_popups[0][1].text[0], 0);
 
-        ascii.create_score_popup(0, Float3::new(3.0, 4.0, 0.0), -5, 0xFFFF_FFFF);
+        ascii.add_popup(0, Float3::new(3.0, 4.0, 0.0), -5, 0xFFFF_FFFF);
         assert_eq!(ascii.score_popups[0][2].character_count, 1);
         assert_eq!(ascii.score_popups[0][2].text[0], 10);
 
         // Rolling write index wraps after 100 records.
         ascii.next_score_popup_index = 99;
-        ascii.create_score_popup(1, Float3::new(0.0, 0.0, 0.0), 7, 0xFFFF_FFFF);
+        ascii.add_popup(1, Float3::new(0.0, 0.0, 0.0), 7, 0xFFFF_FFFF);
         assert_eq!(ascii.next_score_popup_index, 100);
-        ascii.create_score_popup(1, Float3::new(0.0, 0.0, 0.0), 8, 0xFFFF_FFFF);
+        ascii.add_popup(1, Float3::new(0.0, 0.0, 0.0), 8, 0xFFFF_FFFF);
         assert_eq!(ascii.next_score_popup_index, 1);
         assert_eq!(ascii.score_popups[1][0].character_count, 1);
         assert_eq!(ascii.score_popups[1][0].text[0], 8);
@@ -1512,16 +1512,16 @@ mod tests {
 
         // Draw high-priority bank computes alpha from player distance and
         // transforms each digit position through TransformPopupX/Y.
-        ascii.reset();
+        ascii.initialize();
         let _ = ascii.added_callback(&mut anm);
-        ascii.create_score_popup(0, Float3::new(10.0, 20.0, 0.0), 42, 0xFFFF_FF00);
+        ascii.add_popup(0, Float3::new(10.0, 20.0, 0.0), 42, 0xFFFF_FF00);
         let players = [Float3::new(10.0, 20.0, 0.0), Float3::new(0.0, 0.0, 0.0)];
         let origins = [
             PlayerRenderOrigin { x: 16, y: 16 },
             PlayerRenderOrigin { x: 336, y: 16 },
         ];
         let mut rec = crate::out::drawlist::Recorder::new();
-        ascii.draw_high_prio(&mut anm, &gm, &players, origins, &mut rec);
+        ascii.on_draw(&mut anm, &gm, &players, origins, &mut rec);
         assert_eq!(ascii.small_score_text.color1, [0x00, 0xFF, 0xFF, 80]);
         // Two digits start at transform(10 - 2*4) = 162 and advance 8 each;
         // the cursor ends two advances later at 178.
@@ -1530,7 +1530,7 @@ mod tests {
 
         let players_far = [Float3::new(110.0, 20.0, 0.0), Float3::new(0.0, 0.0, 0.0)];
         let mut rec = crate::out::drawlist::Recorder::new();
-        ascii.draw_high_prio(&mut anm, &gm, &players_far, origins, &mut rec);
+        ascii.on_draw(&mut anm, &gm, &players_far, origins, &mut rec);
         assert_eq!(ascii.small_score_text.color1[3], 208);
     }
 
@@ -1906,7 +1906,7 @@ mod tests {
         gm.sides[0].runtime.value0c = 10;
         gm.sides[1].runtime.value04 = 700;
         gm.sides[1].runtime.value0c = 20;
-        ascii.reset();
+        ascii.initialize();
         let _ = ascii.added_callback(&mut anm);
         for _ in 0..5 {
             let mut events = Vec::new();
@@ -2195,13 +2195,13 @@ mod tests {
         gm.menu_state_a7a8_active = 1;
         gm.in_game_menu = 1;
         let mut rec = crate::out::drawlist::Recorder::new();
-        ascii.draw_low_prio(&gm, &anm, 0, &mut rec);
+        ascii.on_draw2(&gm, &anm, 0, &mut rec);
         let positions = [Float3::default(); 2];
         let origins = [
             PlayerRenderOrigin { x: 16, y: 16 },
             PlayerRenderOrigin { x: 336, y: 16 },
         ];
-        ascii.draw_high_prio(&mut anm, &gm, &positions, origins, &mut rec);
+        ascii.on_draw(&mut anm, &gm, &positions, origins, &mut rec);
     }
 
     #[test]

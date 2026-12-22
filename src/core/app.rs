@@ -2490,7 +2490,7 @@ mod tests {
             self.draw_calls.push("draw_strings".into());
         }
         fn ascii_reset_strings(&mut self) {
-            self.draw_calls.push("reset_strings".into());
+            self.draw_calls.push("clear_strings".into());
         }
         fn ascii_add_fps_string(&mut self, _position: [f32; 3], text: &str) {
             self.fps_texts.push(text.to_owned());

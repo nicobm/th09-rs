@@ -467,7 +467,7 @@ impl Gameplay {
         self.gm.menu_state_97c8_active = 0;
         self.gm.menu_state_a7a8_active = 0;
         self.gm.value_380 = 0;
-        self.ascii.reset_with_anm(&mut self.anm);
+        self.ascii.initialize_with_anm(&mut self.anm);
         self.front_manager
             .initialize_message_runtime(&self.gm, &mut self.anm, rng);
         self.ex_attack.reset();
@@ -477,7 +477,7 @@ impl Gameplay {
                 player.reset(&mut self.gm, rng);
             }
             if let Some(etama) = self.etamas.get_mut(side) {
-                etama.reset();
+                etama.initialize();
             }
             if let Some(effects) = self.effects.get_mut(side) {
                 effects.reset();
@@ -1455,7 +1455,7 @@ impl Gameplay {
                     value,
                     color,
                 } => {
-                    ascii.create_score_popup(popup_side.min(1), position, value, color);
+                    ascii.add_popup(popup_side.min(1), position, value, color);
                 }
                 PlayerEvent::OptionUpdateCallback { .. }
                 | PlayerEvent::DeactivateStateEffect { .. } => {}
@@ -2591,8 +2591,8 @@ impl Gameplay {
         self.draw_hud(rec);
         let player_positions = [self.players[0].position, self.players[1].position];
         self.ascii
-            .draw_low_prio(&self.gm, &self.anm, 0, rec);
-        self.ascii.draw_high_prio(
+            .on_draw2(&self.gm, &self.anm, 0, rec);
+        self.ascii.on_draw(
             &mut self.anm,
             &self.gm,
             &player_positions,
@@ -2785,7 +2785,7 @@ impl Gameplay {
             );
         }
         rec.set_viewport(crate::out::drawlist::FULLSCREEN);
-        self.ascii.reset_strings();
+        self.ascii.clear_strings();
         self.ascii.space_width = 9.0;
         self.front_manager.on_draw(
             &self.gm,

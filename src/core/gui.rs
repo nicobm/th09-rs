@@ -959,18 +959,18 @@ impl Gui {
                     let mut x = if self.transition_side == 0 { 224.0 } else { 544.0 };
                     let mut y = 226.0;
                     for value in self.result_values.iter().take(5) {
-                        ascii.add_format_text(Float3::new(x, y, 0.0), format_args!("{value:7}"));
+                        ascii.add_format(Float3::new(x, y, 0.0), format_args!("{value:7}"));
                         y += 16.0;
                     }
                     x -= 9.0;
                     if gm.stage_number == 8 {
-                        ascii.add_format_text(
+                        ascii.add_format(
                             Float3::new(x, y, 0.0),
                             format_args!("{:8}", self.result_values[5]),
                         );
                     }
                     y += 32.0;
-                    ascii.add_format_text(
+                    ascii.add_format(
                         Float3::new(x, y, 0.0),
                         format_args!("{:8}", self.result_values[6]),
                     );
@@ -980,7 +980,7 @@ impl Gui {
 
         rec.set_viewport(FULLSCREEN);
         if gm.is_game_mode2() {
-            ascii.add_format_text(
+            ascii.add_format(
                 Float3::new(297.0, 0.0, 0.0),
                 format_args!(
                     "{:02}:{:02}",
@@ -989,7 +989,7 @@ impl Gui {
                 ),
             );
         } else {
-            ascii.add_format_text(
+            ascii.add_format(
                 Float3::new(260.0, 0.0, 0.0),
                 format_args!(
                     "STAGE {} {:02}:{:02}",
@@ -1078,7 +1078,7 @@ mod tests {
         manager.on_draw(&gm, &players, &anm, &mut ascii, &mut rec);
         assert_eq!(ascii.strings.len(), 1);
         assert_eq!(ascii.strings[0].text, b"STAGE 1 00:01");
-        ascii.reset_strings();
+        ascii.clear_strings();
         gm.game_mode = 2;
         gm.active_frames = 7261;
         manager.on_draw(&gm, &players, &anm, &mut ascii, &mut rec);
