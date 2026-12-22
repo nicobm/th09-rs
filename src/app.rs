@@ -409,8 +409,10 @@ fn frame(r: &mut Running) -> Frame {
         if let Some(script) = &r.input_script {
             raw.keys |= script.keys_at(r.session.frame);
         }
-        r.session.tick(&raw);
+        r.session.begin_frame(&raw);
         if r.gameplay.is_some() {
+            // Gameplay systems consume the history pressed/held fields.
+            r.session.capture_history();
             if update_gameplay(r) == GameplayStep::ExitToTitle {
                 reset_to_title(r);
             }
@@ -519,15 +521,16 @@ fn frame(r: &mut Running) -> Frame {
                 TitleEvent::Quit => return Frame::Exit,
             }
         }
+        // History Update clears the live repeatOutput like the native
+        // CaptureFrameSyncState; it must run after the title consumed it.
+        r.session.capture_history();
     }
-    let want_logical = default_windowed_size();
-    let scale = r.window.scale_factor();
-    let current = r.window.inner_size();
+    let want = default_windowed_size();
     if r.windowed_resize_frames > 0 && !r.fullscreen {
-        if windowed_size_reached(current, scale) {
+        if r.window.inner_size() == want {
             r.windowed_resize_frames = 0;
         } else {
-            let _ = r.window.request_inner_size(want_logical);
+            let _ = r.window.request_inner_size(want);
             r.windowed_resize_frames -= 1;
         }
     } else if r.fullscreen {
@@ -823,19 +826,9 @@ fn is_fullscreen_key(alt: bool, key: PhysicalKey) -> bool {
     }
 }
 
-fn default_windowed_size() -> winit::dpi::LogicalSize<f64> {
-    winit::dpi::LogicalSize::new(
-        f64::from(DEFAULT_WINDOWED_WIDTH),
-        f64::from(DEFAULT_WINDOWED_HEIGHT),
-    )
-}
-
-/// Whether the window's physical inner size currently corresponds to the
-/// 1024x768 logical windowed target (tolerant of fractional-scale rounding).
-fn windowed_size_reached(current: winit::dpi::PhysicalSize<u32>, scale: f64) -> bool {
-    let current = current.to_logical::<f64>(scale);
-    (current.width - f64::from(DEFAULT_WINDOWED_WIDTH)).abs() < 1.0
-        && (current.height - f64::from(DEFAULT_WINDOWED_HEIGHT)).abs() < 1.0
+/// Exact physical client size of the windowed mode: 1024×768 pixels.
+fn default_windowed_size() -> winit::dpi::PhysicalSize<u32> {
+    winit::dpi::PhysicalSize::new(DEFAULT_WINDOWED_WIDTH, DEFAULT_WINDOWED_HEIGHT)
 }
 
 /// Port policy: every launch starts in borderless fullscreen regardless of
@@ -847,11 +840,21 @@ fn force_launch_fullscreen(config: &mut GameConfig) {
 fn apply_window_mode(window: &Window, fullscreen: bool) {
     if fullscreen {
         window.set_fullscreen(Some(Fullscreen::Borderless(None)));
+        // Windowed constraints must not leak into fullscreen.
+        window.set_min_inner_size(Option::<winit::dpi::PhysicalSize<u32>>::None);
+        window.set_max_inner_size(Option::<winit::dpi::PhysicalSize<u32>>::None);
     } else {
         window.set_fullscreen(None);
         // Some Wayland shells keep a maximized state across
-        // unset_fullscreen; clear it so request_inner_size is honored.
+        // unset_fullscreen; clear it so the new constraints are honored.
         window.set_maximized(false);
+        // request_inner_size is advisory on Wayland (and is ignored while the
+        // previous configure is still fullscreen/maximized). xdg min/max
+        // constraints force the compositor to configure the exact 1024x768
+        // inner size instead of leaving the fullscreen dimensions in place.
+        let size = default_windowed_size();
+        window.set_min_inner_size(Some(size));
+        window.set_max_inner_size(Some(size));
     }
 }
 
@@ -916,28 +919,13 @@ mod tests {
     #[test]
     fn window_defaults_start_fullscreen_and_use_1024x768_windowed_size() {
         let size = default_windowed_size();
-        assert_eq!((size.width, size.height), (1024.0, 768.0));
+        assert_eq!((size.width, size.height), (1024, 768));
         let mut config = GameConfig::initialize();
         config.windowed = 1;
         force_launch_fullscreen(&mut config);
         assert_eq!(config.windowed, 0);
-        assert_eq!(default_windowed_size().width, f64::from(DEFAULT_WINDOWED_WIDTH));
-        assert_eq!(default_windowed_size().height, f64::from(DEFAULT_WINDOWED_HEIGHT));
-        assert!(windowed_size_reached(
-            winit::dpi::PhysicalSize::new(1024, 768),
-            1.0
-        ));
-        assert!(windowed_size_reached(
-            winit::dpi::PhysicalSize::new(2048, 1536),
-            2.0
-        ));
-        assert!(!windowed_size_reached(
-            winit::dpi::PhysicalSize::new(1920, 1080),
-            1.0
-        ));
-        assert!(!windowed_size_reached(
-            winit::dpi::PhysicalSize::new(1920, 768),
-            1.0
-        ));
+        assert_eq!(default_windowed_size().width, DEFAULT_WINDOWED_WIDTH);
+        assert_eq!(default_windowed_size().height, DEFAULT_WINDOWED_HEIGHT);
+        assert_eq!(default_windowed_size().width * 3, default_windowed_size().height * 4);
     }
 }

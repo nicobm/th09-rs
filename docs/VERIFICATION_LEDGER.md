@@ -125,13 +125,13 @@ diagnostic; do not copy its output by hand into these tables.
 
 | Metric | Covered | Required | Coverage |
 | :--- | ---: | ---: | ---: |
-| Golden format / pipeline checks | 69 | 69 | 100.00% |
+| Golden format / pipeline checks | 72 | 72 | 100.00% |
 | Headless scenarios | 38 | 38 | 100.00% |
 | Live-asset scenarios | 8 | 8 | 100.00% |
 | All required scenarios | 46 | 46 | 100.00% |
 | Engineering guardrails | 3 | 3 | 100.00% |
 
-Detected Rust `#[test]` functions: 329.
+Detected Rust `#[test]` functions: 332.
 
 ### Engineering guardrails
 
@@ -196,6 +196,9 @@ Guardrails passing: 3 / 3 (100.00%).
 | SupervisorNetwork title mode-4 switch | ui | `test:src/core/title.rs::mode_select_network_option_emits_prepare_network` | covered | Network mode selection emits PrepareNetwork and sets fixed difficulty/characters |
 | TextHelper buffer and alpha inversion | ui | `test:src/render/text.rs::text_helper_invert_alpha_formats_and_gentle_falloff` | covered | Format masks, buffer allocation/fallback/copy and alpha inversion variants |
 | TextHelper texture render and destructor | ui | `test:src/render/text.rs::text_helper_destructor_and_texture_render_paths` | covered | Destructor release, RenderTextToTexture(Bold) dest-rect copy, clipping and invalid extents |
+| Live input repeat ordering | input | `test:src/core/game.rs::live_repeat_survives_begin_frame_and_is_cleared_by_capture_history` | covered | Live repeat bits remain visible to title/menu updates and clear at history capture |
+| Music Room navigation and playback | ui | `test:src/core/title.rs::music_room_opened_from_start_menu_navigates_and_plays` | covered | Start-menu entry, Up/Down wrap and confirm PlayAudio event |
+| Music Room hold repeat | ui | `test:src/core/title.rs::music_room_held_down_repeats_selection` | covered | 26-frame held-down repeat advances the track selection |
 | GameWindow timing frameskip and present | engine | `test:src/platform/game_window.rs::render_timing_frameskip_present_and_calc_exit_paths` | covered | Timestamp branch, frame-time advance, calc exit codes, wrapping redraw counter and chain ordering |
 | GameWindow present snapshot and countdown | engine | `test:src/platform/game_window.rs::present_snapshot_countdown_and_failed_device_reset` | covered | Failed-present reset effects, snapshot slot search, volatile gating and countdown decrement |
 | GameWindow messages and state | engine | `test:src/platform/game_window.rs::window_messages_cursor_and_close_state` | covered | WM_SETCURSOR cursor state, activation flags, MIDI header done and close flag |

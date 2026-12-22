@@ -74,18 +74,26 @@ impl Session {
         self.inputs.shared().live_pressed(mask) != 0
     }
 
-    /// Advance one fixed 60 Hz logic frame. In this milestone the session
-    /// updates the input/replay pipeline and counts frames; gameplay
-    /// subsystem translation plugs into this method.
-    pub fn tick(&mut self, raw: &RawInput) {
+    /// Sample all three input records and publish the shared live word to
+    /// the two sides for this logic frame, without advancing history yet.
+    /// Menus/title read the live pressed and repeat fields during the frame;
+    /// `capture_history` runs after their update, matching the native chain
+    /// (Sampling 0 -> GameManagerSetup 2 -> Title 4 -> CaptureFrameSync 7).
+    pub fn begin_frame(&mut self, raw: &RawInput) {
         self.poll_inputs(raw);
         // GameManagerSetupLayout::OnUpdate copies the shared live words into
         // the two side states for Story/Extra (and while replaying a selector).
         if self.game_mode != GameMode::Match {
             self.inputs.copy_shared_live_to_sides();
         }
-        self.capture_history();
         self.frame = self.frame.wrapping_add(1);
+    }
+
+    /// Advance one fixed 60 Hz logic frame including the history update.
+    /// Used by tests/tools that do not split the live and history phases.
+    pub fn tick(&mut self, raw: &RawInput) {
+        self.begin_frame(raw);
+        self.capture_history();
     }
 }
 
@@ -167,6 +175,27 @@ mod tests {
         assert_eq!(s.inputs.states[0].was_pressed(SHOT), SHOT);
         assert!(s.inputs.shared().is_held(SHOT) != 0);
         assert_eq!(s.frame, 1);
+    }
+
+    #[test]
+    fn live_repeat_survives_begin_frame_and_is_cleared_by_capture_history() {
+        let mut s = Session::new(GameConfig::initialize(), ScoreData::default(), 3);
+        let raw = RawInput {
+            keys: DOWN,
+            ..Default::default()
+        };
+        let mut saw_repeat = false;
+        for _ in 0..30 {
+            s.begin_frame(&raw);
+            if s.inputs.shared().repeat_output & DOWN != 0 {
+                saw_repeat = true;
+            }
+            // The title consumes the live repeat in the same frame, then
+            // CaptureFrameSyncState clears it.
+            s.capture_history();
+            assert_eq!(s.inputs.shared().repeat_output & DOWN, 0);
+        }
+        assert!(saw_repeat);
     }
 
     #[test]

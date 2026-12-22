@@ -5434,6 +5434,52 @@ mod tests {
     }
 
     #[test]
+    fn music_room_opened_from_start_menu_navigates_and_plays() {
+        let comments = b"@bgm/th09_00.mid\r\nNo.1 Song One\r\nline0\r\nline1\r\nline2\r\nline3\r\nline4\r\nline5\r\nline6\r\n@bgm/th09_01.mid\r\nNo.2 Song Two\r\nd0\r\nd1\r\nd2\r\nd3\r\nd4\r\nd5\r\nd6\r\n";
+        let mut h = Harness::new();
+        h.title.load_music_comments(comments);
+        h.run(30);
+        assert_eq!(h.title.current_screen, TITLE_SCREEN_START_MENU);
+        // 0 -> skip locked Extra -> Match -> Replay -> Player Data -> Music Room.
+        h.tap(DOWN);
+        h.tap(DOWN);
+        h.tap(DOWN);
+        h.tap(DOWN);
+        assert_eq!(h.title.keyboard_selection, TITLE_START_MENU_MUSIC_ROOM);
+        h.tap(ENTER);
+        assert_eq!(h.title.current_screen, TITLE_SCREEN_MUSIC_ROOM);
+        h.run(20);
+        assert_eq!(h.title.current_screen_state, TITLE_SUBSCREEN_STATE_ACTIVE);
+        assert_eq!(h.title.keyboard_selection, 0);
+        h.tap(DOWN);
+        assert_eq!(h.title.keyboard_selection, 1);
+        h.tap(DOWN);
+        assert_eq!(h.title.keyboard_selection, 0);
+        h.tap(UP);
+        assert_eq!(h.title.keyboard_selection, 1);
+        h.tap(ENTER);
+        assert!(h
+            .events
+            .contains(&TitleEvent::PlayAudio("bgm/th09_01.mid".into())));
+    }
+
+    #[test]
+    fn music_room_held_down_repeats_selection() {
+        let comments = b"@a\nT1\nl\nl\nl\nl\nl\nl\nl\n@b\nT2\nl\nl\nl\nl\nl\nl\nl\n@c\nT3\nl\nl\nl\nl\nl\nl\nl\n@d\nT4\nl\nl\nl\nl\nl\nl\nl\n";
+        let mut h = Harness::new();
+        assert_eq!(h.title.load_music_comments(comments), 4);
+        h.title.current_screen = TITLE_SCREEN_MUSIC_ROOM;
+        h.title.vms = vec![AnmVm::default(); 223];
+        h.run(14);
+        assert_eq!(h.title.current_screen_state, TITLE_SUBSCREEN_STATE_ACTIVE);
+        // Edge on the first held frame, then the 26-frame hold repeat.
+        for _ in 0..30 {
+            h.step(DOWN);
+        }
+        assert_eq!(h.title.keyboard_selection, 2);
+    }
+
+    #[test]
     fn music_room_parses_comments_and_plays_selected_track() {
         let comments = b"@bgm/th09_00.mid\r\nNo.1 Higan Retour\r\nline0\r\nline1\r\nline2\r\nline3\r\nline4\r\nline5\r\nline6\r\n@bgm/th09_01.mid\nNo.2 Second\n d0\n d1\n d2\n d3\n d4\n d5\n d6\n";
         let mut h = Harness::new();
