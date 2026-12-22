@@ -1,7 +1,7 @@
 //! Build/version identity printed by `th09 --version`.
 
-/// Cargo package version.
-pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// Canonical release version from the repository root `VERSION` file.
+pub const VERSION: &str = env!("TH09_VERSION");
 
 /// Short git commit embedded at build time, with `-dirty` when tracked files
 /// were modified, or `unknown` when built outside a git checkout.
@@ -23,5 +23,10 @@ mod tests {
         assert!(text.starts_with("th09 "));
         assert!(text.contains(" (commit "));
         assert!(text.ends_with(')'));
+    }
+
+    #[test]
+    fn version_file_matches_package_version() {
+        assert_eq!(VERSION, env!("CARGO_PKG_VERSION"));
     }
 }

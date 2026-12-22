@@ -125,13 +125,13 @@ diagnostic; do not copy its output by hand into these tables.
 
 | Metric | Covered | Required | Coverage |
 | :--- | ---: | ---: | ---: |
-| Golden format / pipeline checks | 75 | 75 | 100.00% |
+| Golden format / pipeline checks | 77 | 77 | 100.00% |
 | Headless scenarios | 39 | 39 | 100.00% |
 | Live-asset scenarios | 8 | 8 | 100.00% |
 | All required scenarios | 47 | 47 | 100.00% |
 | Engineering guardrails | 3 | 3 | 100.00% |
 
-Detected Rust `#[test]` functions: 337.
+Detected Rust `#[test]` functions: 339.
 
 ### Engineering guardrails
 
@@ -190,6 +190,7 @@ Guardrails passing: 3 / 3 (100.00%).
 | Audio output graceful shutdown | audio | `test:src/audio/audio.rs::audio_shutdown_stops_mixer_and_output_stream` | covered | Mixer/output stream shutdown stops playback and joins the producer before exit |
 | Installer binary overwrite | cli | `test:tools/cli.rs::reinstall_overwrites_stale_installed_binary` | covered | Reinstall replaces a stale installed th09 binary with the freshly built executable |
 | CLI version identity | cli | `test:tools/cli.rs::version_reports_package_and_commit_without_assets` | covered | --version/-V report package version and embedded git commit without assets |
+| VERSION file synchronization | cli | `test:src/version.rs::version_file_matches_package_version` | covered | Root VERSION file matches the Cargo package version |
 | Wave/PCM streaming ring | audio | `test:src/audio/bgm.rs::pcm_writer_stops_on_callback_and_reports_underrun` | covered | PCM block publication, callback stop and underrun reporting |
 | SampleNetworkInput polling | input | `test:src/core/game.rs::sample_network_input_gates_keyboard_and_polls_controllers` | covered | Window-active keyboard gating, per-side controller polling and live edges |
 | SupervisorNetwork IP.txt configuration | engine | `test:src/core/supervisor_network.rs::config_parser_handles_keys_values_whitespace_and_comments` | covered | IPAddress/Port/Sync/Side keys, whitespace, comments and defaults |
@@ -199,6 +200,7 @@ Guardrails passing: 3 / 3 (100.00%).
 | SupervisorNetwork title mode-4 switch | ui | `test:src/core/title.rs::mode_select_network_option_emits_prepare_network` | covered | Network mode selection emits PrepareNetwork and sets fixed difficulty/characters |
 | TextHelper buffer and alpha inversion | ui | `test:src/render/text.rs::text_helper_invert_alpha_formats_and_gentle_falloff` | covered | Format masks, buffer allocation/fallback/copy and alpha inversion variants |
 | TextHelper texture render and destructor | ui | `test:src/render/text.rs::text_helper_destructor_and_texture_render_paths` | covered | Destructor release, RenderTextToTexture(Bold) dest-rect copy, clipping and invalid extents |
+| CJK/Latin font fallback stack | ui | `test:src/render/text.rs::system_font_stack_covers_japanese_and_latin_fallbacks` | covered | Japanese font plus Latin fallback covers ASCII and Japanese glyphs across minimal font sets |
 | Live input repeat ordering | input | `test:src/core/game.rs::live_repeat_survives_begin_frame_and_is_cleared_by_capture_history` | covered | Live repeat bits remain visible to title/menu updates and clear at history capture |
 | Music Room navigation and playback | ui | `test:src/core/title.rs::music_room_opened_from_start_menu_navigates_and_plays` | covered | Start-menu entry, Up/Down wrap and confirm PlayAudio event |
 | Music Room hold repeat | ui | `test:src/core/title.rs::music_room_held_down_repeats_selection` | covered | 26-frame held-down repeat advances the track selection |

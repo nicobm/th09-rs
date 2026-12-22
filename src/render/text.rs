@@ -8,7 +8,10 @@ const BASELINE: f32 = 0.86;
 // `Default`: no font (blank text); `Raster::new` does the font search.
 #[derive(Default)]
 pub struct Raster {
-    font: Option<Face>,
+    // Japanese-CJK faces first, followed by any fallback faces needed for
+    // Latin/ASCII glyphs (some minimal systems only ship DroidSansJapanese or
+    // DroidSansFallbackFull, whose Latin coverage is incomplete).
+    fonts: Vec<Face>,
 }
 
 // Port-only font search order; TH09_FONT overrides it.
@@ -26,6 +29,26 @@ pub const FONT_PATHS: &[&str] = &[
     "/usr/share/fonts/google-noto-sans-cjk-vf-fonts/NotoSansCJK-VF.ttc",
     "/usr/share/fonts/google-noto-serif-cjk-vf-fonts/NotoSerifCJK-VF.ttc",
 ];
+
+// Common Latin-only fallbacks used when the CJK face lacks ASCII/Latin glyphs.
+pub const LATIN_FONT_PATHS: &[&str] = &[
+    "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf",
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+    "/usr/share/fonts/dejavu/DejaVuSans.ttf",
+    "/usr/share/fonts/liberation-sans-fonts/LiberationSans-Regular.ttf",
+    "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+    "/usr/share/fonts/liberation/LiberationSans-Regular.ttf",
+    "/usr/share/fonts/google-noto-vf/NotoSans-Regular.ttf",
+    "/usr/share/fonts/noto/NotoSans-Regular.ttf",
+    "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
+    "/usr/share/fonts/open-sans/OpenSans-Regular.ttf",
+    "/usr/share/fonts/abattis-cantarell-fonts/Cantarell-Regular.ttf",
+    "/usr/share/fonts/abattis-cantarell-vf-fonts/Cantarell-VF.otf",
+    "/usr/share/fonts/urw-base35/NimbusSans-Regular.otf",
+];
+
+// Characters present across the game's Japanese menu/comment text plus ASCII.
+const COVERAGE_PROBE: &str = "A1 az09 .,:;!?()-_/ あア漢字～　（）？";
 
 // A parsed face; system fonts borrow the process-wide bytes.
 pub type Face = ab_glyph::FontArc;
@@ -56,21 +79,111 @@ pub fn system_font(font: Option<&str>) -> Option<&'static [u8]> {
         })
 }
 
+fn font_file_parses(path: &str) -> bool {
+    read_once(path).is_some_and(|bytes| {
+        ab_glyph::FontRef::try_from_slice_and_index(bytes, 0).is_ok()
+    })
+}
+
+fn system_font_paths() -> Vec<String> {
+    let mut paths = Vec::new();
+    if let Ok(output) = std::process::Command::new("fc-list")
+        .args([":lang=ja", "-f", "%{file}\n"])
+        .output()
+        && output.status.success()
+    {
+        paths.extend(
+            String::from_utf8_lossy(&output.stdout)
+                .lines()
+                .map(str::trim)
+                .filter(|line| !line.is_empty())
+                .map(str::to_owned),
+        );
+    }
+    if let Ok(output) = std::process::Command::new("fc-match")
+        .args(["-f", "%{file}\n", "sans-serif"])
+        .output()
+        && output.status.success()
+    {
+        paths.extend(
+            String::from_utf8_lossy(&output.stdout)
+                .lines()
+                .map(str::trim)
+                .filter(|line| !line.is_empty())
+                .map(str::to_owned),
+        );
+    }
+    paths
+}
+
+fn probe_covered(fonts: &[Face]) -> bool {
+    use ab_glyph::Font;
+    COVERAGE_PROBE
+        .chars()
+        .filter(|c| !c.is_whitespace() && !c.is_control())
+        .all(|c| fonts.iter().any(|f| f.glyph_id(c).0 != 0))
+}
+
+fn push_system_font(fonts: &mut Vec<Face>, seen: &mut Vec<String>, path: &str) -> bool {
+    if seen.iter().any(|p| p == path) || !font_file_parses(path) {
+        return false;
+    }
+    seen.push(path.to_owned());
+    let Some(bytes) = read_once(path) else {
+        return false;
+    };
+    let Ok(font) = ab_glyph::FontRef::try_from_slice_and_index(bytes, 0) else {
+        return false;
+    };
+    fonts.push(Face::new(font));
+    true
+}
+
+/// Loads the primary Japanese-capable font and any fallback faces needed so
+/// both Japanese and ASCII/Latin text rasterise on minimal systems.
+pub fn system_fonts(font: Option<&str>) -> Vec<Face> {
+    let mut fonts = Vec::new();
+    let mut seen = Vec::new();
+    if let Some(path) = font.filter(|p| !p.is_empty()) {
+        push_system_font(&mut fonts, &mut seen, path);
+        if probe_covered(&fonts) {
+            return fonts;
+        }
+    }
+    for &path in FONT_PATHS {
+        push_system_font(&mut fonts, &mut seen, path);
+        if probe_covered(&fonts) {
+            return fonts;
+        }
+    }
+    for path in system_font_paths() {
+        push_system_font(&mut fonts, &mut seen, &path);
+        if probe_covered(&fonts) {
+            return fonts;
+        }
+    }
+    for &path in LATIN_FONT_PATHS {
+        push_system_font(&mut fonts, &mut seen, path);
+        if probe_covered(&fonts) {
+            return fonts;
+        }
+    }
+    fonts
+}
+
 impl Raster {
     // `font` = TH09_FONT (`CoreConfig::font`, via `Renderer::set_font`), tried before FONT_PATHS.
     pub fn new(font: Option<&str>) -> Self {
-        let font = system_font(font)
-            .and_then(|b| ab_glyph::FontRef::try_from_slice_and_index(b, 0).ok())
-            .map(Face::new);
-        if font.is_none() {
+        let fonts = system_fonts(font);
+        if fonts.is_empty() {
             log::warn!("no Japanese font found (set TH09_FONT); dialogue text stays blank");
         }
-        Self { font }
+        Self { fonts }
     }
 
     fn mask(&mut self, s: &str, cell: f32, x: f32, y: f32, w: usize, h: usize) -> Vec<u8> {
         let mut out = vec![0u8; w * h];
-        let fonts: Vec<&Face> = self.font.iter().collect();
+        let fonts: Vec<&Face> = self.fonts.iter().collect();
         glyph_mask(&fonts, &Run::plain(s, cell, x, y), &mut out, w, h);
         out
     }
@@ -1271,5 +1384,43 @@ mod font_tests {
         if let Some(a) = super::system_font(None) {
             assert!(std::ptr::eq(a, super::system_font(None).unwrap()));
         }
+    }
+
+    #[test]
+    fn system_font_stack_covers_japanese_and_latin_fallbacks() {
+        use ab_glyph::Font;
+
+        let base = super::system_fonts(None);
+        if base.is_empty() || !super::probe_covered(&base) {
+            // Environment without usable Japanese/Latin fonts.
+            return;
+        }
+        assert!(
+            base.iter().any(|f| f.glyph_id('漢').0 != 0),
+            "probe coverage without a Japanese-capable face"
+        );
+
+        // Force a Japanese-only Droid face as TH09_FONT: the loader must add
+        // fallback faces so ASCII/Latin glyphs are not dropped.
+        let droid = "/usr/share/fonts/google-droid-sans-fonts/DroidSansJapanese.ttf";
+        if std::path::Path::new(droid).is_file() {
+            let stack = super::system_fonts(Some(droid));
+            assert!(stack.len() > 1, "expected a fallback face after Droid");
+            assert!(
+                super::probe_covered(&stack),
+                "fallback font stack leaves probe glyphs missing"
+            );
+        }
+
+        let mut raster = super::Raster { fonts: base };
+        let rgba = raster.render_outline(
+            "No.1 花映塚",
+            [255, 255, 255],
+            160,
+            15,
+            0.0,
+            0,
+        );
+        assert!(rgba.as_chunks::<4>().0.iter().any(|pixel| pixel[3] != 0));
     }
 }

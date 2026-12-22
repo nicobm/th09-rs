@@ -30,7 +30,9 @@ cargo build --release --bin th09
 ```
 
 Check the installed build with `th09 --version`; it prints the package version
-and embedded short git commit (with `-dirty` for locally modified sources).
+from the repository root `VERSION` file plus the embedded short git commit
+(with `-dirty` for locally modified sources). Bump `VERSION` (and `Cargo.toml`
+to match) for a release.
 
 `install` validates and stages everything before touching the destination,
 then writes:

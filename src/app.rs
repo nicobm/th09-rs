@@ -530,8 +530,22 @@ fn frame(r: &mut Running) -> Frame {
         if r.window.inner_size() == want {
             r.windowed_resize_frames = 0;
         } else {
+            // Re-assert constraints as well as the size request: some
+            // compositors still have the window maximized/fullscreen for a
+            // few configure rounds and ignore a bare request_inner_size.
+            apply_windowed_constraints(&r.window);
             let _ = r.window.request_inner_size(want);
             r.windowed_resize_frames -= 1;
+            if r.windowed_resize_frames == 0 {
+                let actual = r.window.inner_size();
+                log::warn!(
+                    "windowed mode size {}x{} does not match requested {}x{}",
+                    actual.width,
+                    actual.height,
+                    want.width,
+                    want.height
+                );
+            }
         }
     } else if r.fullscreen {
         r.windowed_resize_frames = 0;
@@ -585,6 +599,7 @@ fn game_event(el: &ActiveEventLoop, r: &mut Running, window: &Arc<Window>, ev: &
             el.exit();
         }
         &WindowEvent::Resized(s) => {
+            log::debug!("window resized to {}x{}", s.width, s.height);
             r.gfx.resize(s.width, s.height);
             r.wake = Some(Instant::now());
             window.request_redraw();
@@ -837,6 +852,19 @@ fn force_launch_fullscreen(config: &mut GameConfig) {
     config.windowed = 0;
 }
 
+fn apply_windowed_constraints(window: &Window) {
+    // Some Wayland shells keep a maximized state across unset_fullscreen;
+    // clear it so the new constraints are honored.
+    window.set_maximized(false);
+    // request_inner_size is advisory on Wayland (and is ignored while the
+    // previous configure is still fullscreen/maximized). xdg min/max
+    // constraints force the compositor to configure the exact 1024x768
+    // inner size instead of leaving the fullscreen dimensions in place.
+    let size = default_windowed_size();
+    window.set_min_inner_size(Some(size));
+    window.set_max_inner_size(Some(size));
+}
+
 fn apply_window_mode(window: &Window, fullscreen: bool) {
     if fullscreen {
         window.set_fullscreen(Some(Fullscreen::Borderless(None)));
@@ -845,17 +873,13 @@ fn apply_window_mode(window: &Window, fullscreen: bool) {
         window.set_max_inner_size(Option::<winit::dpi::PhysicalSize<u32>>::None);
     } else {
         window.set_fullscreen(None);
-        // Some Wayland shells keep a maximized state across
-        // unset_fullscreen; clear it so the new constraints are honored.
-        window.set_maximized(false);
-        // request_inner_size is advisory on Wayland (and is ignored while the
-        // previous configure is still fullscreen/maximized). xdg min/max
-        // constraints force the compositor to configure the exact 1024x768
-        // inner size instead of leaving the fullscreen dimensions in place.
-        let size = default_windowed_size();
-        window.set_min_inner_size(Some(size));
-        window.set_max_inner_size(Some(size));
+        apply_windowed_constraints(window);
     }
+    log::debug!(
+        "window mode: fullscreen={fullscreen} inner={}x{}",
+        window.inner_size().width,
+        window.inner_size().height
+    );
 }
 
 fn window_attrs(headless: bool, fullscreen: bool) -> winit::window::WindowAttributes {
