@@ -290,7 +290,7 @@ impl EnemyManager {
             );
             let spawns = std::mem::take(&mut self.timeline_host.spawns);
             for spawn in &spawns {
-                let _ = self.spawn_enemy_record(program, game_manager, rng, timing, spawn);
+                let _ = self.spawn(program, game_manager, rng, timing, spawn);
             }
         } else if self.normal_enemy_count == 0 || self.side_timer > 0 {
             let entry = self.enemy_subroutine_schedule[usize::from(self.schedule_index)];
@@ -631,7 +631,7 @@ impl EnemyManager {
     }
 
     /// `EnemyManager::ResetForGameplayCleanup`: clear all active enemy slots.
-    pub fn reset_for_gameplay_cleanup(&mut self) {
+    pub fn reset(&mut self) {
         for enemy in &mut self.enemies {
             enemy.runtime.primary_flags &= !1;
         }
@@ -708,7 +708,7 @@ impl EnemyManager {
 
     /// `EnemyManagerCardAttackSpawnView::SpawnEnemyRecord` used by stage
     /// timelines: no initial-variable copy, mirror negates X and sets bit 15.
-    pub fn spawn_enemy_record(
+    pub fn spawn(
         &mut self,
         program: &mut EclFile,
         game_manager: &mut GameManager,
@@ -721,7 +721,7 @@ impl EnemyManager {
 
     /// `EnemyManager::SpawnEnemy`: optional caller-context variable copy and
     /// life reapplication after the initial ECL frame; no mirror handling.
-    pub fn spawn_enemy(
+    pub fn spawn_with_vars(
         &mut self,
         program: &mut EclFile,
         game_manager: &mut GameManager,
@@ -758,7 +758,7 @@ impl EnemyManager {
         let spawns = std::mem::take(&mut host.spawns);
         spawns
             .iter()
-            .map(|spawn| self.spawn_enemy_record(program, game_manager, rng, timing, spawn))
+            .map(|spawn| self.spawn(program, game_manager, rng, timing, spawn))
             .collect()
     }
 }
@@ -884,7 +884,7 @@ mod tests {
         spawn.item_drop_extra_count = Some(5);
         spawn.set_movement_flag = true;
         let index = manager
-            .spawn_enemy_record(&mut program, &mut gm, &mut rng, timing, &spawn)
+            .spawn(&mut program, &mut gm, &mut rng, timing, &spawn)
             .expect("spawn");
         assert_eq!(index, 0);
         assert!(!manager.spawn_failure);
@@ -907,7 +907,7 @@ mod tests {
 
         let second = request(0, 1.0, 2.0, -1);
         let index2 = manager
-            .spawn_enemy_record(&mut program, &mut gm, &mut rng, timing, &second)
+            .spawn(&mut program, &mut gm, &mut rng, timing, &second)
             .expect("second spawn");
         assert_eq!(index2, 1);
         assert_eq!(manager.enemies[1].sequence_index, 1);
@@ -937,7 +937,7 @@ mod tests {
         source.float_variables_3c[1] = 2.5;
         let spawn = request(0, 3.0, 4.0, 20);
         let index = manager
-            .spawn_enemy(&mut program, &mut gm, &mut rng, timing, &spawn, Some(&source))
+            .spawn_with_vars(&mut program, &mut gm, &mut rng, timing, &spawn, Some(&source))
             .expect("spawn");
         let enemy = &manager.enemies[index];
         assert_eq!(enemy.runtime.position.x, 3.0);
@@ -958,7 +958,7 @@ mod tests {
         let (mut gm, mut rng, timing) = defaults();
         let spawn = request(0, 0.0, 0.0, 10);
         assert!(manager
-            .spawn_enemy_record(&mut terminating, &mut gm, &mut rng, timing, &spawn)
+            .spawn(&mut terminating, &mut gm, &mut rng, timing, &spawn)
             .is_none());
         assert!(manager.spawn_failure);
         assert!(!manager.enemies[0].is_active());
@@ -968,15 +968,15 @@ mod tests {
         for i in 0..ENEMY_ACTIVE_SLOTS {
             assert_eq!(
                 manager
-                    .spawn_enemy_record(&mut program, &mut gm, &mut rng, timing, &spawn),
+                    .spawn(&mut program, &mut gm, &mut rng, timing, &spawn),
                 Some(i)
             );
         }
         assert!(manager
-            .spawn_enemy_record(&mut program, &mut gm, &mut rng, timing, &spawn)
+            .spawn(&mut program, &mut gm, &mut rng, timing, &spawn)
             .is_none());
         assert!(manager.spawn_failure);
-        manager.reset_for_gameplay_cleanup();
+        manager.reset();
         assert!(manager.enemies.iter().all(|enemy| !enemy.is_active()));
     }
 
@@ -1002,7 +1002,7 @@ mod tests {
         let mut spawn = request(0, 0.0, 0.0, 10);
         spawn.use_opposing_ecl_manager = 1;
         assert!(manager
-            .spawn_enemy(&mut program, &mut gm, &mut rng, timing, &spawn, None)
+            .spawn_with_vars(&mut program, &mut gm, &mut rng, timing, &spawn, None)
             .is_none());
         assert!(manager.spawn_failure);
     }
@@ -1320,7 +1320,7 @@ mod tests {
         let (mut gm, mut rng, timing) = defaults();
         let spawn = request(0, 5.0, 6.0, 10);
         let index = manager
-            .spawn_enemy_record(&mut program, &mut gm, &mut rng, timing, &spawn)
+            .spawn(&mut program, &mut gm, &mut rng, timing, &spawn)
             .expect("spawn");
         assert_eq!(index, 0);
         assert_eq!(manager.enemies[0].runtime.context.int_variables_1c[0], 77);

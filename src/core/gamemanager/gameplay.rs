@@ -483,7 +483,7 @@ impl Gameplay {
                 effects.reset();
             }
             if let Some(enemies) = self.enemies.get_mut(side) {
-                enemies.reset_for_gameplay_cleanup();
+                enemies.reset();
             }
             if let Some(card_attack) = self.card_attacks.get_mut(side) {
                 card_attack.added_callback();
@@ -1011,7 +1011,7 @@ impl Gameplay {
             set_movement_flag: false,
         };
         for side in 0..2 {
-            let index = self.enemies[side].spawn_enemy_record(
+            let index = self.enemies[side].spawn(
                 &mut self.enemy_ecl[side],
                 &mut self.gm,
                 rng,
@@ -1674,7 +1674,7 @@ impl Gameplay {
             } else {
                 &mut self.enemy_ecl[side]
             };
-            let _ = self.enemies[side].spawn_enemy(
+            let _ = self.enemies[side].spawn_with_vars(
                 program,
                 &mut self.gm,
                 rng,
@@ -1976,7 +1976,7 @@ impl Gameplay {
             } else {
                 &mut self.enemy_ecl[side]
             };
-            if let Some(index) = self.enemies[side].spawn_enemy_record(
+            if let Some(index) = self.enemies[side].spawn(
                 program,
                 &mut self.gm,
                 rng,
@@ -2145,7 +2145,7 @@ impl Gameplay {
                     set_movement_flag: false,
                 };
                 let attacker_side = 1usize.saturating_sub(target_side);
-                let _ = self.enemies[target_side].spawn_enemy_record(
+                let _ = self.enemies[target_side].spawn(
                     &mut self.player_ecl[attacker_side],
                     &mut self.gm,
                     rng,
@@ -2297,7 +2297,7 @@ impl Gameplay {
                 set_movement_flag: false,
             };
             let program = &mut self.player_ecl[1usize.saturating_sub(side)];
-            let _ = self.enemies[side].spawn_enemy(
+            let _ = self.enemies[side].spawn_with_vars(
                 program,
                 &mut self.gm,
                 rng,
