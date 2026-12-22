@@ -73,9 +73,12 @@ struct Running {
     /// window rather than trusting the first optimistic Resized event.
     windowed_resize_frames: u16,
     /// COSMIC marks floating windows tiled and keeps their first size; create
-    /// a fresh fixed 1024x768 window on fullscreen -> windowed instead of
-    /// asking the compositor to resize the existing one.
+    /// a fresh fixed 1024x768 window on the first fullscreen -> windowed
+    /// switch instead of asking the compositor to resize the existing one.
     pending_windowed_recreate: bool,
+    /// True after that fresh windowed window exists; later fullscreen toggles
+    /// reuse it so COSMIC restores the same user position and size.
+    cosmic_windowed_ready: bool,
     gameplay: Option<Gameplay>,
 }
 
@@ -222,6 +225,7 @@ async fn load(
         },
         windowed_resize_frames: 0,
         pending_windowed_recreate: false,
+        cosmic_windowed_ready: false,
         gameplay: None,
     }))
 }
@@ -383,8 +387,14 @@ impl App {
     fn apply_fullscreen_mode(&mut self, on: bool) {
         self.fullscreen = on;
         if let Shell::Running(r) = &mut self.shell {
-            if !on && is_cosmic_desktop() && !r.headless {
-                r.pending_windowed_recreate = true;
+            if is_cosmic_desktop() && !r.headless {
+                if !on && !r.cosmic_windowed_ready {
+                    r.pending_windowed_recreate = true;
+                    return;
+                }
+                r.fullscreen = on;
+                r.windowed_resize_frames = 0;
+                apply_cosmic_window_mode(self.window(), on);
                 return;
             }
             r.fullscreen = on;
@@ -412,6 +422,7 @@ impl App {
         r.window = new_window.clone();
         self.window = Some(new_window.clone());
         r.fullscreen = false;
+        r.cosmic_windowed_ready = true;
         r.windowed_resize_frames = 0;
         r.wake = Some(Instant::now());
         log::debug!(
@@ -511,8 +522,14 @@ fn frame(r: &mut Running) -> Frame {
                 TitleEvent::VolumesChanged { bgm, sfx } => r.audio.set_volumes(bgm, sfx),
                 TitleEvent::FullscreenChanged(fullscreen) => {
                     if !r.headless {
-                        if !fullscreen && is_cosmic_desktop() {
-                            r.pending_windowed_recreate = true;
+                        if is_cosmic_desktop() {
+                            if !fullscreen && !r.cosmic_windowed_ready {
+                                r.pending_windowed_recreate = true;
+                            } else {
+                                r.fullscreen = fullscreen;
+                                r.windowed_resize_frames = 0;
+                                apply_cosmic_window_mode(&r.window, fullscreen);
+                            }
                         } else {
                             r.fullscreen = fullscreen;
                             r.windowed_resize_frames = if fullscreen { 0 } else { 180 };
@@ -606,7 +623,9 @@ fn frame(r: &mut Running) -> Frame {
     } else if r.fullscreen {
         r.windowed_resize_frames = 0;
     }
-    r.gfx.set_fill_target(!r.fullscreen);
+    // Fill the 1024x768 windowed surface; when the user maximizes that
+    // window, preserve 4:3 with side pillarbox bars like fullscreen.
+    r.gfx.set_fill_target(!r.fullscreen && !r.window.is_maximized());
     let size = r.window.inner_size();
     r.gfx.resize(size.width, size.height);
     let capture = r
@@ -920,6 +939,22 @@ fn apply_windowed_constraints(window: &Window) {
     let size = default_windowed_size();
     window.set_min_inner_size(Some(size));
     window.set_max_inner_size(Some(size));
+}
+
+/// On COSMIC after the fixed windowed window exists, plain fullscreen
+/// toggles preserve its user-moved position and size; no constraints or size
+/// requests are needed (and COSMIC ignores them for tiled-state floats).
+fn apply_cosmic_window_mode(window: &Window, fullscreen: bool) {
+    if fullscreen {
+        window.set_fullscreen(Some(Fullscreen::Borderless(None)));
+    } else {
+        window.set_fullscreen(None);
+    }
+    log::debug!(
+        "window mode: fullscreen={fullscreen} inner={}x{} (COSMIC toggle)",
+        window.inner_size().width,
+        window.inner_size().height
+    );
 }
 
 fn apply_window_mode(window: &Window, fullscreen: bool) {
