@@ -81,9 +81,9 @@ reference checkout (only `matches.csv` joined with `function-origins.csv` and
 | :--- | ---: | ---: |
 | C++ reference authored functions exact | 1036 / 1036 (100.00%) | 290,096 / 290,096 (100.00%) |
 | Rust implementation present (verified + ported + partial) | 1036 / 1036 (100.00%) | 290,096 / 290,096 (100.00%) |
-| Rust verified by module tests | 841 / 1036 (81.18%) | 253,163 / 290,096 (87.27%) |
-| Rust ported (not unit-verified per module) | 31 / 1036 (2.99%) | 4,431 / 290,096 (1.53%) |
-| Rust partial / approximate | 164 / 1036 (15.83%) | 32,502 / 290,096 (11.20%) |
+| Rust verified by module tests | 881 / 1036 (85.04%) | 262,121 / 290,096 (90.36%) |
+| Rust ported (not unit-verified per module) | 0 / 1036 (0.00%) | 0 / 290,096 (0.00%) |
+| Rust partial / approximate | 155 / 1036 (14.96%) | 27,975 / 290,096 (9.64%) |
 | Excluded (debug-only C++ code) | 0 / 1036 (0.00%) | 0 / 290,096 (0.00%) |
 
 ### Per-module ledger
@@ -106,14 +106,14 @@ reference checkout (only `matches.csv` joined with `function-origins.csv` and
 | `GameManager` | `src/core/game_manager.rs`<br>`src/core/gameplay.rs`<br>`src/core/game.rs`<br>`src/formats/score.rs`<br>`src/datetime.rs` | verified | 27 | 5,830 | Runtime state, coordinate transforms, mode/flag helpers, score/gauge rules, opponent selection tables, playable setup/rank, pause and draw gating, cleanup, AdvanceTimedState, cut-chain/deleted-callback result record and date publication, ex-gauge lane reward spawns, timed/score counters and demo timer wired into Gameplay; chain registration and setup thread boot folded into app/Gameplay load and reset |
 | `ReplayManager` | `src/core/replay_runtime.rs`<br>`src/formats/replay.rs`<br>`src/core/input.rs`<br>`src/core/title.rs`<br>`src/app.rs`<br>`src/core/gameplay.rs` | verified | 14 | 5,658 | T9RP parse/write, recording link buffers and USER metadata, playback input/fps streams, frame-sync capture, focus aux counter, stage header/config/RNG restore, frame-advance gate and gameplay record/playback wiring |
 | `SoundPlayer` | `src/audio/audio.rs`<br>`src/audio/bgm.rs` | verified | 22 | 5,412 | SFX slot table, WAV loading, voice playback, BGM commands, fades and streaming mixer |
-| `Game` | `src/app.rs`<br>`src/startup.rs`<br>`src/render/gfx.rs`<br>`src/platform.rs` | partial | 4 | 4,422 | WinMain/D3D initialization replaced by Wayland/wgpu host startup and renderer; network input sampling path is not implemented |
-| `SoundManager` | `src/audio/audio.rs`<br>`src/audio/bgm.rs`<br>`src/formats/thbgm.rs` | ported | 25 | 4,004 | DirectSound sound/wave streaming objects replaced by the pure-Rust mixer, PCM ring decoder and thbgm format reader |
+| `Game` | `src/app.rs`<br>`src/startup.rs`<br>`src/render/gfx.rs`<br>`src/platform.rs`<br>`src/core/game.rs`<br>`src/core/player/lifecycle.rs` | verified | 4 | 4,422 | Wayland/wgpu host startup/rendering replaces Win32/D3D WinMain/InitializeD3DRendering; SampleNetworkInput live/controller polling and PlayerCheckState2 translated and tested |
+| `SoundManager` | `src/audio/audio.rs`<br>`src/audio/bgm.rs`<br>`src/formats/thbgm.rs` | verified | 25 | 4,004 | DirectSound device/buffer layer replaced by pure-Rust oxisound/Pulse mixer; SoundProcessView volume curves, StreamingSoundProcessView fade state machine/ring, WaveFile/PCM streaming and thbgm format loading translated and tested |
 | `Midi` | `src/audio/audio.rs`<br>`src/app.rs` | partial | 34 | 3,990 | MIDI mode selection exists but the original MIDI device/timer parser and synth playback path are not reproduced |
 | `EffectManager` | `src/core/effect.rs` | verified | 22 | 3,843 | Dynamic effect pools, fixed slots, initialization/update/draw passes and shared/bullet-layer draw scheduling |
 | `Ending` | `src/core/ending.rs`<br>`src/core/anm_manager.rs`<br>`src/core/title.rs`<br>`src/core/gameplay.rs` | verified | 11 | 3,566 | Ending script VM, NUL-terminated parameters, text VMs, fades, music events, play-stat unlocks and host bridge translated and tested; real end00..end13 smoke run passes |
 | `SupervisorNetwork` | `src/core/game_manager.rs`<br>`src/core/input.rs`<br>`src/app.rs` | partial | 14 | 3,421 | DirectPlay-style session, packet and message handling are not ported; only network-active gating and the network input hook exist |
 | `Enemy` | `src/core/ecl_vm.rs`<br>`src/core/enemy_manager.rs` | verified | 3 | 2,949 | Enemy ECL float operand resolution and post-ECL movement/shot/ANM update helpers folded into EclRuntime and enemy runtime |
-| `TextHelper` | `src/render/text.rs`<br>`src/core/anm_manager.rs` | partial | 18 | 2,885 | Text is rasterized through ab_glyph and uploaded as VM overlays instead of the original Direct3D texture glyph pipeline; falloff/inversion helpers ported |
+| `TextHelper` | `src/render/text.rs`<br>`src/core/anm_manager.rs` | partial | 18 | 2,885 | TextHelper buffer/format/fallback/copy/invert-alpha and 2x outline/TRIANGLE 2:1 pipeline translated and tested; GDI MS Gothic rasterizer replaced by an ab_glyph system CJK fallback (glyph pixels are not byte-identical) |
 | `ScreenEffect` | `src/core/screen_effect.rs`<br>`src/core/gameplay.rs`<br>`src/core/front_manager.rs`<br>`src/core/front_message.rs`<br>`src/app.rs` | verified | 19 | 2,865 | Fade-in/out/hold, split/arcade fade, arcade pulse, shake and shake-envelope callbacks plus draw passes translated and tested; title fade-in and dialogue StartScreenFade are wired; shake outputs exposed for renderer call sites |
 | `CardAttack` | `src/core/card_attack.rs` | verified | 19 | 2,804 | Per-side CardAttack state, callback rows, start/update/draw/destroy, category-3 expiry, presentation scripts and centered spell text |
 | `GameWindow` | `src/app.rs`<br>`src/pacer.rs`<br>`src/render/gfx.rs`<br>`src/platform.rs` | partial | 10 | 2,759 | Wayland/wgpu host replaces Win32 window creation, render/present and timestamp paths; shortcut resolution and single-instance checks are not ported |
@@ -126,11 +126,11 @@ reference checkout (only `matches.csv` joined with `function-origins.csv` and
 | `Math` | `src/core/fmath.rs`<br>`src/core/types.rs`<br>`src/core/player/collision.rs`<br>`src/core/background.rs` | verified | 12 | 648 | Float3/angle math, Hermite interpolation, pinned fmath and collision/background vector helpers |
 | `Input` | `src/core/input.rs`<br>`src/core/game.rs`<br>`src/platform/keymap.rs`<br>`src/joystick.rs`<br>`src/platform/padmap.rs` | verified | 9 | 602 | Keyboard/gamepad mapping, three ReplayInputState records, live/history repeat quirks and network-input hook |
 | `ZunTimer` | `src/core/timer.rs` | verified | 24 | 464 | Game-speed timer clocks, increment/decrement, comparisons, modulo and float/int helpers |
-| `GameErrorContext` | `src/crashlog.rs`<br>`src/logging.rs` | ported | 5 | 415 | Error logging routed through crash reports and stderr logging rather than the original in-game error context |
+| `GameErrorContext` | `src/crashlog.rs`<br>`src/logging.rs` | verified | 5 | 415 | Bounded 0x2000 buffer Log/Fatal/ResetContext/Flush translated in logging.rs; MessageBox output mapped to error logging and file flush while crashlog routing remains available |
 | `Rng` | `src/core/rng.rs` | verified | 11 | 270 | Deterministic TH09 RNG state, u16/u32/float draws and range helpers |
 | `GameConfiguration` | `src/formats/cfg.rs`<br>`src/core/config.rs` | verified | 2 | 245 | TH09 0xCC-byte config defaults, validation, controller bindings and serialization |
 | `AnmLoaded` | `src/core/anmvm.rs`<br>`src/core/anm_manager.rs`<br>`src/formats/anm.rs` | verified | 2 | 175 | Sprite binding, script selection/execution arrays and loaded ANM file tables |
-| `ZunMemory` | `src/lib.rs` | partial | 5 | 105 | Custom Windows heap allocator/registry is not ported; Rust ownership and the standard allocator replace it across the crate |
-| `ANM` | `src/core/stage_background.rs`<br>`src/core/fmath.rs` | ported | 1 | 12 | AnmProjectionAbs helper folded into standard f32::abs in projection and collision consumers |
+| `ZunMemory` | `src/zun_memory.rs`<br>`src/lib.rs` | verified | 5 | 105 | Safe handle-based allocation/registry facade models Alloc/Free/AddToRegistry and registry state with owned byte buffers instead of raw malloc pointers |
+| `ANM` | `src/core/stage_background.rs`<br>`src/core/fmath.rs` | verified | 1 | 12 | AnmProjectionAbs helper translated in core::fmath and used by 3D projected anchor offsets |
 
 <!-- TRANSLATION-LEDGER:END -->

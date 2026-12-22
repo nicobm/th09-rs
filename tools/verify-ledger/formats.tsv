@@ -12,6 +12,7 @@ thbgm.fmt / ZWAV header	audio	test:src/formats/thbgm.rs::parses_records_and_vali
 WAV parser + mixer	audio	test:src/audio/audio.rs::wav_parse_and_mixer_render	RIFF/WAVE PCM parsing and SE mixer rendering
 BGM PCM ring	audio	test:src/audio/bgm.rs::pcm_writer_blocks_cut_and_pad	Streaming PCM block publication and padding
 ANM entry/texture layout	anm	test:src/formats/anm.rs::decode_covers_signature_table	THTX signature table and ANM entry layout
+ANM projection absolute helper	anm	test:src/core/fmath.rs::anm_projection_abs_handles_signs_and_nan	AnmProjectionAbs sign/NaN behavior used by projected anchor offsets
 ANM VM execution	anm	test:src/core/anmvm.rs::anim_format_ins_api_is_exercised	ANM opcode/interpolation execution API
 ANM 3D projection and draws	anm	test:src/core/anm_manager.rs::draw_3d_uses_matrix2_texture_matrix_mix_and_camera_state	D3DXVec3Project derivatives, VM matrix cache, texture transform, mix color and camera-mode projection state
 ANM camera-facing projection	anm	test:src/core/anm_manager.rs::camera_facing_projection_uses_camera_right_and_depth_rejection	Camera-right screen scale, rotation/anchor placement and depth-range rejection
@@ -31,3 +32,9 @@ Background camera/fog script	stage	test:src/core/background.rs::camera_position_
 Input state history quirks	input	test:src/core/input.rs::history_update_matches_target	ReplayInputState live/history repeat and pressed/released rules
 TH09 RNG sequence	rng	test:src/core/rng.rs::sequence_matches_known_values	Deterministic RNG next/range draws
 ZunTimer clocks	timer	test:src/core/timer.rs::tick_and_increment	Tick/increment/decrement and frame clocks
+GameErrorContext message buffer	ui	test:src/logging.rs::game_error_context_log_fatal_limit_reset_and_flush	Bounded log/fatal accumulation, reset, limit and file flush
+ZunMemory allocation handles	engine	test:src/zun_memory.rs::alloc_free_reuses_slots_and_tracks_registry_flags	Safe allocation slots, free reuse and AddToRegistry handle behavior
+SoundManager volume and fade state	audio	test:src/audio/audio.rs::streaming_fade_state_machine_matches_native_steps	BGM/SFX volume curves and 60 Hz streaming fade state transitions
+Wave/PCM streaming ring	audio	test:src/audio/bgm.rs::pcm_writer_stops_on_callback_and_reports_underrun	PCM block publication, callback stop and underrun reporting
+SampleNetworkInput polling	input	test:src/core/game.rs::sample_network_input_gates_keyboard_and_polls_controllers	Window-active keyboard gating, per-side controller polling and live edges
+TextHelper buffer and alpha inversion	ui	test:src/render/text.rs::text_helper_invert_alpha_formats_and_gentle_falloff	Format masks, buffer allocation/fallback/copy and alpha inversion variants

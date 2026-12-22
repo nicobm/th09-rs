@@ -12,6 +12,7 @@ mod pattern;
 mod shots;
 
 pub use callbacks::{PlayerEnemyCallbackState, PlayerRangeSource};
+pub use lifecycle::player_check_state2;
 pub use collision::{
     rotate_player_collision_vector, BulletCancelPayload, BulletCollisionInfo,
     CollisionQueryRecord, CollisionRegion, CollisionRegionId,

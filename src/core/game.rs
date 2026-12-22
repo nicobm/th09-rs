@@ -53,47 +53,10 @@ impl Session {
     }
 
     /// Poll all three `ReplayInputState` records from one host poll, matching
-    /// `ReadButtons(0..3)` in the original.
+    /// `ReadButtons(0..3)` / `SampleNetworkInput(0..2)` in the original.
     pub fn poll_inputs(&mut self, raw: &RawInput) {
         for side in 0..INPUT_STATE_COUNT {
-            let assignment = match side {
-                0 => self.config.value_b7,
-                1 => self.config.value_b8,
-                _ => INPUT_DEVICE_KEYBOARD_FULL,
-            };
-            let mut buttons = if assignment == INPUT_DEVICE_KEYBOARD_FULL
-                || assignment == INPUT_DEVICE_KEYBOARD_LEFT
-                || assignment == INPUT_DEVICE_KEYBOARD_RIGHT
-            {
-                raw.keys
-            } else {
-                raw.keys & GLOBAL_KEYS_MASK
-            };
-
-            let mapping = {
-                let s = &self.inputs.states[side];
-                let mut m = [0i16; 9];
-                m.copy_from_slice(&s.key_codes58[..9]);
-                m
-            };
-            if side == SHARED_INPUT_INDEX {
-                // Shared state polls both controllers when either side owns a pad.
-                for (pad_idx, assign) in
-                    [(0usize, self.config.value_b7), (1usize, self.config.value_b8)]
-                {
-                    if assign == INPUT_DEVICE_PAD1 || assign == INPUT_DEVICE_PAD2 {
-                        buttons |= joystick_bits(&self.config, &raw.pads[pad_idx], &mapping);
-                    }
-                }
-            } else if assignment == INPUT_DEVICE_PAD1 || assignment == INPUT_DEVICE_PAD2 {
-                let pad_idx = usize::from(assignment);
-                if let Some(pad) = raw.pads.get(pad_idx) {
-                    buttons |= joystick_bits(&self.config, pad, &mapping);
-                }
-            }
-            if let Some(s) = self.inputs.get_mut(side) {
-                s.update_live(buttons);
-            }
+            sample_network_input(side, true, raw, &self.config, &mut self.inputs);
         }
     }
 
@@ -124,6 +87,65 @@ impl Session {
         self.capture_history();
         self.frame = self.frame.wrapping_add(1);
     }
+}
+
+/// `SampleNetworkInput`: poll one live input side from the host's raw
+/// keyboard word, configured layout and controller pads, then update the
+/// network/live repeat, pressed and released fields.
+///
+/// The Wayland keymap already folds the keyboard layouts into one logical
+/// TH09 word; `window_active` preserves the native gate that skips keyboard
+/// sampling while the game window is inactive (controllers still poll).
+pub fn sample_network_input(
+    side: usize,
+    window_active: bool,
+    raw: &RawInput,
+    config: &GameConfig,
+    states: &mut InputStates,
+) -> u16 {
+    let assignment = match side {
+        0 => config.value_b7,
+        1 => config.value_b8,
+        _ => INPUT_DEVICE_KEYBOARD_FULL,
+    };
+    let keyboard_layout = matches!(
+        assignment,
+        INPUT_DEVICE_KEYBOARD_FULL | INPUT_DEVICE_KEYBOARD_LEFT | INPUT_DEVICE_KEYBOARD_RIGHT
+    );
+    let mut buttons = if window_active {
+        if keyboard_layout {
+            raw.keys
+        } else {
+            raw.keys & GLOBAL_KEYS_MASK
+        }
+    } else {
+        0
+    };
+    let mapping = {
+        let mut m = [0i16; 9];
+        if let Some(state) = states.get(side) {
+            m.copy_from_slice(&state.key_codes58[..9]);
+        }
+        m
+    };
+    if side >= INPUT_STATE_COUNT - 1 {
+        for (pad_idx, assign) in [(0usize, config.value_b7), (1usize, config.value_b8)] {
+            if (assign == INPUT_DEVICE_PAD1 || assign == INPUT_DEVICE_PAD2)
+                && let Some(pad) = raw.pads.get(pad_idx)
+            {
+                buttons |= joystick_bits(config, pad, &mapping);
+            }
+        }
+    } else if assignment == INPUT_DEVICE_PAD1 || assignment == INPUT_DEVICE_PAD2 {
+        let pad_idx = usize::from(assignment);
+        if let Some(pad) = raw.pads.get(pad_idx) {
+            buttons |= joystick_bits(config, pad, &mapping);
+        }
+    }
+    if let Some(state) = states.get_mut(side) {
+        state.update_live(buttons);
+    }
+    buttons
 }
 
 #[cfg(test)]
@@ -157,5 +179,55 @@ mod tests {
         s.tick(&raw);
         assert_eq!(s.inputs.shared().current_input & (SHOT | ENTER), SHOT | ENTER);
         assert_eq!(s.inputs.shared().word_06 & (SHOT | ENTER), SHOT | ENTER);
+    }
+
+    #[test]
+    fn sample_network_input_gates_keyboard_and_polls_controllers() {
+        let mut config = GameConfig::initialize();
+        config.value_b7 = INPUT_DEVICE_PAD1;
+        config.value_b8 = INPUT_DEVICE_PAD2;
+        let mut states = InputStates::new();
+        let raw = RawInput {
+            keys: SHOT | UP | ENTER,
+            pads: [
+                PadState {
+                    buttons: 1 << 1, // default mapping: bomb
+                    axis: [0, 0],
+                },
+                PadState {
+                    buttons: 1 << 2, // focus
+                    axis: [1000, 0], // right
+                },
+            ],
+            pad_start: [false; 2],
+        };
+
+        // Active window: globals-only keyboard bits reach pad-assigned sides.
+        assert_eq!(
+            sample_network_input(0, true, &raw, &config, &mut states),
+            ENTER | BOMB
+        );
+        assert_eq!(
+            sample_network_input(1, true, &raw, &config, &mut states),
+            ENTER | FOCUS | RIGHT
+        );
+        assert_eq!(
+            sample_network_input(2, true, &raw, &config, &mut states),
+            SHOT | UP | ENTER | BOMB | FOCUS | RIGHT
+        );
+        assert_eq!(states.states[0].current_input, ENTER | BOMB);
+        assert_eq!(states.states[0].word_06, ENTER | BOMB);
+        assert_eq!(states.states[1].word_06, ENTER | FOCUS | RIGHT);
+        assert_eq!(states.states[2].word_06, SHOT | UP | ENTER | BOMB | FOCUS | RIGHT);
+
+        // Inactive window: keyboard is skipped, but controllers still poll;
+        // previous input becomes released.
+        assert_eq!(
+            sample_network_input(0, false, &raw, &config, &mut states),
+            BOMB
+        );
+        assert_eq!(states.states[0].word_06, 0);
+        assert_eq!(states.states[0].word_08, ENTER);
+        assert_eq!(crate::core::player::player_check_state2(), 0);
     }
 }

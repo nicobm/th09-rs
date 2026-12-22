@@ -55,8 +55,13 @@ impl Pcm {
         self.underrun.load(Ordering::Relaxed)
     }
     pub fn get(&self, i: usize) -> Frame {
-        if let Some(b) = self.blocks.get(i / BLOCK).and_then(|b| b.get()) {
-            b[i % BLOCK]
+        if let Some(frame) = self
+            .blocks
+            .get(i / BLOCK)
+            .and_then(|b| b.get())
+            .and_then(|block| block.get(i % BLOCK))
+        {
+            *frame
         } else {
             self.underrun.store(true, Ordering::Relaxed);
             [0, 0]
@@ -176,6 +181,38 @@ pub fn stream_file_shared(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pcm_writer_stops_on_callback_and_reports_underrun() {
+        let p = Pcm::new(BLOCK + 4);
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let seen_for_cb = seen.clone();
+        let mut w = PcmWriter::with(p.clone(), move |_, ready| {
+            seen_for_cb
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .push(ready);
+            true
+        });
+        let frames = vec![[7, 8]; BLOCK + 4];
+        assert!(w.push(&frames));
+        let seen_values = seen.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        assert_eq!(*seen_values, [BLOCK, BLOCK + 4]);
+        drop(seen_values);
+        assert_eq!(p.get(0), [7, 8]);
+        assert_eq!(p.get(BLOCK), [7, 8]);
+        assert_eq!(p.get(BLOCK + 3), [7, 8]);
+        assert!(!p.underrun());
+        // Reading past a partial final block reports underrun instead of
+        // indexing outside the published block.
+        assert_eq!(p.get(BLOCK + 4), [0, 0]);
+        assert!(p.underrun());
+
+        let p2 = Pcm::new(BLOCK * 2);
+        let mut w2 = PcmWriter::with(p2.clone(), |_, _| false);
+        assert!(!w2.push(&[[1, 1]; BLOCK + 5]));
+        assert_eq!(p2.ready(), BLOCK);
+    }
 
     #[test]
     fn pcm_writer_blocks_cut_and_pad() {

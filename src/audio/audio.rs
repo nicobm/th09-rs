@@ -15,6 +15,142 @@ const BGM_RATE: f64 = 44100.0;
 const CHUNK: usize = crate::audio::bgm::BLOCK;
 const RING: usize = RING_FRAMES;
 
+/// DirectSound's minimum volume in hundredths of a decibel.
+pub const DSBVOLUME_MIN: i32 = -10_000;
+pub const S_OK: i32 = 0;
+pub const S_FALSE: i32 = 1;
+
+pub const FADE_NONE: i32 = 0;
+pub const FADE_OUT: i32 = 1;
+pub const FADE_IN: i32 = 2;
+pub const FADE_PARTIAL_IN: i32 = 3;
+pub const FADE_PARTIAL_OUT: i32 = 4;
+
+/// `SoundProcessView::SetVolume` background-volume curve: `1-(1-x)^2`.
+pub fn bgm_volume_scale(bgm_volume: i32) -> f32 {
+    let mut scale = bgm_volume as f32 / 100.0;
+    if bgm_volume != 0 {
+        scale = 1.0 - scale;
+        scale *= scale;
+        scale = 1.0 - scale;
+    }
+    scale
+}
+
+/// `SoundProcessView::SetVolume`: transform a relative volume (hundredths
+/// of dB) through the configured BGM volume curve.
+pub fn shape_bgm_volume_db(volume: i32, bgm_volume: i32) -> i32 {
+    if bgm_volume == 0 {
+        return DSBVOLUME_MIN;
+    }
+    let scale = bgm_volume_scale(bgm_volume);
+    ((volume + 5000) as f32 * scale) as i32 - 5000
+}
+
+/// `SoundPlayer::ProcessQueues` SFX volume curve: `1-(1-x)^3`.
+pub fn sfx_volume_scale(sfx_volume: i32) -> f32 {
+    let mut scale = sfx_volume as f32 / 100.0;
+    if sfx_volume != 0 {
+        scale = 1.0 - scale;
+        scale = scale * scale * scale;
+        scale = 1.0 - scale;
+    }
+    scale
+}
+
+/// Transform an SFX table attenuation through the SFX volume curve.
+pub fn shape_sfx_volume_db(volume: i32, sfx_volume: i32) -> i32 {
+    if sfx_volume == 0 {
+        return DSBVOLUME_MIN;
+    }
+    let scale = sfx_volume_scale(sfx_volume);
+    ((volume + 5000) as f32 * scale) as i32 - 5000
+}
+
+/// `StreamingSoundProcessView` fade state machine (1/60 s ticks).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct StreamingFade {
+    pub fade_type: i32,
+    pub current_fade_progress: i32,
+    pub total_fade: i32,
+    /// Current `newVolume` argument passed to `SetVolume`.
+    pub volume_db: i32,
+}
+
+impl StreamingFade {
+    /// `StreamingSoundProcessView::FadeOut(seconds)`.
+    pub fn fade_out(&mut self, seconds: f32) {
+        self.fade_type = FADE_OUT;
+        self.total_fade = (seconds * 60.0) as i32;
+        self.current_fade_progress = self.total_fade;
+    }
+
+    /// `StreamingSoundProcessView::UpdateFadeOut`.
+    pub fn update_fade_out(&mut self) -> i32 {
+        if self.fade_type == FADE_OUT {
+            self.current_fade_progress -= 1;
+            if self.current_fade_progress <= 0 {
+                self.fade_type = FADE_NONE;
+                return S_FALSE;
+            }
+            self.volume_db =
+                self.current_fade_progress * 5000 / self.total_fade - 5000;
+        }
+        S_OK
+    }
+
+    /// `StreamingSoundProcessView::UpdateFadeIn`.
+    pub fn update_fade_in(&mut self) -> i32 {
+        if self.fade_type == FADE_IN {
+            self.current_fade_progress -= 1;
+            if self.current_fade_progress <= 0 {
+                self.fade_type = FADE_NONE;
+                return S_FALSE;
+            }
+            self.volume_db =
+                0 - self.current_fade_progress * 5000 / self.total_fade;
+        }
+        S_OK
+    }
+
+    /// `StreamingSoundProcessView::UpdatePartialFadeIn`.
+    pub fn update_partial_fade_in(&mut self) -> i32 {
+        if self.fade_type == FADE_PARTIAL_IN {
+            self.current_fade_progress -= 1;
+            if self.current_fade_progress <= 0 {
+                self.fade_type = FADE_NONE;
+                return S_FALSE;
+            }
+            self.volume_db =
+                0 - self.current_fade_progress * 1000 / self.total_fade;
+        }
+        S_OK
+    }
+
+    /// `StreamingSoundProcessView::UpdatePartialFadeOut`.
+    pub fn update_partial_fade_out(&mut self) -> i32 {
+        if self.fade_type == FADE_PARTIAL_OUT {
+            self.current_fade_progress -= 1;
+            if self.current_fade_progress <= 0 {
+                self.fade_type = FADE_NONE;
+                return S_FALSE;
+            }
+            self.volume_db =
+                self.current_fade_progress * 1000 / self.total_fade - 1000;
+        }
+        S_OK
+    }
+
+    /// `SoundPlayer::UpdateFades` order: out, in, partial-out, partial-in.
+    pub fn update_fades(&mut self) -> i32 {
+        let mut result = self.update_fade_out();
+        result |= self.update_fade_in();
+        result |= self.update_partial_fade_out();
+        result |= self.update_partial_fade_in();
+        result
+    }
+}
+
 /// 54 TH09 sound-effect slots mapping onto 39 loaded WAV buffers.
 /// Each entry is (buffer slot, DirectSound attenuation in 1/100 dB).
 pub const SOUND_BUFFER_IDX_VOL: [(u8, i16); 54] = [
@@ -267,26 +403,49 @@ struct Mixer {
     music: Option<Music>,
     generation: u32,
     out_rate: f64,
-    volume: f32,
-    sfx_volume: f32,
-    bgm_fade: f32,
-    bgm_fade_step: f32,
+    bgm_volume: u8,
+    sfx_volume: u8,
+    bgm_fade: StreamingFade,
+    bgm_fade_accum: f32,
+    bgm_ended: bool,
     stopped: bool,
 }
 
 impl Mixer {
+    fn bgm_gain(&self) -> f32 {
+        db_gain(shape_bgm_volume_db(
+            self.bgm_fade.volume_db,
+            i32::from(self.bgm_volume),
+        ))
+    }
+
     fn render(&mut self, out: &mut [f32], channels: usize) {
         let step = BGM_RATE / self.out_rate;
-        for (k, fr) in out.chunks_exact_mut(channels).enumerate() {
-            let (l, r) = match &mut self.music {
-                Some(m) if !m.samples.is_empty() && !self.stopped => m.next(step),
-                _ => (0.0, 0.0),
-            };
-            let (mut l, mut r) = (l * self.volume * self.bgm_fade, r * self.volume * self.bgm_fade);
-            if self.bgm_fade_step > 0.0 {
-                self.bgm_fade = (self.bgm_fade - self.bgm_fade_step).max(0.0);
+        let tick = (self.out_rate / 60.0) as f32;
+        let mut bgm_gain = self.bgm_gain();
+        for fr in out.chunks_exact_mut(channels) {
+            if self.bgm_fade.fade_type != FADE_NONE {
+                self.bgm_fade_accum += 1.0;
+                while self.bgm_fade_accum >= tick {
+                    self.bgm_fade_accum -= tick;
+                    let fade_type = self.bgm_fade.fade_type;
+                    let status = self.bgm_fade.update_fades();
+                    if fade_type == FADE_OUT && status & S_FALSE != 0 {
+                        self.bgm_ended = true;
+                    }
+                }
+                bgm_gain = self.bgm_gain();
             }
-            let sfx_volume = self.sfx_volume;
+            let (mut l, mut r) = if !self.stopped && !self.bgm_ended {
+                match &mut self.music {
+                    Some(m) if !m.samples.is_empty() => m.next(step),
+                    _ => (0.0, 0.0),
+                }
+            } else {
+                (0.0, 0.0)
+            };
+            l *= bgm_gain;
+            r *= bgm_gain;
             for vc in self.voices.iter_mut().filter(|v| v.playing) {
                 let Some(w) = &vc.wave else { continue };
                 let i = vc.pos as usize;
@@ -298,11 +457,10 @@ impl Mixer {
                 let b = w.samples[(i + 1).min(w.samples.len() - 1)];
                 let t = (vc.pos - i as f64) as f32;
                 let s = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
-                l += s[0] * vc.gain[0] * sfx_volume;
-                r += s[1] * vc.gain[1] * sfx_volume;
+                l += s[0] * vc.gain[0];
+                r += s[1] * vc.gain[1];
                 vc.pos += w.rate / self.out_rate;
             }
-            let _ = k;
             if channels > 1 {
                 fr[0] = l.clamp(-1.0, 1.0);
                 fr[1] = r.clamp(-1.0, 1.0);
@@ -333,12 +491,10 @@ pub struct Audio {
 impl Audio {
     pub fn new(cfg: AudioConfig) -> Self {
         let mixer = Arc::new(Mutex::new(Mixer {
-            volume: 1.0,
-            sfx_volume: 1.0,
-            bgm_fade: 1.0,
-            bgm_fade_step: 0.0,
-            out_rate: BGM_RATE,
             voices: vec![Voice::default(); 54],
+            out_rate: BGM_RATE,
+            bgm_volume: 100,
+            sfx_volume: 100,
             ..Default::default()
         }));
         Self {
@@ -366,8 +522,8 @@ impl Audio {
     /// Apply the 0..100 BGM/SFX volume settings from `GameConfiguration`.
     pub fn set_volumes(&mut self, bgm: u8, sfx: u8) {
         let mut m = lock(&self.mixer);
-        m.volume = f32::from(bgm.min(100)) / 100.0;
-        m.sfx_volume = f32::from(sfx.min(100)) / 100.0;
+        m.bgm_volume = bgm.min(100);
+        m.sfx_volume = sfx.min(100);
     }
 
     pub fn bgm_track_count(&self) -> usize {
@@ -412,10 +568,10 @@ impl Audio {
         };
         let vol = volume.unwrap_or(i32::from(table_vol));
         let mut m = lock(&self.mixer);
+        let g = db_gain(shape_sfx_volume_db(vol, i32::from(m.sfx_volume)));
         let Some(v) = m.voices.get_mut(id) else {
             return;
         };
-        let g = db_gain(vol);
         let pan = pan.clamp(-10000, 10000);
         v.gain = [g * db_gain(-pan.max(0)), g * db_gain(pan.min(0))];
         v.pos = 0.0;
@@ -459,8 +615,9 @@ impl Audio {
             m.generation += 1;
             m.music = None;
             m.stopped = false;
-            m.bgm_fade = 1.0;
-            m.bgm_fade_step = 0.0;
+            m.bgm_ended = false;
+            m.bgm_fade = StreamingFade::default();
+            m.bgm_fade_accum = 0.0;
             m.generation
         };
         let mixer = self.mixer.clone();
@@ -498,6 +655,7 @@ impl Audio {
     pub fn stop_bgm(&mut self) {
         let mut m = lock(&self.mixer);
         m.stopped = true;
+        m.bgm_fade.fade_type = FADE_NONE;
         if let Some(music) = &mut m.music {
             music.cursor = 0.0;
         }
@@ -507,18 +665,21 @@ impl Audio {
         lock(&self.mixer).stopped = paused;
     }
 
-    /// `Supervisor::FadeOutMusic`: linearly fade the current BGM to silence.
+    /// `Supervisor::FadeOutMusic`: `StreamingSoundProcessView::FadeOut`
+    /// schedules the native 60 Hz fade using the BGM volume curve.
     pub fn fade_out_bgm(&mut self, seconds: f32) {
         let mut m = lock(&self.mixer);
-        m.bgm_fade = 1.0;
-        let frames = seconds.max(0.001) as f64 * m.out_rate;
-        m.bgm_fade_step = (1.0 / frames) as f32;
+        m.bgm_fade.fade_out(seconds);
+        m.bgm_fade_accum = 0.0;
     }
 
     pub fn release_bgm(&mut self) {
         let mut m = lock(&self.mixer);
         m.generation += 1;
         m.music = None;
+        m.bgm_fade = StreamingFade::default();
+        m.bgm_fade_accum = 0.0;
+        m.bgm_ended = false;
     }
 
     pub fn ensure_started(&mut self) {
@@ -662,9 +823,6 @@ mod tests {
         assert!((wave.rate - 8000.0).abs() < 0.1);
 
         let mut mixer = Mixer {
-            volume: 1.0,
-            sfx_volume: 1.0,
-            bgm_fade: 1.0,
             out_rate: 44100.0,
             voices: vec![Voice::default(); 54],
             ..Default::default()
@@ -679,6 +837,161 @@ mod tests {
         mixer.render(&mut out, 2);
         assert!(out[2] > 0.0);
         assert!(!mixer.voices[0].playing);
+    }
+
+    #[test]
+    fn streaming_fade_state_machine_matches_native_steps() {
+        let mut fade = StreamingFade::default();
+        assert_eq!(fade.update_fade_out(), S_OK);
+        assert_eq!(fade.update_fades(), S_OK);
+
+        fade.fade_out(1.0);
+        assert_eq!(fade.fade_type, FADE_OUT);
+        assert_eq!((fade.total_fade, fade.current_fade_progress), (60, 60));
+        assert_eq!(fade.update_fade_out(), S_OK);
+        assert_eq!(fade.current_fade_progress, 59);
+        assert_eq!(fade.volume_db, 59 * 5000 / 60 - 5000);
+        let mut ticks = 1;
+        while fade.current_fade_progress > 1 {
+            assert_eq!(fade.update_fade_out(), S_OK);
+            ticks += 1;
+        }
+        assert_eq!(fade.current_fade_progress, 1);
+        assert_eq!(fade.volume_db, 5000 / 60 - 5000);
+        assert_eq!(fade.update_fade_out(), S_FALSE);
+        // The final tick stops without overwriting the last computed volume.
+        assert_eq!(fade.fade_type, FADE_NONE);
+        assert_eq!(fade.volume_db, 5000 / 60 - 5000);
+        assert_eq!(ticks, 59);
+
+        let mut fade_in = StreamingFade {
+            fade_type: FADE_IN,
+            current_fade_progress: 50,
+            total_fade: 50,
+            volume_db: 0,
+        };
+        assert_eq!(fade_in.update_fade_in(), S_OK);
+        assert_eq!(fade_in.current_fade_progress, 49);
+        assert_eq!(fade_in.volume_db, -(49 * 5000 / 50));
+        while fade_in.current_fade_progress > 1 {
+            assert_eq!(fade_in.update_fade_in(), S_OK);
+        }
+        assert_eq!(fade_in.volume_db, -(5000 / 50));
+        assert_eq!(fade_in.update_fade_in(), S_FALSE);
+        assert_eq!(fade_in.fade_type, FADE_NONE);
+
+        let mut partial_in = StreamingFade {
+            fade_type: FADE_PARTIAL_IN,
+            current_fade_progress: 10,
+            total_fade: 10,
+            volume_db: 0,
+        };
+        assert_eq!(partial_in.update_partial_fade_in(), S_OK);
+        assert_eq!((partial_in.current_fade_progress, partial_in.volume_db), (9, -900));
+        while partial_in.current_fade_progress > 1 {
+            assert_eq!(partial_in.update_partial_fade_in(), S_OK);
+        }
+        assert_eq!(partial_in.volume_db, -100);
+        assert_eq!(partial_in.update_partial_fade_in(), S_FALSE);
+        assert_eq!(partial_in.fade_type, FADE_NONE);
+
+        let mut partial_out = StreamingFade {
+            fade_type: FADE_PARTIAL_OUT,
+            current_fade_progress: 10,
+            total_fade: 10,
+            volume_db: 0,
+        };
+        assert_eq!(partial_out.update_partial_fade_out(), S_OK);
+        assert_eq!((partial_out.current_fade_progress, partial_out.volume_db), (9, -100));
+        while partial_out.current_fade_progress > 1 {
+            assert_eq!(partial_out.update_partial_fade_out(), S_OK);
+        }
+        assert_eq!(partial_out.volume_db, -900);
+        assert_eq!(partial_out.update_partial_fade_out(), S_FALSE);
+        assert_eq!(partial_out.fade_type, FADE_NONE);
+    }
+
+    #[test]
+    fn sound_manager_volume_curves_match_native_tables() {
+        assert_eq!(bgm_volume_scale(0), 0.0);
+        assert!((bgm_volume_scale(100) - 1.0).abs() < 1e-6);
+        assert!((bgm_volume_scale(50) - 0.75).abs() < 1e-6);
+        assert!((bgm_volume_scale(25) - (1.0 - 0.75 * 0.75)).abs() < 1e-6);
+        assert_eq!(shape_bgm_volume_db(0, 100), 0);
+        assert_eq!(shape_bgm_volume_db(0, 50), -1250);
+        assert_eq!(shape_bgm_volume_db(-5000, 50), -5000);
+        assert_eq!(shape_bgm_volume_db(0, 0), DSBVOLUME_MIN);
+
+        assert_eq!(sfx_volume_scale(0), 0.0);
+        assert!((sfx_volume_scale(100) - 1.0).abs() < 1e-6);
+        assert!((sfx_volume_scale(50) - 0.875).abs() < 1e-6);
+        assert_eq!(shape_sfx_volume_db(0, 100), 0);
+        assert_eq!(shape_sfx_volume_db(0, 50), -625);
+        assert_eq!(shape_sfx_volume_db(0, 0), DSBVOLUME_MIN);
+        assert_eq!(db_gain(0), 1.0);
+        assert_eq!(db_gain(DSBVOLUME_MIN), 0.0);
+        assert!((db_gain(-2000) - 0.1).abs() < 1e-5);
+    }
+
+    #[test]
+    fn mixer_applies_bgm_curve_and_60hz_fade_out() {
+        let pcm = Pcm::from_frames(&[[16384, 16384]; 16]);
+        let mut mixer = Mixer {
+            out_rate: 60.0,
+            bgm_volume: 100,
+            sfx_volume: 100,
+            music: Some(Music::new(pcm, 0)),
+            ..Default::default()
+        };
+        let mut out = [0.0f32; 2];
+        mixer.render(&mut out, 2);
+        assert!((out[0] - 0.5).abs() < 1e-4);
+        assert!((out[1] - 0.5).abs() < 1e-4);
+
+        mixer.bgm_volume = 50;
+        mixer.render(&mut out, 2);
+        let expected = 0.5 * db_gain(shape_bgm_volume_db(0, 50));
+        assert!((out[0] - expected).abs() < 1e-4);
+
+        mixer.bgm_volume = 100;
+        mixer.bgm_fade.fade_out(1.0);
+        let mut frames = vec![0.0f32; 60 * 2];
+        mixer.render(&mut frames, 2);
+        assert!(mixer.bgm_ended);
+        assert_eq!(mixer.bgm_fade.fade_type, FADE_NONE);
+        assert_eq!(mixer.bgm_fade.volume_db, 5000 / 60 - 5000);
+        assert!(frames[0] > 0.0);
+        assert_eq!(frames[59 * 2], 0.0);
+        assert_eq!(frames[59 * 2 + 1], 0.0);
+
+        // Paused/stopped music renders silence.
+        mixer.bgm_ended = false;
+        mixer.stopped = true;
+        mixer.render(&mut out, 2);
+        assert_eq!(out, [0.0, 0.0]);
+    }
+
+    #[test]
+    fn music_loops_at_intro_and_notifies_ring_slots() {
+        let pcm = Pcm::from_frames(&[[1, 1], [2, 2], [3, 3], [4, 4]]);
+        let mut music = Music::new(pcm, 2);
+        assert_eq!(music.track_frame(0), 0);
+        assert_eq!(music.track_frame(3), 3);
+        assert_eq!(music.track_frame(4), 2);
+        assert_eq!(music.track_frame(5), 3);
+        assert_eq!(music.track_frame(6), 2);
+        assert_eq!(music.file, RING as u64);
+        music.notify(1);
+        assert_eq!(music.chunks[0], RING as u64);
+        assert_eq!(music.refill, 1);
+        assert_eq!(music.file, RING as u64 + CHUNK as u64);
+        // Repeating the current refill index is ignored.
+        music.notify(1);
+        assert_eq!(music.chunks[0], RING as u64);
+        assert_eq!(music.file, RING as u64 + CHUNK as u64);
+        music.notify(2);
+        assert_eq!(music.chunks[1], RING as u64 + CHUNK as u64);
+        assert_eq!(music.refill, 2);
     }
     #[test]
     fn wav_parser_handles_8bit_stereo_and_rejects_bad_chunks() {

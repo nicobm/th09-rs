@@ -40,6 +40,12 @@ pub fn atan2_f(y: f32, x: f32) -> f32 {
     libm::atan2(f64::from(y), f64::from(x)) as f32
 }
 
+/// `AnmProjectionAbs` 0x40F1C0: float absolute value helper used by the
+/// 3D projected-quad anchor offsets.
+pub fn anm_projection_abs(value: f32) -> f32 {
+    value.abs()
+}
+
 /// x87 `fptan` rounded to f32 (ANM op 63).
 pub fn tan_f(x: f32) -> f32 {
     libm::tan(f64::from(x)) as f32
@@ -136,6 +142,14 @@ mod tests {
     #[test]
     fn cos_rounds_once_spec_example() {
         assert_eq!(cos_f(f32::from_bits(0xC004_5DCE)).to_bits(), 0xBEF4_4F55);
+    }
+
+    #[test]
+    fn anm_projection_abs_handles_signs_and_nan() {
+        assert_eq!(anm_projection_abs(12.5), 12.5);
+        assert_eq!(anm_projection_abs(-12.5), 12.5);
+        assert_eq!(anm_projection_abs(-0.0).to_bits(), 0.0f32.to_bits());
+        assert!(anm_projection_abs(f32::NAN).is_nan());
     }
 
     // Vec3_FromPolar rounds the extended product once, not f32(cos a)·r.

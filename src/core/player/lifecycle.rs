@@ -13,6 +13,12 @@ use crate::core::rng::Rng;
 use crate::core::types::{D3dColor, Float3, PI};
 use crate::formats::sjis::SjisString;
 
+/// `PlayerCheckState2` 0x44AB20: shared three-byte zero-return leaf used by
+/// Player/Enemy/ExAttack/CardAttack callback tables.
+pub fn player_check_state2() -> i32 {
+    0
+}
+
 impl PlayerState {
     fn set_main_vm_argb(&mut self, color: u32) {
         self.main_vm.color1 = D3dColor(color).to_bgra();
@@ -109,7 +115,7 @@ impl PlayerState {
 
     /// `PlayerCheckState2` (always zero in retail).
     pub fn check_state2(&self) -> i32 {
-        0
+        player_check_state2()
     }
 
     /// `PlayerCheckState4`.

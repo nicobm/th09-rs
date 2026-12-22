@@ -321,6 +321,398 @@ fn triangle_2to1(src: &[Px], w: usize, sh: usize) -> Vec<u16> {
     out
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum TextFormat {
+    X8R8G8B8,
+    A8R8G8B8,
+    X1R5G5B5,
+    R5G6B5,
+    A1R5G5B5,
+    A4R4G4B4,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TextHelperFormatInfo {
+    pub format: TextFormat,
+    pub bit_count: i32,
+    pub alpha_mask: u32,
+    pub red_mask: u32,
+    pub green_mask: u32,
+    pub blue_mask: u32,
+}
+
+/// `g_TextHelperFormats[6]` (sentinel `-1` is represented by no entry).
+pub const TEXT_HELPER_FORMATS: [TextHelperFormatInfo; 6] = [
+    TextHelperFormatInfo {
+        format: TextFormat::X8R8G8B8,
+        bit_count: 32,
+        alpha_mask: 0x0000_0000,
+        red_mask: 0x00FF_0000,
+        green_mask: 0x0000_FF00,
+        blue_mask: 0x0000_00FF,
+    },
+    TextHelperFormatInfo {
+        format: TextFormat::A8R8G8B8,
+        bit_count: 32,
+        alpha_mask: 0xFF00_0000,
+        red_mask: 0x00FF_0000,
+        green_mask: 0x0000_FF00,
+        blue_mask: 0x0000_00FF,
+    },
+    TextHelperFormatInfo {
+        format: TextFormat::X1R5G5B5,
+        bit_count: 16,
+        alpha_mask: 0x0000_0000,
+        red_mask: 0x0000_7C00,
+        green_mask: 0x0000_03E0,
+        blue_mask: 0x0000_001F,
+    },
+    TextHelperFormatInfo {
+        format: TextFormat::R5G6B5,
+        bit_count: 16,
+        alpha_mask: 0x0000_0000,
+        red_mask: 0x0000_F800,
+        green_mask: 0x0000_07E0,
+        blue_mask: 0x0000_001F,
+    },
+    TextHelperFormatInfo {
+        format: TextFormat::A1R5G5B5,
+        bit_count: 16,
+        alpha_mask: 0x0000_8000,
+        red_mask: 0x0000_7C00,
+        green_mask: 0x0000_03E0,
+        blue_mask: 0x0000_001F,
+    },
+    TextHelperFormatInfo {
+        format: TextFormat::A4R4G4B4,
+        bit_count: 16,
+        alpha_mask: 0x0000_F000,
+        red_mask: 0x0000_0F00,
+        green_mask: 0x0000_00F0,
+        blue_mask: 0x0000_000F,
+    },
+];
+
+/// Opaque token returned by [`TextHelper::get_hdc`] when the software
+/// buffer is allocated (the Win32 `HDC` GDI target is replaced by the
+/// cross-platform raster buffer).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TextHelperHdc;
+
+/// `g_TextBufferSurface`: 1024×64 A1R5G5B5 shared text work surface.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TextBufferSurface {
+    pub width: u32,
+    pub height: u32,
+    pub format: TextFormat,
+    pub bytes: Vec<u8>,
+}
+
+static TEXT_BUFFER_SURFACE: std::sync::Mutex<Option<TextBufferSurface>> =
+    std::sync::Mutex::new(None);
+
+/// Software equivalent of the native GDI bitmap buffer (`TextHelper.cpp`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TextHelper {
+    format: Option<TextFormat>,
+    width: usize,
+    height: usize,
+    image_size_in_bytes: usize,
+    image_width_in_bytes: usize,
+    allocated: bool,
+    buffer: Vec<u8>,
+}
+
+impl Default for TextHelper {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl TextHelper {
+    /// `TextHelper::TextHelper`.
+    pub fn new() -> Self {
+        Self {
+            format: None,
+            width: 0,
+            height: 0,
+            image_size_in_bytes: 0,
+            image_width_in_bytes: 0,
+            allocated: false,
+            buffer: Vec::new(),
+        }
+    }
+
+    /// `TextHelper::ReleaseBuffer`: release the work bitmap; returns whether
+    /// an allocation was active.
+    pub fn release_buffer(&mut self) -> bool {
+        if self.allocated {
+            self.format = None;
+            self.width = 0;
+            self.height = 0;
+            self.allocated = false;
+            self.buffer.clear();
+            true
+        } else {
+            false
+        }
+    }
+
+    /// `TextHelper::GetFormatInfo`: D3D format descriptor or `None` for the
+    /// unsupported/sentinel format.
+    pub fn get_format_info(format: TextFormat) -> Option<&'static TextHelperFormatInfo> {
+        TEXT_HELPER_FORMATS.iter().find(|info| info.format == format)
+    }
+
+    /// `TextHelper::TryAllocateBuffer`: allocate a zeroed row-padded bitmap.
+    pub fn try_allocate_buffer(
+        &mut self,
+        width: i32,
+        height: i32,
+        format: TextFormat,
+    ) -> bool {
+        self.release_buffer();
+        let Some(info) = Self::get_format_info(format) else {
+            return false;
+        };
+        let (Ok(width), Ok(height)) = (usize::try_from(width), usize::try_from(height)) else {
+            return false;
+        };
+        let image_width_in_bytes =
+            ((width * info.bit_count as usize) / 8).div_ceil(4) * 4;
+        let image_size_in_bytes = height * image_width_in_bytes;
+        self.format = Some(format);
+        self.width = width;
+        self.height = height;
+        self.image_width_in_bytes = image_width_in_bytes;
+        self.image_size_in_bytes = image_size_in_bytes;
+        self.buffer = vec![0; image_size_in_bytes];
+        self.allocated = true;
+        true
+    }
+
+    /// `TextHelper::AllocateBufferWithFallback`: 16-bit formats fall back to
+    /// 32-bit A8R8G8B8 / X8R8G8B8 when the preferred allocation fails.
+    pub fn fallback_format(format: TextFormat) -> Option<TextFormat> {
+        match format {
+            TextFormat::A1R5G5B5 | TextFormat::A4R4G4B4 => Some(TextFormat::A8R8G8B8),
+            TextFormat::R5G6B5 => Some(TextFormat::X8R8G8B8),
+            _ => None,
+        }
+    }
+
+    pub fn allocate_buffer_with_fallback(
+        &mut self,
+        width: i32,
+        height: i32,
+        format: TextFormat,
+    ) -> bool {
+        if self.try_allocate_buffer(width, height, format) {
+            return true;
+        }
+        if let Some(fallback) = Self::fallback_format(format) {
+            return self.try_allocate_buffer(width, height, fallback);
+        }
+        false
+    }
+
+    pub fn get_buffer(&self) -> Option<&[u8]> {
+        self.allocated.then_some(self.buffer.as_slice())
+    }
+
+    pub fn get_buffer_mut(&mut self) -> Option<&mut [u8]> {
+        self.allocated.then_some(self.buffer.as_mut_slice())
+    }
+
+    pub fn get_image_width_in_bytes(&self) -> usize {
+        self.image_width_in_bytes
+    }
+
+    pub fn get_height(&self) -> usize {
+        self.height
+    }
+
+    pub fn get_hdc(&self) -> Option<TextHelperHdc> {
+        self.allocated.then_some(TextHelperHdc)
+    }
+
+    pub fn get_width(&self) -> usize {
+        self.width
+    }
+
+    pub fn get_format(&self) -> Option<TextFormat> {
+        self.format
+    }
+
+    pub fn is_allocated(&self) -> bool {
+        self.allocated
+    }
+
+    pub fn image_size_in_bytes(&self) -> usize {
+        self.image_size_in_bytes
+    }
+
+    /// `TextHelper::CopyTextToSurface`: copy rows to a surface of the same
+    /// format; mismatched surface formats only unlock successfully (no copy),
+    /// matching the native branch.
+    pub fn copy_text_to_surface(
+        &self,
+        dst: &mut [u8],
+        dst_format: TextFormat,
+        dst_pitch: usize,
+    ) -> bool {
+        if !self.is_allocated() {
+            return false;
+        }
+        if dst_format != self.format.unwrap_or(TextFormat::A1R5G5B5) {
+            return true;
+        }
+        let row_bytes = self.image_width_in_bytes;
+        if dst_pitch < row_bytes {
+            return false;
+        }
+        let required = self
+            .height
+            .saturating_sub(1)
+            .saturating_mul(dst_pitch)
+            .saturating_add(row_bytes);
+        if required > dst.len() {
+            return false;
+        }
+        for row in 0..self.height {
+            let src_start = row * row_bytes;
+            let dst_start = row * dst_pitch;
+            dst[dst_start..dst_start + row_bytes]
+                .copy_from_slice(&self.buffer[src_start..src_start + row_bytes]);
+        }
+        true
+    }
+
+    /// `TextHelper::InvertAlpha`: invert the alpha bit/channel of one glyph
+    /// row region, optionally applying the gentle dominant-channel falloff.
+    pub fn invert_alpha(
+        &mut self,
+        _unused_x: i32,
+        y: i32,
+        sprite_width: i32,
+        font_height: i32,
+        use_gentle_color_falloff: bool,
+    ) -> bool {
+        let Some(format) = self.format else {
+            return false;
+        };
+        let (Ok(sprite_width), Ok(font_height), Ok(y)) = (
+            usize::try_from(sprite_width),
+            usize::try_from(font_height),
+            usize::try_from(y),
+        ) else {
+            return false;
+        };
+        let region_byte_count = sprite_width * font_height * 2;
+        let Some(start) = y.checked_mul(sprite_width).and_then(|v| v.checked_mul(2)) else {
+            return false;
+        };
+        let Some(end) = start.checked_add(region_byte_count) else {
+            return false;
+        };
+        if end > self.buffer.len() {
+            return false;
+        }
+        match format {
+            TextFormat::A8R8G8B8 => {
+                let region = &mut self.buffer[start..end];
+                let mut byte_offset = 3usize;
+                while byte_offset < region_byte_count {
+                    region[byte_offset] ^= 0xff;
+                    byte_offset += 4;
+                }
+                true
+            }
+            TextFormat::A1R5G5B5 => {
+                let region = &mut self.buffer[start..end];
+                let mut byte_offset = 0usize;
+                while byte_offset < region_byte_count {
+                    let v = u16::from_le_bytes([region[byte_offset], region[byte_offset + 1]]);
+                    let alpha = (v >> 15) & 1;
+                    let mut r = i32::from((v >> 10) & 31);
+                    let mut g = i32::from((v >> 5) & 31);
+                    let mut b = i32::from(v & 31);
+                    let new_alpha = alpha ^ 1;
+                    if new_alpha != 0 {
+                        if use_gentle_color_falloff {
+                            let offset = byte_offset as i32;
+                            let region = region_byte_count as i32;
+                            if r >= b {
+                                let nr = r - r * offset / region / 4;
+                                r = if nr >= 0x20 { 0x1f } else { nr };
+                                let ng = g - g * offset / region / 4;
+                                g = if ng >= 0x20 { 0x1f } else { ng };
+                            } else {
+                                let nb = b - b * offset / region / 4;
+                                b = if nb >= 0x20 { 0x1f } else { nb };
+                                let ng = g - g * offset / region / 4;
+                                g = if ng >= 0x20 { 0x1f } else { ng };
+                            }
+                        }
+                    } else {
+                        r = 0;
+                        g = 0;
+                        b = 0;
+                    }
+                    let out = (new_alpha << 15)
+                        | ((r as u16) << 10)
+                        | ((g as u16) << 5)
+                        | b as u16;
+                    let bytes = out.to_le_bytes();
+                    region[byte_offset] = bytes[0];
+                    region[byte_offset + 1] = bytes[1];
+                    byte_offset += 2;
+                }
+                true
+            }
+            TextFormat::A4R4G4B4 => {
+                let region = &mut self.buffer[start..end];
+                let mut byte_offset = 1usize;
+                while byte_offset < region_byte_count {
+                    region[byte_offset] ^= 0xf0;
+                    byte_offset += 2;
+                }
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// `TextHelper::CreateTextBuffer`: allocate the shared 1024×64 A1R5G5B5
+    /// text work surface.
+    pub fn create_text_buffer() {
+        let mut slot = TEXT_BUFFER_SURFACE
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        *slot = Some(TextBufferSurface {
+            width: 1024,
+            height: 64,
+            format: TextFormat::A1R5G5B5,
+            bytes: vec![0; 1024 * 64 * 2],
+        });
+    }
+
+    /// `TextHelper::ReleaseTextBuffer`.
+    pub fn release_text_buffer() {
+        let mut slot = TEXT_BUFFER_SURFACE
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        *slot = None;
+    }
+
+    pub fn text_buffer_surface() -> Option<TextBufferSurface> {
+        TEXT_BUFFER_SURFACE
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -330,6 +722,153 @@ mod tests {
             rgb: [31; 3],
             alpha: true,
         }
+    }
+
+    #[test]
+    fn text_helper_buffers_fallback_copy_and_surface_lifecycle() {
+        let mut helper = TextHelper::new();
+        assert!(!helper.is_allocated());
+        assert!(helper.get_buffer().is_none());
+        assert!(helper.get_hdc().is_none());
+        assert_eq!(helper.get_format(), None);
+        assert!(!helper.release_buffer());
+
+        // Format table descriptors match the native masks.
+        let a8 = TextHelper::get_format_info(TextFormat::A8R8G8B8).unwrap();
+        assert_eq!(a8.bit_count, 32);
+        assert_eq!(a8.alpha_mask, 0xFF00_0000);
+        let rgb565 = TextHelper::get_format_info(TextFormat::R5G6B5).unwrap();
+        assert_eq!(rgb565.green_mask, 0x07E0);
+
+        // 16-bit buffer rows are padded to 4 bytes.
+        assert!(helper.try_allocate_buffer(3, 2, TextFormat::A1R5G5B5));
+        assert!(helper.is_allocated());
+        assert_eq!(helper.get_width(), 3);
+        assert_eq!(helper.get_height(), 2);
+        assert_eq!(helper.get_image_width_in_bytes(), 8);
+        assert_eq!(helper.image_size_in_bytes(), 16);
+        assert_eq!(helper.get_buffer().map(|b| b.len()), Some(16));
+        assert_eq!(helper.get_buffer().map(|b| b.iter().all(|&x| x == 0)), Some(true));
+        assert!(helper.get_hdc().is_some());
+
+        // Copy to a same-format surface with pitch; mismatched format only unlocks.
+        let mut dst = vec![0u8; 3 * 12];
+        helper.get_buffer_mut().unwrap()[1] = 0xAB;
+        helper.get_buffer_mut().unwrap()[9] = 0xCD;
+        assert!(helper.copy_text_to_surface(&mut dst, TextFormat::A1R5G5B5, 12));
+        assert_eq!(dst[1], 0xAB);
+        assert_eq!(dst[12], 0);
+        assert_eq!(dst[12 + 1], 0xCD);
+        let mut untouched = vec![0x55u8; 24];
+        assert!(helper.copy_text_to_surface(&mut untouched, TextFormat::A8R8G8B8, 12));
+        assert!(untouched.iter().all(|&b| b == 0x55));
+        let mut too_small = vec![0u8; 4];
+        assert!(!helper.copy_text_to_surface(&mut too_small, TextFormat::A1R5G5B5, 8));
+
+        // Release resets live dimensions/buffer while keeping stale row fields.
+        assert!(helper.release_buffer());
+        assert!(!helper.release_buffer());
+        assert!(!helper.is_allocated());
+        assert_eq!(helper.get_width(), 0);
+        assert_eq!(helper.get_height(), 0);
+        assert_eq!(helper.get_image_width_in_bytes(), 8);
+        assert!(helper.get_buffer().is_none());
+
+        // Normal allocation keeps the requested format; fallback mapping is
+        // used only when the preferred allocation fails.
+        assert!(helper.allocate_buffer_with_fallback(2, 2, TextFormat::R5G6B5));
+        assert_eq!(helper.get_format(), Some(TextFormat::R5G6B5));
+        assert_eq!(helper.get_image_width_in_bytes(), 4);
+        assert_eq!(
+            TextHelper::fallback_format(TextFormat::A1R5G5B5),
+            Some(TextFormat::A8R8G8B8)
+        );
+        assert_eq!(
+            TextHelper::fallback_format(TextFormat::A4R4G4B4),
+            Some(TextFormat::A8R8G8B8)
+        );
+        assert_eq!(
+            TextHelper::fallback_format(TextFormat::R5G6B5),
+            Some(TextFormat::X8R8G8B8)
+        );
+        assert_eq!(TextHelper::fallback_format(TextFormat::A8R8G8B8), None);
+        // A failed preferred allocation (negative extents) also fails the
+        // fallback allocation without corrupting the helper.
+        assert!(!helper.allocate_buffer_with_fallback(-1, 2, TextFormat::A4R4G4B4));
+        assert!(helper.try_allocate_buffer(2, 2, TextFormat::X1R5G5B5));
+        // Negative dimensions are rejected safely.
+        assert!(!helper.try_allocate_buffer(-1, 2, TextFormat::A8R8G8B8));
+
+        TextHelper::create_text_buffer();
+        let surface = TextHelper::text_buffer_surface().expect("text buffer");
+        assert_eq!((surface.width, surface.height), (1024, 64));
+        assert_eq!(surface.format, TextFormat::A1R5G5B5);
+        assert_eq!(surface.bytes.len(), 1024 * 64 * 2);
+        TextHelper::release_text_buffer();
+        assert!(TextHelper::text_buffer_surface().is_none());
+    }
+
+    #[test]
+    fn text_helper_invert_alpha_formats_and_gentle_falloff() {
+        // A8R8G8B8 flips every fourth byte through the 2-byte-per-pixel
+        // region size quirk.
+        let mut helper = TextHelper::new();
+        assert!(helper.try_allocate_buffer(4, 2, TextFormat::A8R8G8B8));
+        let buf = helper.get_buffer_mut().unwrap();
+        buf[3] = 0x12;
+        buf[7] = 0x34;
+        buf[11] = 0x56;
+        assert!(helper.invert_alpha(0, 0, 4, 2, false));
+        let buf = helper.get_buffer().unwrap();
+        assert_eq!((buf[3], buf[7], buf[11], buf[15]), (0xED, 0xCB, 0xA9, 0xFF));
+
+        // A1R5G5B5: alpha bit flips; cleared alpha zeroes colour; gentle
+        // falloff reduces dominant channel and green by offset/region/4.
+        assert!(helper.try_allocate_buffer(4, 2, TextFormat::A1R5G5B5));
+        let b = helper.get_buffer_mut().unwrap();
+        // Row 1 has offset 8 bytes out of region 16 (= 1/2); inset y=0 x=2?
+        // Region starts at y row: use y=0, width=2, height=1 -> region 4 bytes.
+        // Pixel 0: alpha=1 red=31 green=31 blue=0 -> alpha flips to 0 -> color 0.
+        let pixel0: u16 = 0x8000 | (31 << 10) | (31 << 5);
+        // Pixel 1: alpha=0 red=0 green=31 blue=31 -> alpha flips to 1; gentle
+        // falloff offset=2, region=4: 31 - (31*2/4)/4 = 31 - 3 = 28.
+        let pixel1: u16 = (31 << 5) | 31;
+        b[..4].copy_from_slice(&[pixel0 as u8, (pixel0 >> 8) as u8, pixel1 as u8, (pixel1 >> 8) as u8]);
+        assert!(helper.invert_alpha(0, 0, 2, 1, true));
+        let out = helper.get_buffer().unwrap();
+        let v0 = u16::from_le_bytes([out[0], out[1]]);
+        let v1 = u16::from_le_bytes([out[2], out[3]]);
+        assert_eq!(v0, 0);
+        assert_eq!((v1 >> 15) & 1, 1);
+        assert_eq!((v1 >> 10) & 31, 0);
+        assert_eq!((v1 >> 5) & 31, 28);
+        assert_eq!(v1 & 31, 28);
+
+        // Without gentle falloff the colour is kept unchanged.
+        assert!(helper.try_allocate_buffer(2, 1, TextFormat::A1R5G5B5));
+        let b = helper.get_buffer_mut().unwrap();
+        b[..4].copy_from_slice(&[0x1F, 0x00, 0xFF, 0x7F]);
+        assert!(helper.invert_alpha(0, 0, 2, 1, false));
+        let out = helper.get_buffer().unwrap();
+        let v1 = u16::from_le_bytes([out[2], out[3]]);
+        assert_eq!((v1 >> 15) & 1, 1);
+        assert_eq!(v1 & 31, 31);
+        assert_eq!((v1 >> 5) & 31, 31);
+
+        // A4R4G4B4 flips the high nibble of every odd byte; unsupported X8
+        // formats (no alpha) fail.
+        assert!(helper.try_allocate_buffer(2, 1, TextFormat::A4R4G4B4));
+        let b = helper.get_buffer_mut().unwrap();
+        b[1] = 0x0F;
+        b[3] = 0xF0;
+        assert!(helper.invert_alpha(0, 0, 2, 1, false));
+        let out = helper.get_buffer().unwrap();
+        assert_eq!((out[1], out[3]), (0xFF, 0x00));
+
+        assert!(helper.try_allocate_buffer(2, 1, TextFormat::X8R8G8B8));
+        assert!(!helper.invert_alpha(0, 0, 2, 1, false));
+        // Out-of-range rows are rejected instead of panicking.
+        assert!(!helper.invert_alpha(0, 10, 2, 1, false));
     }
 
     // 10 §6: one white opaque source pixel → 0x3333 in its destination pixel, nothing elsewhere.

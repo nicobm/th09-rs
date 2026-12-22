@@ -125,13 +125,13 @@ diagnostic; do not copy its output by hand into these tables.
 
 | Metric | Covered | Required | Coverage |
 | :--- | ---: | ---: | ---: |
-| Golden format / pipeline checks | 32 | 32 | 100.00% |
+| Golden format / pipeline checks | 39 | 39 | 100.00% |
 | Headless scenarios | 38 | 38 | 100.00% |
 | Live-asset scenarios | 8 | 8 | 100.00% |
 | All required scenarios | 46 | 46 | 100.00% |
 | Engineering guardrails | 3 | 3 | 100.00% |
 
-Detected Rust `#[test]` functions: 285.
+Detected Rust `#[test]` functions: 296.
 
 ### Engineering guardrails
 
@@ -160,6 +160,7 @@ Guardrails passing: 3 / 3 (100.00%).
 | WAV parser + mixer | audio | `test:src/audio/audio.rs::wav_parse_and_mixer_render` | covered | RIFF/WAVE PCM parsing and SE mixer rendering |
 | BGM PCM ring | audio | `test:src/audio/bgm.rs::pcm_writer_blocks_cut_and_pad` | covered | Streaming PCM block publication and padding |
 | ANM entry/texture layout | anm | `test:src/formats/anm.rs::decode_covers_signature_table` | covered | THTX signature table and ANM entry layout |
+| ANM projection absolute helper | anm | `test:src/core/fmath.rs::anm_projection_abs_handles_signs_and_nan` | covered | AnmProjectionAbs sign/NaN behavior used by projected anchor offsets |
 | ANM VM execution | anm | `test:src/core/anmvm.rs::anim_format_ins_api_is_exercised` | covered | ANM opcode/interpolation execution API |
 | ANM 3D projection and draws | anm | `test:src/core/anm_manager.rs::draw_3d_uses_matrix2_texture_matrix_mix_and_camera_state` | covered | D3DXVec3Project derivatives, VM matrix cache, texture transform, mix color and camera-mode projection state |
 | ANM camera-facing projection | anm | `test:src/core/anm_manager.rs::camera_facing_projection_uses_camera_right_and_depth_rejection` | covered | Camera-right screen scale, rotation/anchor placement and depth-range rejection |
@@ -179,6 +180,12 @@ Guardrails passing: 3 / 3 (100.00%).
 | Input state history quirks | input | `test:src/core/input.rs::history_update_matches_target` | covered | ReplayInputState live/history repeat and pressed/released rules |
 | TH09 RNG sequence | rng | `test:src/core/rng.rs::sequence_matches_known_values` | covered | Deterministic RNG next/range draws |
 | ZunTimer clocks | timer | `test:src/core/timer.rs::tick_and_increment` | covered | Tick/increment/decrement and frame clocks |
+| GameErrorContext message buffer | ui | `test:src/logging.rs::game_error_context_log_fatal_limit_reset_and_flush` | covered | Bounded log/fatal accumulation, reset, limit and file flush |
+| ZunMemory allocation handles | engine | `test:src/zun_memory.rs::alloc_free_reuses_slots_and_tracks_registry_flags` | covered | Safe allocation slots, free reuse and AddToRegistry handle behavior |
+| SoundManager volume and fade state | audio | `test:src/audio/audio.rs::streaming_fade_state_machine_matches_native_steps` | covered | BGM/SFX volume curves and 60 Hz streaming fade state transitions |
+| Wave/PCM streaming ring | audio | `test:src/audio/bgm.rs::pcm_writer_stops_on_callback_and_reports_underrun` | covered | PCM block publication, callback stop and underrun reporting |
+| SampleNetworkInput polling | input | `test:src/core/game.rs::sample_network_input_gates_keyboard_and_polls_controllers` | covered | Window-active keyboard gating, per-side controller polling and live edges |
+| TextHelper buffer and alpha inversion | ui | `test:src/render/text.rs::text_helper_invert_alpha_formats_and_gentle_falloff` | covered | Format masks, buffer allocation/fallback/copy and alpha inversion variants |
 
 ### Required scenario coverage
 

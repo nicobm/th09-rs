@@ -354,12 +354,16 @@ impl AnmVm {
         if anchor & 1 == 0 {
             world.m[3][0] = self.pos.x;
         } else {
-            world.m[3][0] = (self.sprite_size.x * self.scale.x / 2.0).abs() + self.pos.x;
+            world.m[3][0] = crate::core::fmath::anm_projection_abs(
+                self.sprite_size.x * self.scale.x / 2.0,
+            ) + self.pos.x;
         }
         if anchor & 2 == 0 {
             world.m[3][1] = self.pos.y;
         } else {
-            world.m[3][1] = (self.sprite_size.y * self.scale.y / 2.0).abs() + self.pos.y;
+            world.m[3][1] = crate::core::fmath::anm_projection_abs(
+                self.sprite_size.y * self.scale.y / 2.0,
+            ) + self.pos.y;
         }
         world.m[3][0] += shakes[0];
         world.m[3][1] += shakes[1];
