@@ -1,16 +1,16 @@
 //! Screen-space ASCII text queue, score popup pool, boss markers and the
-//! pause / game-over / retry menus (`AsciiManager` and `AsciiManagerMenu`).
+//! pause / game-over / retry menus (`AsciiText` and `AsciiManagerMenu`).
 //!
 //! The original renders each byte as a glyph sprite from `ascii.anm` entry 0
 //! (index `byte - ' '`) with top-left anchoring, per-string color/scale and
 //! `spaceWidth = 9` advance. The queue is filled during draw callbacks, drawn
 //! by `OnDrawLowPrio`, and the score popup pool is rendered by
 //! `OnDrawHighPrio`. Menu updates advance their real sprite scripts through
-//! `AnmManager::ExecuteScript`.
+//! `SpriteEngine::ExecuteScript`.
 
-use crate::core::spriteengine::AnmManager;
-use crate::core::sprite::{AnmVm, F_ANCHOR_MASK};
-use crate::core::gamemanager::GameManagerState;
+use crate::core::spriteengine::SpriteEngine;
+use crate::core::sprite::{Sprite, F_ANCHOR_MASK};
+use crate::core::gamemanager::GameManager;
 use crate::core::unsorted::input::ReplayInputState;
 use crate::core::unsorted::rng::Rng;
 use crate::core::timer::ZunTimer;
@@ -98,10 +98,10 @@ pub struct AsciiString {
     pub is_gui: i32,
 }
 
-/// Native `AsciiManagerPopup` record (0x38 bytes): digits are stored in
+/// Native `AsciiPopup` record (0x38 bytes): digits are stored in
 /// reverse order (least significant first) and drawn from the last entry.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct AsciiManagerPopup {
+pub struct AsciiPopup {
     pub text: [u8; 12],
     pub position: Float3,
     pub color: u32,
@@ -116,8 +116,8 @@ pub struct AsciiManagerPopup {
 pub struct PauseMenu {
     pub state: i32,
     pub frames: i32,
-    pub menu_sprites: [AnmVm; PAUSE_MENU_SPRITE_COUNT],
-    pub menu_background: AnmVm,
+    pub menu_sprites: [Sprite; PAUSE_MENU_SPRITE_COUNT],
+    pub menu_background: Sprite,
 }
 
 impl Default for PauseMenu {
@@ -125,8 +125,8 @@ impl Default for PauseMenu {
         Self {
             state: PAUSE_MENU_STATE_INIT,
             frames: 0,
-            menu_sprites: std::array::from_fn(|_| AnmVm::default()),
-            menu_background: AnmVm::default(),
+            menu_sprites: std::array::from_fn(|_| Sprite::default()),
+            menu_background: Sprite::default(),
         }
     }
 }
@@ -136,8 +136,8 @@ impl PauseMenu {
     pub fn on_update(
         &mut self,
         input: &ReplayInputState,
-        gm: &mut GameManagerState,
-        anm: &mut AnmManager,
+        gm: &mut GameManager,
+        anm: &mut SpriteEngine,
         rng: &mut Rng,
         speed: f32,
         volatile_flags: u32,
@@ -371,7 +371,7 @@ impl PauseMenu {
     fn on_update_primary_selected(
         &mut self,
         input: &ReplayInputState,
-        gm: &GameManagerState,
+        gm: &GameManager,
         events: &mut Vec<AsciiEvent>,
     ) {
         let pressed = |mask: u16| input.live_pressed(mask) != 0;
@@ -422,7 +422,7 @@ impl PauseMenu {
         }
     }
 
-    pub fn on_draw(&self, gm: &GameManagerState, anm: &AnmManager, rec: &mut Recorder) {
+    pub fn on_draw(&self, gm: &GameManager, anm: &SpriteEngine, rec: &mut Recorder) {
         if gm.in_game_menu == 0 {
             return;
         }
@@ -439,8 +439,8 @@ impl PauseMenu {
 pub struct AsciiMenuState5 {
     pub state: i32,
     pub frames: i32,
-    pub menu_sprites: [AnmVm; ASCII_MENU5_SPRITE_COUNT],
-    pub menu_background: AnmVm,
+    pub menu_sprites: [Sprite; ASCII_MENU5_SPRITE_COUNT],
+    pub menu_background: Sprite,
 }
 
 impl Default for AsciiMenuState5 {
@@ -448,8 +448,8 @@ impl Default for AsciiMenuState5 {
         Self {
             state: ASCII_GAMEOVER_MENU_INIT,
             frames: 0,
-            menu_sprites: std::array::from_fn(|_| AnmVm::default()),
-            menu_background: AnmVm::default(),
+            menu_sprites: std::array::from_fn(|_| Sprite::default()),
+            menu_background: Sprite::default(),
         }
     }
 }
@@ -459,8 +459,8 @@ impl AsciiMenuState5 {
     pub fn on_update(
         &mut self,
         input: &ReplayInputState,
-        gm: &mut GameManagerState,
-        anm: &mut AnmManager,
+        gm: &mut GameManager,
+        anm: &mut SpriteEngine,
         rng: &mut Rng,
         speed: f32,
         supervisor_flags: u32,
@@ -609,7 +609,7 @@ impl AsciiMenuState5 {
     fn on_update_select_quit(
         &mut self,
         input: &ReplayInputState,
-        _gm: &GameManagerState,
+        _gm: &GameManager,
         events: &mut Vec<AsciiEvent>,
     ) {
         let pressed = |mask: u16| input.live_pressed(mask) != 0;
@@ -642,8 +642,8 @@ impl AsciiMenuState5 {
 
     pub fn on_draw(
         &self,
-        gm: &GameManagerState,
-        anm: &AnmManager,
+        gm: &GameManager,
+        anm: &SpriteEngine,
         volatile_flags: u32,
         rec: &mut Recorder,
     ) {
@@ -666,7 +666,7 @@ impl AsciiMenuState5 {
 pub struct AsciiMenuState4 {
     pub state: i32,
     pub frames: i32,
-    pub menu_sprites: [AnmVm; ASCII_MENU4_SPRITE_COUNT],
+    pub menu_sprites: [Sprite; ASCII_MENU4_SPRITE_COUNT],
 }
 
 impl Default for AsciiMenuState4 {
@@ -674,7 +674,7 @@ impl Default for AsciiMenuState4 {
         Self {
             state: ASCII_RETRY_MENU_INIT,
             frames: 0,
-            menu_sprites: std::array::from_fn(|_| AnmVm::default()),
+            menu_sprites: std::array::from_fn(|_| Sprite::default()),
         }
     }
 }
@@ -684,8 +684,8 @@ impl AsciiMenuState4 {
     pub fn on_update(
         &mut self,
         input: &ReplayInputState,
-        gm: &mut GameManagerState,
-        anm: &mut AnmManager,
+        gm: &mut GameManager,
+        anm: &mut SpriteEngine,
         rng: &mut Rng,
         speed: f32,
         volatile_flags: u32,
@@ -861,7 +861,7 @@ impl AsciiMenuState4 {
         }
     }
 
-    pub fn on_draw(&self, gm: &GameManagerState, anm: &AnmManager, rec: &mut Recorder) {
+    pub fn on_draw(&self, gm: &GameManager, anm: &SpriteEngine, rec: &mut Recorder) {
         if gm.menu_state_a7a8_active == 0 {
             return;
         }
@@ -875,7 +875,7 @@ impl AsciiMenuState4 {
 }
 
 #[derive(Clone, Debug)]
-pub struct AsciiManager {
+pub struct AsciiText {
     pub strings: Vec<AsciiString>,
     pub color: u32,
     pub scale_x: f32,
@@ -883,10 +883,10 @@ pub struct AsciiManager {
     pub is_gui: i32,
     pub is_selected: i32,
     pub space_width: f32,
-    pub large_text: AnmVm,
-    pub small_score_text: AnmVm,
-    pub popup_text: AnmVm,
-    pub boss_marker_vms: [AnmVm; ASCII_BOSS_MARKER_COUNT],
+    pub large_text: Sprite,
+    pub small_score_text: Sprite,
+    pub popup_text: Sprite,
+    pub boss_marker_vms: [Sprite; ASCII_BOSS_MARKER_COUNT],
     pub boss_marker_states: [i32; ASCII_BOSS_MARKER_COUNT],
     pub frame_counter: i32,
     pub next_score_popup_index: i32,
@@ -895,16 +895,16 @@ pub struct AsciiManager {
     pub pause_menu: PauseMenu,
     pub menu_state_97c8: AsciiMenuState5,
     pub menu_state_a7a8: AsciiMenuState4,
-    pub score_popups: [[AsciiManagerPopup; ASCII_POPUP_COUNT]; ASCII_POPUP_BANKS],
+    pub score_popups: [[AsciiPopup; ASCII_POPUP_COUNT]; ASCII_POPUP_BANKS],
 }
 
-impl Default for AsciiManager {
+impl Default for AsciiText {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl AsciiManager {
+impl AsciiText {
     pub fn new() -> Self {
         let mut a = Self {
             strings: Vec::new(),
@@ -914,10 +914,10 @@ impl AsciiManager {
             is_gui: 0,
             is_selected: 0,
             space_width: 9.0,
-            large_text: AnmVm::default(),
-            small_score_text: AnmVm::default(),
-            popup_text: AnmVm::default(),
-            boss_marker_vms: std::array::from_fn(|_| AnmVm::default()),
+            large_text: Sprite::default(),
+            small_score_text: Sprite::default(),
+            popup_text: Sprite::default(),
+            boss_marker_vms: std::array::from_fn(|_| Sprite::default()),
             boss_marker_states: [0; ASCII_BOSS_MARKER_COUNT],
             frame_counter: 0,
             next_score_popup_index: 0,
@@ -927,28 +927,28 @@ impl AsciiManager {
             menu_state_97c8: AsciiMenuState5::default(),
             menu_state_a7a8: AsciiMenuState4::default(),
             score_popups: std::array::from_fn(|_| {
-                std::array::from_fn(|_| AsciiManagerPopup::default())
+                std::array::from_fn(|_| AsciiPopup::default())
             }),
         };
         a.reset();
         a
     }
 
-    /// `AsciiManager::Reset`: clear queues/VMs/menu and popup state and
+    /// `AsciiText::Reset`: clear queues/VMs/menu and popup state and
     /// restore defaults. Sprite initialization is applied by
     /// [`Self::reset_with_anm`] when the `ascii.anm` slot is available.
     pub fn reset(&mut self) {
-        self.large_text = AnmVm::default();
-        self.small_score_text = AnmVm::default();
-        self.popup_text = AnmVm::default();
-        self.boss_marker_vms = std::array::from_fn(|_| AnmVm::default());
+        self.large_text = Sprite::default();
+        self.small_score_text = Sprite::default();
+        self.popup_text = Sprite::default();
+        self.boss_marker_vms = std::array::from_fn(|_| Sprite::default());
         self.boss_marker_states = [0; ASCII_BOSS_MARKER_COUNT];
         self.strings.clear();
         self.pause_menu = PauseMenu::default();
         self.menu_state_97c8 = AsciiMenuState5::default();
         self.menu_state_a7a8 = AsciiMenuState4::default();
         self.score_popups = std::array::from_fn(|_| {
-            std::array::from_fn(|_| AsciiManagerPopup::default())
+            std::array::from_fn(|_| AsciiPopup::default())
         });
         self.color = COLOR_WHITE;
         self.scale_x = 1.0;
@@ -965,9 +965,9 @@ impl AsciiManager {
         self.set_space_width(9);
     }
 
-    /// `AsciiManager::Reset` sprite setup: `InitializeAndSetSprite` for the
+    /// `AsciiText::Reset` sprite setup: `InitializeAndSetSprite` for the
     /// score text (sprite 97) and large text (sprite 32) from `ascii.anm`.
-    pub fn reset_with_anm(&mut self, anm: &mut AnmManager) {
+    pub fn reset_with_anm(&mut self, anm: &mut SpriteEngine) {
         self.reset();
         self.large_text.flags |= F_ANCHOR_MASK;
         self.small_score_text.flags |= F_ANCHOR_MASK;
@@ -983,9 +983,9 @@ impl AsciiManager {
         self.set_space_width(9);
     }
 
-    /// `AsciiManager::AddedCallback`: verify `ascii.anm` is loaded and reset
+    /// `AsciiText::AddedCallback`: verify `ascii.anm` is loaded and reset
     /// the text/menu state. The host loads the ANM slots during startup.
-    pub fn added_callback(&mut self, anm: &mut AnmManager) -> i32 {
+    pub fn added_callback(&mut self, anm: &mut SpriteEngine) -> i32 {
         if !anm.has_anm(ASCII_ANM_SLOT) {
             return -1;
         }
@@ -993,8 +993,8 @@ impl AsciiManager {
         0
     }
 
-    /// `AsciiManager::DeletedCallback`: release ASCII and capture ANM slots.
-    pub fn deleted_callback(&mut self, anm: &mut AnmManager) {
+    /// `AsciiText::DeletedCallback`: release ASCII and capture ANM slots.
+    pub fn deleted_callback(&mut self, anm: &mut SpriteEngine) {
         anm.release_anm(ASCII_ANM_SLOT);
         anm.release_anm(CAPTURE_ANM_SLOT);
     }
@@ -1040,7 +1040,7 @@ impl AsciiManager {
         }
     }
 
-    /// `AsciiManager::CreateScorePopup`: append digits into one of the two
+    /// `AsciiText::CreateScorePopup`: append digits into one of the two
     /// 100-entry rolling popup banks.
     pub fn create_score_popup(
         &mut self,
@@ -1091,12 +1091,12 @@ impl AsciiManager {
         self.strings.clear();
     }
 
-    /// `AsciiManager::AddString`: copies up to 63 bytes + NUL semantics.
+    /// `AsciiText::AddString`: copies up to 63 bytes + NUL semantics.
     pub fn add_string(&mut self, position: Float3, text: &str) {
         self.add_bytes(position, text.as_bytes());
     }
 
-    /// `AsciiManager::AddFormatText`: format into the fixed stack buffer and
+    /// `AsciiText::AddFormatText`: format into the fixed stack buffer and
     /// forward to `AddString`.
     pub fn add_format_text(&mut self, position: Float3, args: std::fmt::Arguments<'_>) {
         let text = args.to_string();
@@ -1124,14 +1124,14 @@ impl AsciiManager {
         });
     }
 
-    /// `AsciiManager::OnUpdate`: update score popups or the pause menu,
+    /// `AsciiText::OnUpdate`: update score popups or the pause menu,
     /// then the game-over and retry menu state machines.
     #[allow(clippy::too_many_arguments)]
     pub fn on_update(
         &mut self,
         input: &ReplayInputState,
-        gm: &mut GameManagerState,
-        anm: &mut AnmManager,
+        gm: &mut GameManager,
+        anm: &mut SpriteEngine,
         rng: &mut Rng,
         speed: f32,
         supervisor_flags: u32,
@@ -1202,10 +1202,10 @@ impl AsciiManager {
         false
     }
 
-    /// `AsciiManager::DrawStrings`: newline advances y by `14 * scaleY` and
+    /// `AsciiText::DrawStrings`: newline advances y by `14 * scaleY` and
     /// resets x; space advances by `spaceWidth * scaleX`; glyphs advance x by
     /// the same scaled space width after drawing.
-    pub fn draw(&self, manager: &AnmManager, rec: &mut Recorder) {
+    pub fn draw(&self, manager: &SpriteEngine, rec: &mut Recorder) {
         for s in &self.strings {
             let mut pos = s.position;
             let space = self.space_width * s.scale_x;
@@ -1225,12 +1225,12 @@ impl AsciiManager {
         }
     }
 
-    /// `AsciiManager::OnDrawHighPrio` / `OnDrawHighPrioImpl`: draw both
+    /// `AsciiText::OnDrawHighPrio` / `OnDrawHighPrioImpl`: draw both
     /// score-popup banks, one per gameplay viewport.
     pub fn draw_high_prio(
         &mut self,
-        anm: &mut AnmManager,
-        gm: &GameManagerState,
+        anm: &mut SpriteEngine,
+        gm: &GameManager,
         players: &[Float3; 2],
         origins: [crate::core::player::PlayerRenderOrigin; 2],
         rec: &mut Recorder,
@@ -1290,12 +1290,12 @@ impl AsciiManager {
         rec.set_viewport(FULLSCREEN);
     }
 
-    /// `AsciiManager::OnDrawLowPrio`: draw queued strings, reset the queue,
+    /// `AsciiText::OnDrawLowPrio`: draw queued strings, reset the queue,
     /// then draw the pause, game-over and retry menu overlays.
     pub fn draw_low_prio(
         &mut self,
-        gm: &GameManagerState,
-        anm: &AnmManager,
+        gm: &GameManager,
+        anm: &SpriteEngine,
         volatile_flags: u32,
         rec: &mut Recorder,
     ) {
@@ -1317,9 +1317,9 @@ impl AsciiManager {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::spriteengine::AnmManager;
+    use crate::core::spriteengine::SpriteEngine;
     use crate::core::sprite::AnmSprite;
-    use crate::core::gamemanager::GameManagerState;
+    use crate::core::gamemanager::GameManager;
     use crate::core::unsorted::input::ReplayInputState;
     use crate::core::player::PlayerRenderOrigin;
     use crate::core::unsorted::rng::Rng;
@@ -1337,7 +1337,7 @@ mod tests {
         data
     }
 
-    fn test_file() -> crate::core::sprite::AnmRuntimeFile {
+    fn test_file() -> crate::core::sprite::AnmLoaded {
         let sprite = AnmSprite {
             tex_entry: 0,
             uv: [0.0, 0.0, 1.0, 1.0],
@@ -1351,7 +1351,7 @@ mod tests {
             scale_y: 1.0,
         };
         let script_data = test_script();
-        crate::core::sprite::AnmRuntimeFile {
+        crate::core::sprite::AnmLoaded {
             name: "ascii.anm".into(),
             sprites: vec![sprite; 160],
             scripts: (0..24)
@@ -1360,8 +1360,8 @@ mod tests {
         }
     }
 
-    fn setup_anm() -> AnmManager {
-        let mut anm = AnmManager::new();
+    fn setup_anm() -> SpriteEngine {
+        let mut anm = SpriteEngine::new();
         anm.install_test_file(ASCII_ANM_SLOT, test_file());
         anm
     }
@@ -1372,8 +1372,8 @@ mod tests {
         input
     }
 
-    fn game_manager() -> GameManagerState {
-        let mut gm = GameManagerState::default();
+    fn game_manager() -> GameManager {
+        let mut gm = GameManager::default();
         gm.initialize_coordinate_bounds();
         gm.difficulty = 1;
         gm.game_mode = 0;
@@ -1384,7 +1384,7 @@ mod tests {
     #[test]
     fn reset_strings_and_boss_marker_methods_match_native() {
         let mut anm = setup_anm();
-        let mut ascii = AsciiManager::new();
+        let mut ascii = AsciiText::new();
         assert_eq!(ascii.added_callback(&mut anm), 0);
         assert_eq!(ascii.large_text.loaded_sprite.map(|s| s.width_px), Some(8.0));
         assert_eq!(ascii.small_score_text.pos.z, 0.1);
@@ -1429,7 +1429,7 @@ mod tests {
     #[test]
     fn score_popups_roll_digits_move_and_alpha_with_distance() {
         let mut anm = setup_anm();
-        let mut ascii = AsciiManager::new();
+        let mut ascii = AsciiText::new();
         assert_eq!(ascii.added_callback(&mut anm), 0);
 
         ascii.create_score_popup(0, Float3::new(20.0, 30.0, 0.0), 12345, 0xFFFF_FF00);
@@ -1537,7 +1537,7 @@ mod tests {
     #[test]
     fn pause_menu_state_machine_closes_resumes_and_quits() {
         let mut anm = setup_anm();
-        let mut ascii = AsciiManager::new();
+        let mut ascii = AsciiText::new();
         assert_eq!(ascii.added_callback(&mut anm), 0);
         let mut gm = game_manager();
         gm.in_game_menu = 1;
@@ -1823,7 +1823,7 @@ mod tests {
     #[test]
     fn gameover_and_retry_menus_drive_transitions_and_cleanup_events() {
         let mut anm = setup_anm();
-        let mut ascii = AsciiManager::new();
+        let mut ascii = AsciiText::new();
         assert_eq!(ascii.added_callback(&mut anm), 0);
         let mut rng = Rng::new(1);
         let mut config = GameConfig::initialize();
@@ -2206,8 +2206,8 @@ mod tests {
 
     #[test]
     fn menu_script_failure_and_cleanup_reset_restore_state() {
-        let mut ascii = AsciiManager::new();
-        let mut anm = AnmManager::new();
+        let mut ascii = AsciiText::new();
+        let mut anm = SpriteEngine::new();
         // Missing ascii.anm makes AddedCallback fail.
         let mut input = ReplayInputState::default();
         let mut gm = game_manager();

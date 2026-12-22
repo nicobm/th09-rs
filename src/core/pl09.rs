@@ -11,3 +11,15 @@ pub const PROFILE: CharacterProfile = CharacterProfile {
     table_303fc: 42,
     table_30400: 28,
 };
+
+use crate::core::player::character::ring_lobes_focus_area;
+use crate::core::player::{PlayerRangeSource, PlayerState};
+use crate::core::unsorted::types::Float3;
+
+pub fn check_focus_area(
+    player: &PlayerState,
+    other: Float3,
+    source: &PlayerRangeSource,
+) -> bool {
+    ring_lobes_focus_area(player, other, source)
+}

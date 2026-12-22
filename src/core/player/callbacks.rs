@@ -1,12 +1,12 @@
 //! Player position predicate callbacks (`g_PlayerCallback30404`) and enemy
 //! special-attack callbacks (`g_PlayerCallback30408`).
 
-use std::f32::consts::{FRAC_PI_2, FRAC_PI_3, PI};
-
 use super::PlayerState;
+use crate::core::player::character::default_enemy_callback;
 use crate::core::unsorted::rng::Rng;
 use crate::core::timer::ZunTimer;
-use crate::core::unsorted::types::{Float3, wrap_add};
+use crate::core::unsorted::types::Float3;
+use crate::core::{pl00, pl01, pl02, pl04, pl06, pl07, pl08, pl09, pl11, pl14, pl15};
 
 /// Fields of the native range-source object read by `PlayerPositionCallback*`
 /// at +0x7C/+0x80/+0x84. The +0x84 word is `scale84` in type 1 and `width84`
@@ -27,129 +27,22 @@ pub struct PlayerEnemyCallbackState {
     pub special_attack_timer: ZunTimer,
 }
 
-fn orientation_sign(a: Float3, b: Float3, c: Float3) -> i32 {
-    let value = (c.y - a.y) * b.x + (a.y - b.y) * c.x + (b.y - c.y) * a.x;
-    if value > 0.0 {
-        1
-    } else if value < 0.0 {
-        -1
-    } else {
-        0
-    }
-}
-
-fn polar_xy(angle: f32, magnitude: f32) -> Float3 {
-    let v = crate::core::unsorted::fmath::polar(angle, magnitude);
-    Float3::new(v[0], v[1], 0.0)
-}
-
 impl PlayerState {
-    /// `PlayerPositionCallback*`: shared predicate dispatch for
-    /// `InvokePositionCallback` based on the per-character callback index.
+    /// `PlayerPositionCallback*`: dispatch through the per-character
+    /// `pl00`..`pl15` focus-area predicates.
     pub fn invoke_position_callback(&self, other: Float3, source: &PlayerRangeSource) -> bool {
-        let delta = self.position - other;
-        let other_delta = other - self.position;
-        let radius = source.radius;
         match self.callback30404 {
-            1 => {
-                let player_y = self.position.y + 32.0;
-                if player_y <= other.y {
-                    return false;
-                }
-                let shifted_y = other.y - (player_y - 448.0);
-                let delta_x = other.x - self.position.x;
-                let scale = source.width_or_scale;
-                let mut limit = (200_704.0 - shifted_y * shifted_y) * scale * scale;
-                if limit < 196.0 {
-                    limit = 196.0;
-                }
-                delta_x * delta_x <= limit
-            }
-            2 | 10 => {
-                if delta.x * delta.x + delta.y * delta.y < radius * radius {
-                    let mut angle = self.angle_from_player_to_point(other) - source.angle;
-                    if angle.abs() > PI {
-                        if angle > 0.0 {
-                            angle -= crate::core::unsorted::types::TWO_PI;
-                        } else {
-                            angle += crate::core::unsorted::types::TWO_PI;
-                        }
-                    }
-                    angle.abs() <= source.width_or_scale * 0.5
-                } else {
-                    false
-                }
-            }
-            4 | 8 => {
-                let offset_scale = if self.callback30404 == 4 {
-                    0.5
-                } else {
-                    0.866_025_4
-                };
-                let angle = wrap_add(source.angle, FRAC_PI_2);
-                let offset = polar_xy(angle, radius * offset_scale);
-                let center = if other_delta.x * offset.x + other_delta.y * offset.y > 0.0 {
-                    self.position - offset
-                } else {
-                    self.position + offset
-                };
-                let center_delta = center - other;
-                center_delta.x * center_delta.x + center_delta.y * center_delta.y
-                    < radius * radius
-            }
-            6 => delta.x * delta.x < radius * radius,
-            7 => {
-                let y = delta.y - radius * 1.5;
-                delta.x * delta.x + y * y < radius * radius
-            }
-            9 => {
-                let distance_squared = delta.x * delta.x + delta.y * delta.y;
-                if distance_squared < radius * radius {
-                    return true;
-                }
-                if distance_squared > (radius + 24.0) * (radius + 24.0) {
-                    return false;
-                }
-                let mut angle = source.angle;
-                for index in 0..6 {
-                    let point = polar_xy(angle, radius + 24.0) + self.position - other;
-                    if point.x * point.x + point.y * point.y < 576.0 {
-                        return true;
-                    }
-                    if index < 5 {
-                        angle = wrap_add(source.angle, (index + 1) as f32 * FRAC_PI_3);
-                    }
-                }
-                false
-            }
-            11 => {
-                let mut points = [Float3::default(); 10];
-                let mut angle = source.angle;
-                for index in 0..5 {
-                    points[index * 2] = polar_xy(angle, radius);
-                    angle = wrap_add(angle, 1.256_637_1);
-                }
-                points[1] = (points[0] - points[4]) / 1.618 + points[4];
-                points[3] = (points[2] - points[6]) / 1.618 + points[6];
-                points[5] = (points[4] - points[8]) / 1.618 + points[8];
-                points[7] = (points[6] - points[0]) / 1.618 + points[0];
-                points[9] = (points[8] - points[2]) / 1.618 + points[2];
-                (orientation_sign(other_delta, points[0], points[4]) >= 0
-                    && orientation_sign(other_delta, points[4], points[7]) >= 0
-                    && orientation_sign(other_delta, points[7], points[0]) >= 0)
-                    || (orientation_sign(other_delta, points[8], points[2]) >= 0
-                        && orientation_sign(other_delta, points[2], points[5]) >= 0
-                        && orientation_sign(other_delta, points[5], points[8]) >= 0)
-                    || (orientation_sign(other_delta, points[6], points[0]) >= 0
-                        && orientation_sign(other_delta, points[0], points[3]) >= 0
-                        && orientation_sign(other_delta, points[3], points[6]) >= 0)
-            }
-            14 => delta.y * delta.y < radius * radius,
-            15 => {
-                delta.x * delta.x < radius * radius
-                    || delta.y * delta.y < radius * radius
-            }
-            _ => delta.x * delta.x + delta.y * delta.y < radius * radius,
+            1 => pl01::check_focus_area(self, other, source),
+            2 | 10 => pl02::check_focus_area(self, other, source),
+            4 => pl04::check_focus_area(self, other, source),
+            6 => pl06::check_focus_area(self, other, source),
+            7 => pl07::check_focus_area(self, other, source),
+            8 => pl08::check_focus_area(self, other, source),
+            9 => pl09::check_focus_area(self, other, source),
+            11 => pl11::check_focus_area(self, other, source),
+            14 => pl14::check_focus_area(self, other, source),
+            15 => pl15::check_focus_area(self, other, source),
+            _ => pl00::check_focus_area(self, other, source),
         }
     }
 
@@ -161,33 +54,10 @@ impl PlayerState {
         framerate_multiplier: f32,
     ) {
         match self.callback30408 {
-            2 => {
-                enemy.value_2d98 = 0.0;
-                enemy.value_2d9c = 0.0;
-                enemy.value_2da0 = 0;
-            }
-            4 => {
-                enemy.value_2d98 = rng.f32_signed_in_range(0.1);
-                let value = if enemy.special_attack_timer.current > 120 {
-                    -1.5
-                } else {
-                    enemy.special_attack_timer.current as f32 * -0.012_5
-                };
-                enemy.value_2d9c = value;
-                enemy.value_2da0 = 0;
-            }
-            _ => {
-                enemy.value_2d98 = rng.f32_signed_in_range(0.1);
-                let value = if enemy.special_attack_timer.current > 120 {
-                    -1.0
-                } else {
-                    enemy.special_attack_timer.current as f32 * -0.008_333_334
-                };
-                enemy.value_2d9c = value;
-                enemy.value_2da0 = 0;
-            }
+            2 => pl02::update_focused_enemy(enemy, rng, framerate_multiplier),
+            4 => pl04::update_focused_enemy(enemy, rng, framerate_multiplier),
+            _ => default_enemy_callback(enemy, rng, framerate_multiplier),
         }
-        enemy.special_attack_timer.tick(framerate_multiplier);
     }
 }
 

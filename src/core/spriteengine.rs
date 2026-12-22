@@ -1,5 +1,5 @@
 //! ANM resource slots, script-array execution, 2D/3D sprite drawing,
-//! primitives, captures and text-strip rendering (TH09 `AnmManager`).
+//! primitives, captures and text-strip rendering (TH09 `SpriteEngine`).
 //!
 //! Platform-free: textures are created through [`Recorder`] resource
 //! commands and geometry is emitted as draw commands. Resource bytes come
@@ -10,7 +10,7 @@ use std::cell::RefCell;
 use anyhow::{Result, bail};
 
 use crate::core::sprite::{
-    AnmRuntimeFile, AnmSprite, AnmVm, A, B, F_BLEND_MASK, F_DISABLE_ZWRITE, F_DRAW_ENABLED,
+    AnmLoaded, AnmSprite, Sprite, A, B, F_BLEND_MASK, F_DISABLE_ZWRITE, F_DRAW_ENABLED,
     F_FLAG17, F_VISIBLE, G, R,
 };
 use crate::core::stage::CameraState;
@@ -96,7 +96,7 @@ impl DrawVertex {
 /// One loaded ANM slot: runtime sprites/scripts plus the texture created for
 /// each entry (`None` only for entries whose resource failed to load).
 pub struct AnmSlot {
-    pub file: AnmRuntimeFile,
+    pub file: AnmLoaded,
     pub textures: Vec<Option<TexId>>,
 }
 
@@ -385,7 +385,7 @@ impl AnmRuntime {
         self.draw.sprites_to_draw = self.draw.sprites_to_draw.wrapping_add(1);
     }
 
-    fn vm_color_bgra(&self, vm: &AnmVm) -> [u8; 4] {
+    fn vm_color_bgra(&self, vm: &Sprite) -> [u8; 4] {
         let mut color = if vm.flags & F_FLAG17 != 0 {
             vm.color2
         } else {
@@ -399,11 +399,11 @@ impl AnmRuntime {
         color
     }
 
-    fn render_color_u32(&self, vm: &AnmVm) -> u32 {
+    fn render_color_u32(&self, vm: &Sprite) -> u32 {
         u32::from_le_bytes(self.vm_color_bgra(vm))
     }
 
-    fn set_render_state_for_vm(&mut self, vm: &AnmVm, rec: &mut Recorder) {
+    fn set_render_state_for_vm(&mut self, vm: &Sprite, rec: &mut Recorder) {
         let blend = ((vm.flags & F_BLEND_MASK) >> 4) as u8;
         if self.draw.current_blend_mode != blend {
             self.flush(rec);
@@ -419,7 +419,7 @@ impl AnmRuntime {
             .wrapping_add(1);
     }
 
-    fn set_render_state_for_vm3d(&mut self, vm: &AnmVm, rec: &mut Recorder) {
+    fn set_render_state_for_vm3d(&mut self, vm: &Sprite, rec: &mut Recorder) {
         let blend = ((vm.flags & F_BLEND_MASK) >> 4) as u8;
         if self.draw.current_blend_mode != blend {
             self.flush(rec);
@@ -452,11 +452,11 @@ impl AnmRuntime {
             .wrapping_add(1);
     }
 
-    /// `AnmManager::DrawInner` / `DrawInnerFlippedX` operating on the global
+    /// `SpriteEngine::DrawInner` / `DrawInnerFlippedX` operating on the global
     /// `g_AnmRenderQuad`-equivalent stored in `self.draw.render_quad`.
     fn draw_inner(
         &mut self,
-        vm: &AnmVm,
+        vm: &Sprite,
         tex: TexId,
         flags: u32,
         flipped_x: bool,
@@ -533,19 +533,19 @@ impl AnmRuntime {
     }
 }
 
-pub struct AnmManager {
+pub struct SpriteEngine {
     slots: Vec<Option<AnmSlot>>,
     surfaces: [Option<Surface>; SURFACE_SLOT_COUNT],
     runtime: RefCell<Box<AnmRuntime>>,
 }
 
-impl Default for AnmManager {
+impl Default for SpriteEngine {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl AnmManager {
+impl SpriteEngine {
     pub fn new() -> Self {
         let runtime = AnmRuntime::default();
         let mut manager = Self {
@@ -601,7 +601,7 @@ impl AnmManager {
                 }
             }
         }
-        let file = AnmRuntimeFile::from_chunks_with_texture_sizes(path, &chunks, &sizes);
+        let file = AnmLoaded::from_chunks_with_texture_sizes(path, &chunks, &sizes);
         self.slots[slot] = Some(AnmSlot {
             file,
             textures: tex_ids,
@@ -629,26 +629,26 @@ impl AnmManager {
         self.surfaces.get(slot).and_then(|s| *s)
     }
 
-    /// `AnmManager::ReleaseAnm`: drop a loaded ANM slot.
+    /// `SpriteEngine::ReleaseAnm`: drop a loaded ANM slot.
     pub fn release_anm(&mut self, slot: usize) {
         if let Some(entry) = self.slots.get_mut(slot) {
             *entry = None;
         }
     }
 
-    /// `AnmManager::ReleaseSurface`: drop a standalone image surface.
+    /// `SpriteEngine::ReleaseSurface`: drop a standalone image surface.
     pub fn release_surface(&mut self, slot: usize) {
         if let Some(entry) = self.surfaces.get_mut(slot) {
             *entry = None;
         }
     }
 
-    /// `AnmManager::ReleaseSurfaces`: release every surface slot (device reset).
+    /// `SpriteEngine::ReleaseSurfaces`: release every surface slot (device reset).
     pub fn release_surfaces(&mut self) {
         self.surfaces.fill(None);
     }
 
-    /// `AnmManager::ServicePreloadedAnims`: the Rust loader is synchronous,
+    /// `SpriteEngine::ServicePreloadedAnims`: the Rust loader is synchronous,
     /// so there are no pending postload/release-pending slots to service.
     pub fn service_preloaded_anims(&mut self) -> i32 {
         0
@@ -734,7 +734,7 @@ impl AnmManager {
         self.slots.get(slot).is_some_and(Option::is_some)
     }
 
-    pub fn set_sprite(&mut self, slot: usize, vm: &mut AnmVm, index: i32) -> bool {
+    pub fn set_sprite(&mut self, slot: usize, vm: &mut Sprite, index: i32) -> bool {
         let Some(anm_slot) = self.slots.get_mut(slot).and_then(Option::as_mut) else {
             return false;
         };
@@ -746,14 +746,14 @@ impl AnmManager {
     pub fn initialize_and_set_sprite(
         &mut self,
         slot: usize,
-        vm: &mut AnmVm,
+        vm: &mut Sprite,
         sprite_index: i32,
     ) -> bool {
         vm.initialize();
         self.set_sprite(slot, vm, sprite_index)
     }
 
-    pub fn sprite_has_texture(&self, vm: &AnmVm) -> bool {
+    pub fn sprite_has_texture(&self, vm: &Sprite) -> bool {
         let Some(slot) = self.vm_slot(vm) else { return false };
         let Some(loaded) = vm.loaded_sprite else { return false };
         slot.textures
@@ -763,14 +763,14 @@ impl AnmManager {
 
     /// Texture bound to a VM's currently loaded sprite, for custom 3D/stage
     /// quad projection paths.
-    pub fn vm_texture(&self, vm: &AnmVm) -> Option<TexId> {
+    pub fn vm_texture(&self, vm: &Sprite) -> Option<TexId> {
         self.texture_for_vm(vm)
     }
 
     pub fn execute_anm_idx_array(
         &mut self,
         slot: usize,
-        vms: &mut [AnmVm],
+        vms: &mut [Sprite],
         first_script: usize,
         rng: &mut Rng,
     ) {
@@ -805,7 +805,7 @@ impl AnmManager {
     pub fn set_and_execute_script_idx(
         &mut self,
         slot: usize,
-        vm: &mut AnmVm,
+        vm: &mut Sprite,
         script_index: usize,
         rng: &mut Rng,
     ) -> bool {
@@ -831,7 +831,7 @@ impl AnmManager {
         ended
     }
 
-    pub fn set_interrupt_array(&self, vms: &mut [AnmVm], id: i16) {
+    pub fn set_interrupt_array(&self, vms: &mut [Sprite], id: i16) {
         for vm in vms {
             if self.sprite_has_texture(vm) {
                 vm.pending_interrupt = id;
@@ -839,7 +839,7 @@ impl AnmManager {
         }
     }
 
-    pub fn execute_script_array(&mut self, vms: &mut [AnmVm], rng: &mut Rng) {
+    pub fn execute_script_array(&mut self, vms: &mut [Sprite], rng: &mut Rng) {
         for vm in vms {
             if vm.script_index >= 0 {
                 self.execute_script(vm, rng);
@@ -847,15 +847,15 @@ impl AnmManager {
         }
     }
 
-    pub fn execute_script(&mut self, vm: &mut AnmVm, rng: &mut Rng) -> bool {
+    pub fn execute_script(&mut self, vm: &mut Sprite, rng: &mut Rng) -> bool {
         self.execute_script_with_timing(vm, rng, 1.0, 0)
     }
 
-    /// `AnmManager::ExecuteScript` with explicit Supervisor game speed and
+    /// `SpriteEngine::ExecuteScript` with explicit Supervisor game speed and
     /// volatile flags. Returns true when the script has ended (native 1).
     pub fn execute_script_with_timing(
         &mut self,
-        vm: &mut AnmVm,
+        vm: &mut Sprite,
         rng: &mut Rng,
         game_speed: f32,
         volatile_flags: u32,
@@ -878,7 +878,7 @@ impl AnmManager {
     /// Unit-test helper: install an in-memory runtime ANM slot without
     /// textures, mirroring a preloaded `etama.anm` script/sprite table.
     #[cfg(test)]
-    pub(crate) fn install_test_file(&mut self, slot: usize, file: AnmRuntimeFile) {
+    pub(crate) fn install_test_file(&mut self, slot: usize, file: AnmLoaded) {
         let texture_count = file.sprites.iter().map(|s| s.tex_entry + 1).max().unwrap_or(0);
         if let Some(entry) = self.slots.get_mut(slot) {
             *entry = Some(AnmSlot {
@@ -888,31 +888,31 @@ impl AnmManager {
         }
     }
 
-    fn vm_slot_index(&self, vm: &AnmVm) -> Option<usize> {
+    fn vm_slot_index(&self, vm: &Sprite) -> Option<usize> {
         let idx = usize::try_from(vm.anm_file_index).ok()?;
         self.slots.get(idx).and_then(Option::as_ref)?;
         Some(idx)
     }
 
-    fn vm_slot(&self, vm: &AnmVm) -> Option<&AnmSlot> {
+    fn vm_slot(&self, vm: &Sprite) -> Option<&AnmSlot> {
         let idx = self.vm_slot_index(vm)?;
         self.slots.get(idx).and_then(Option::as_ref)
     }
 
-    fn texture_for_vm(&self, vm: &AnmVm) -> Option<TexId> {
+    fn texture_for_vm(&self, vm: &Sprite) -> Option<TexId> {
         let slot = self.vm_slot(vm)?;
         let loaded = vm.loaded_sprite?;
         slot.textures.get(loaded.tex_entry).and_then(|t| *t)
     }
 
-    fn can_draw_raw(vm: &AnmVm) -> bool {
+    fn can_draw_raw(vm: &Sprite) -> bool {
         vm.flags & F_VISIBLE != 0
             && vm.flags & F_DRAW_ENABLED != 0
             && vm.color1[A] != 0
             && vm.loaded_sprite.is_some()
     }
 
-    fn can_draw_with_texture(&self, vm: &AnmVm) -> Option<TexId> {
+    fn can_draw_with_texture(&self, vm: &Sprite) -> Option<TexId> {
         if !Self::can_draw_raw(vm) {
             return None;
         }
@@ -1159,7 +1159,7 @@ impl AnmManager {
 
     // --- drawing ---
 
-    /// `AnmManager::TranslateRotation`.
+    /// `SpriteEngine::TranslateRotation`.
     #[allow(clippy::too_many_arguments)]
     pub fn translate_rotation(
         &self,
@@ -1176,7 +1176,7 @@ impl AnmManager {
     }
 
     fn rotated_quad(
-        vm: &AnmVm,
+        vm: &Sprite,
         half_width: f32,
         half_height: f32,
         sine: f32,
@@ -1214,8 +1214,8 @@ impl AnmManager {
         }
     }
 
-    /// `AnmManager::DrawNoRotation` (frndint + half-pixel offset, axis-aligned).
-    pub fn draw_no_rotation(&self, vm: &AnmVm, rec: &mut Recorder) {
+    /// `SpriteEngine::DrawNoRotation` (frndint + half-pixel offset, axis-aligned).
+    pub fn draw_no_rotation(&self, vm: &Sprite, rec: &mut Recorder) {
         let Some(tex) = self.can_draw_with_texture(vm) else {
             return;
         };
@@ -1238,9 +1238,9 @@ impl AnmManager {
             .draw_inner(vm, tex, 1, false, rec);
     }
 
-    /// `AnmManager::DrawNoRotationFlippedX`: axis-aligned sprite with reversed
+    /// `SpriteEngine::DrawNoRotationFlippedX`: axis-aligned sprite with reversed
     /// horizontal UVs (used by the right-side portrait copies).
-    pub fn draw_no_rotation_flipped_x(&self, vm: &AnmVm, rec: &mut Recorder) {
+    pub fn draw_no_rotation_flipped_x(&self, vm: &Sprite, rec: &mut Recorder) {
         let Some(tex) = self.can_draw_with_texture(vm) else {
             return;
         };
@@ -1263,8 +1263,8 @@ impl AnmManager {
             .draw_inner(vm, tex, 1, true, rec);
     }
 
-    /// `AnmManager::DrawNoRotationNoRound`: axis-aligned without rounding.
-    pub fn draw_no_rotation_no_round(&self, vm: &AnmVm, rec: &mut Recorder) {
+    /// `SpriteEngine::DrawNoRotationNoRound`: axis-aligned without rounding.
+    pub fn draw_no_rotation_no_round(&self, vm: &Sprite, rec: &mut Recorder) {
         let Some(tex) = self.can_draw_with_texture(vm) else {
             return;
         };
@@ -1287,8 +1287,8 @@ impl AnmManager {
             .draw_inner(vm, tex, 0, false, rec);
     }
 
-    /// `AnmManager::Draw2D`: rotation around Z with top-left anchor offset.
-    pub fn draw_2d(&self, vm: &AnmVm, rec: &mut Recorder) {
+    /// `SpriteEngine::Draw2D`: rotation around Z with top-left anchor offset.
+    pub fn draw_2d(&self, vm: &Sprite, rec: &mut Recorder) {
         if vm.rotation.z == 0.0 {
             self.draw_no_rotation(vm, rec);
             return;
@@ -1314,10 +1314,10 @@ impl AnmManager {
         self.runtime.borrow_mut().draw_inner(vm, tex, 0, false, rec);
     }
 
-    /// `AnmManager::Draw2DRotatedOrAxisAligned`: rotated path or axis-aligned
+    /// `SpriteEngine::Draw2DRotatedOrAxisAligned`: rotated path or axis-aligned
     /// path without rounding; the axis-aligned branch preserves the previous
     /// global quad z values.
-    pub fn draw_2d_rotated_or_axis_aligned(&self, vm: &AnmVm, rec: &mut Recorder) {
+    pub fn draw_2d_rotated_or_axis_aligned(&self, vm: &Sprite, rec: &mut Recorder) {
         let Some(tex) = self.can_draw_with_texture(vm) else {
             return;
         };
@@ -1364,15 +1364,15 @@ impl AnmManager {
         }
     }
 
-    /// `AnmManager::Draw2DAndFlush`.
-    pub fn draw_2d_and_flush(&self, vm: &AnmVm, rec: &mut Recorder) {
+    /// `SpriteEngine::Draw2DAndFlush`.
+    pub fn draw_2d_and_flush(&self, vm: &Sprite, rec: &mut Recorder) {
         self.draw_2d(vm, rec);
         self.flush_vertex_buffer(rec);
     }
 
     /// Draw like `TitleDrawCallback`: add `pos2`, choose rotated/unrotated
     /// path by `rotation.z`, restore `pos`.
-    pub fn draw_vm_with_offset(&self, vm: &mut AnmVm, rec: &mut Recorder) {
+    pub fn draw_vm_with_offset(&self, vm: &mut Sprite, rec: &mut Recorder) {
         if !self.sprite_has_texture(vm) {
             return;
         }
@@ -1386,8 +1386,8 @@ impl AnmManager {
         vm.pos = saved;
     }
 
-    /// `AnmManager::Project3DQuad`.
-    pub fn project_3d_quad(&self, vm: &mut AnmVm) {
+    /// `SpriteEngine::Project3DQuad`.
+    pub fn project_3d_quad(&self, vm: &mut Sprite) {
         vm.update_3d_matrix();
         let world = vm.world_matrix([0.0, 0.0]);
         let mut runtime = self.runtime.borrow_mut();
@@ -1402,8 +1402,8 @@ impl AnmManager {
         runtime.draw.cached_world_matrix = world;
     }
 
-    /// `AnmManager::ProjectCameraFacingQuad` (the inlined helper).
-    pub fn project_camera_facing_quad(&self, vm: &AnmVm) -> i32 {
+    /// `SpriteEngine::ProjectCameraFacingQuad` (the inlined helper).
+    pub fn project_camera_facing_quad(&self, vm: &Sprite) -> i32 {
         let (sin, cos) = sin_cos_f(vm.rotation.z);
         let mut world = Mat4::identity();
         world.m[3][0] = vm.pos.x;
@@ -1450,8 +1450,8 @@ impl AnmManager {
         0
     }
 
-    /// `AnmManager::DrawCameraFacingQuad`.
-    pub fn draw_camera_facing_quad(&self, vm: &AnmVm, rec: &mut Recorder) -> i32 {
+    /// `SpriteEngine::DrawCameraFacingQuad`.
+    pub fn draw_camera_facing_quad(&self, vm: &Sprite, rec: &mut Recorder) -> i32 {
         if !Self::can_draw_raw(vm) {
             return -1;
         }
@@ -1467,8 +1467,8 @@ impl AnmManager {
         self.runtime.borrow_mut().draw_inner(vm, tex, 0, false, rec)
     }
 
-    /// `AnmManager::DrawProjected3DQuad`.
-    pub fn draw_projected_3d_quad(&self, vm: &mut AnmVm, rec: &mut Recorder) -> i32 {
+    /// `SpriteEngine::DrawProjected3DQuad`.
+    pub fn draw_projected_3d_quad(&self, vm: &mut Sprite, rec: &mut Recorder) -> i32 {
         if !Self::can_draw_raw(vm) {
             return -1;
         }
@@ -1479,8 +1479,8 @@ impl AnmManager {
         self.runtime.borrow_mut().draw_inner(vm, tex, 0, false, rec)
     }
 
-    /// `AnmManager::Draw3D`.
-    pub fn draw_3d(&self, vm: &mut AnmVm, rec: &mut Recorder) -> i32 {
+    /// `SpriteEngine::Draw3D`.
+    pub fn draw_3d(&self, vm: &mut Sprite, rec: &mut Recorder) -> i32 {
         if !Self::can_draw_raw(vm) {
             return -1;
         }
@@ -1541,8 +1541,8 @@ impl AnmManager {
         0
     }
 
-    /// `AnmManager::DrawPlayerBullet`: dispatch on the VM's draw-mode field.
-    pub fn draw_player_bullet(&self, vm: &mut AnmVm, rec: &mut Recorder) {
+    /// `SpriteEngine::DrawPlayerBullet`: dispatch on the VM's draw-mode field.
+    pub fn draw_player_bullet(&self, vm: &mut Sprite, rec: &mut Recorder) {
         match vm.player_bullet_hit_animation_type {
             0 => self.draw_no_rotation(vm, rec),
             1 => self.draw_no_rotation_no_round(vm, rec),
@@ -1601,10 +1601,10 @@ impl AnmManager {
         out
     }
 
-    /// `AnmManager::DrawVertices`: draw a pre-transformed triangle strip.
+    /// `SpriteEngine::DrawVertices`: draw a pre-transformed triangle strip.
     pub fn draw_vertices(
         &self,
-        vm: &AnmVm,
+        vm: &Sprite,
         vertices: &[AnmVertex],
         rec: &mut Recorder,
     ) -> i32 {
@@ -1640,11 +1640,11 @@ impl AnmManager {
         0
     }
 
-    /// `AnmManager::QueueSpriteQuad`: append four textured screen vertices to
+    /// `SpriteEngine::QueueSpriteQuad`: append four textured screen vertices to
     /// the sprite batching buffer.
     pub fn queue_sprite_quad(
         &self,
-        vm: &AnmVm,
+        vm: &Sprite,
         vertices: &[AnmVertex; 4],
         rec: &mut Recorder,
     ) -> i32 {
@@ -1669,10 +1669,10 @@ impl AnmManager {
         0
     }
 
-    /// `AnmManager::DrawTriangleStrip` (untextured diffuse strip).
+    /// `SpriteEngine::DrawTriangleStrip` (untextured diffuse strip).
     pub fn draw_triangle_strip(
         &self,
-        vm: &AnmVm,
+        vm: &Sprite,
         vertices: &[AnmVertex],
         rec: &mut Recorder,
     ) -> i32 {
@@ -1702,10 +1702,10 @@ impl AnmManager {
         0
     }
 
-    /// `AnmManager::DrawTriangleFan` (untextured diffuse fan).
+    /// `SpriteEngine::DrawTriangleFan` (untextured diffuse fan).
     pub fn draw_triangle_fan(
         &self,
-        vm: &AnmVm,
+        vm: &Sprite,
         vertices: &[AnmVertex],
         rec: &mut Recorder,
     ) -> i32 {
@@ -1730,10 +1730,10 @@ impl AnmManager {
         0
     }
 
-    /// `AnmManager::DrawTexturedTriangleFan`.
+    /// `SpriteEngine::DrawTexturedTriangleFan`.
     pub fn draw_textured_triangle_fan(
         &self,
-        vm: &AnmVm,
+        vm: &Sprite,
         vertices: &[AnmVertex],
         rec: &mut Recorder,
     ) -> i32 {
@@ -1765,10 +1765,10 @@ impl AnmManager {
         0
     }
 
-    /// `AnmManager::InitializeHorizontalTextureStrip`.
+    /// `SpriteEngine::InitializeHorizontalTextureStrip`.
     pub fn initialize_horizontal_texture_strip(
         &self,
-        vm: &AnmVm,
+        vm: &Sprite,
         vertices: &mut [AnmVertex],
         vertex_count: i32,
     ) -> i32 {
@@ -1814,10 +1814,10 @@ impl AnmManager {
         0
     }
 
-    /// `AnmManager::InitializeVerticalTextureStrip`.
+    /// `SpriteEngine::InitializeVerticalTextureStrip`.
     pub fn initialize_vertical_texture_strip(
         &self,
-        vm: &AnmVm,
+        vm: &Sprite,
         vertices: &mut [AnmVertex],
         vertex_count: i32,
     ) -> i32 {
@@ -1965,7 +1965,7 @@ impl AnmManager {
         }
     }
 
-    /// `AnmManager::CaptureToTexture`: copy a backbuffer rectangle into the
+    /// `SpriteEngine::CaptureToTexture`: copy a backbuffer rectangle into the
     /// first texture of an ANM slot.
     #[allow(clippy::too_many_arguments)]
     pub fn capture_to_texture(
@@ -2005,7 +2005,7 @@ impl AnmManager {
         );
     }
 
-    /// `AnmManager::CaptureToSurface`: copy a backbuffer rectangle into a new
+    /// `SpriteEngine::CaptureToSurface`: copy a backbuffer rectangle into a new
     /// captured surface texture. The native twin `surfaces`/`surfacesBis` is
     /// represented by one core texture with the same logical size.
     #[allow(clippy::too_many_arguments)]
@@ -2056,11 +2056,11 @@ impl AnmManager {
 
     // --- text ---
 
-    /// `AnmManager::DrawTextLeft` / `DrawTextCentered` (RenderTextToTextureBold).
+    /// `SpriteEngine::DrawTextLeft` / `DrawTextCentered` (RenderTextToTextureBold).
     /// `text_color`/`shadow_color` are GDI COLORREF values (0x00BBGGRR).
     pub fn draw_text_left(
         &self,
-        vm: &mut AnmVm,
+        vm: &mut Sprite,
         text_color: u32,
         shadow_color: u32,
         text: &[u8],
@@ -2074,7 +2074,7 @@ impl AnmManager {
 
     pub fn draw_text_centered(
         &self,
-        vm: &mut AnmVm,
+        vm: &mut Sprite,
         text_color: u32,
         shadow_color: u32,
         text: &[u8],
@@ -2088,7 +2088,7 @@ impl AnmManager {
         self.emit_text(vm, tex, loaded, font_width, x, text_color, shadow_color, text, rec);
     }
 
-    fn vm_text_layout(&self, vm: &AnmVm) -> Option<(TexId, AnmSprite)> {
+    fn vm_text_layout(&self, vm: &Sprite) -> Option<(TexId, AnmSprite)> {
         let tex = self.texture_for_vm(vm)?;
         let loaded = vm.loaded_sprite?;
         Some((tex, loaded))
@@ -2097,7 +2097,7 @@ impl AnmManager {
     #[allow(clippy::too_many_arguments)]
     fn emit_text(
         &self,
-        vm: &mut AnmVm,
+        vm: &mut Sprite,
         tex: TexId,
         loaded: AnmSprite,
         font_width: u8,
@@ -2139,7 +2139,7 @@ impl AnmManager {
     }
 }
 
-impl AnmManager {
+impl SpriteEngine {
     /// Draw one ASCII font glyph (`largeText` with anchor 3 / DrawNoRotation
     /// rounding) from `ascii.anm` entry 0 at a screen position.
     pub fn draw_ascii_glyph(
@@ -2186,9 +2186,9 @@ impl AnmManager {
     }
 }
 
-impl std::fmt::Debug for AnmManager {
+impl std::fmt::Debug for SpriteEngine {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("AnmManager")
+        f.debug_struct("SpriteEngine")
             .field("loaded_slots", &self.slots.iter().filter(|s| s.is_some()).count())
             .finish()
     }
@@ -2220,12 +2220,12 @@ mod tests {
         }
     }
 
-    fn setup_anm(sprite: AnmSprite) -> (AnmManager, AnmVm, Recorder, TexId) {
-        let mut anm = AnmManager::new();
+    fn setup_anm(sprite: AnmSprite) -> (SpriteEngine, Sprite, Recorder, TexId) {
+        let mut anm = SpriteEngine::new();
         anm.setup_vertex_buffer();
         let mut rec = Recorder::new();
         let tex = rec.create_texture(64, 64, &vec![255u8; 64 * 64 * 4]);
-        let file = AnmRuntimeFile {
+        let file = AnmLoaded {
             name: "test.anm".into(),
             sprites: vec![sprite],
             scripts: vec![Arc::new(Script {
@@ -2237,7 +2237,7 @@ mod tests {
         if let Some(slot) = anm.slots.get_mut(1).and_then(Option::as_mut) {
             slot.textures[0] = Some(tex);
         }
-        let mut vm = AnmVm::default();
+        let mut vm = Sprite::default();
         vm.initialize();
         anm.set_sprite(1, &mut vm, 0);
         (anm, vm, rec, tex)
@@ -2252,7 +2252,7 @@ mod tests {
         }
     }
 
-    fn configure_test_gameplay(anm: &mut AnmManager) {
+    fn configure_test_gameplay(anm: &mut SpriteEngine) {
         anm.set_all_camera_sources(&gameplay_camera());
         anm.configure_gameplay_viewport(0);
     }
@@ -2263,7 +2263,7 @@ mod tests {
 
     #[test]
     fn anm_vm_matrices_follow_initialize_and_set_sprite() {
-        let mut vm = AnmVm::default();
+        let mut vm = Sprite::default();
         assert_eq!(*vm.matrix1, Mat4::zero());
         vm.initialize();
         assert_eq!(*vm.matrix1, Mat4::identity());
@@ -2873,7 +2873,7 @@ mod tests {
         // copy at the current draw index.
         rec.draws.clear();
         rec.res.clear();
-        let mut vm = AnmVm::default();
+        let mut vm = Sprite::default();
         vm.initialize();
         anm.set_sprite(1, &mut vm, 0);
         vm.pos = Float3::new(40.0, 40.0, 0.0);
@@ -2891,7 +2891,7 @@ mod tests {
 
     #[test]
     fn copy_surface_to_backbuffer_and_surface_release() {
-        let mut anm = AnmManager::new();
+        let mut anm = SpriteEngine::new();
         let mut rec = Recorder::new();
         let tex = rec.create_texture(4, 4, &[0; 64]);
         anm.surfaces[0] = Some(Surface {

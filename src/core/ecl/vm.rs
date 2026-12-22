@@ -10,7 +10,7 @@ use crate::core::ecl::{
     OPERAND_OPPOSING_PLAYER_INITIAL_STATE,
 };
 use crate::core::unsorted::fmath::{atan2_f, cos_f, sin_f};
-use crate::core::gamemanager::GameManagerState;
+use crate::core::gamemanager::GameManager;
 use crate::core::unsorted::rng::Rng;
 use crate::core::unsorted::types::{Float3, PI, TWO_PI};
 use crate::formats::ecl::{EclFile, Instruction};
@@ -52,7 +52,7 @@ pub trait EclRemoteHost {
         slot: i32,
         raw: i32,
         rng: &mut Rng,
-        game_manager: &GameManagerState,
+        game_manager: &GameManager,
     ) -> i32 {
         let _ = (slot, rng, game_manager);
         raw
@@ -63,7 +63,7 @@ pub trait EclRemoteHost {
         slot: i32,
         raw: f32,
         rng: &mut Rng,
-        game_manager: &GameManagerState,
+        game_manager: &GameManager,
     ) -> f32 {
         let _ = (slot, rng, game_manager);
         raw
@@ -123,7 +123,7 @@ fn read_int(
     ins: &Instruction,
     index: usize,
     rng: &mut Rng,
-    game_manager: &GameManagerState,
+    game_manager: &GameManager,
 ) -> i32 {
     let raw = program.arg_i(ins, index);
     if ins.arg_mask(index) {
@@ -139,7 +139,7 @@ fn read_float(
     ins: &Instruction,
     index: usize,
     rng: &mut Rng,
-    game_manager: &GameManagerState,
+    game_manager: &GameManager,
 ) -> f32 {
     let raw = program.arg_f(ins, index);
     if ins.arg_mask(index) {
@@ -154,7 +154,7 @@ fn read_int_destination(
     program: &EclFile,
     ins: &Instruction,
     index: usize,
-    game_manager: &GameManagerState,
+    game_manager: &GameManager,
 ) -> i32 {
     let raw = program.arg_i(ins, index);
     let target = EclRuntime::int_lvalue_target(raw, ins.parameter_mask, index as i32);
@@ -184,7 +184,7 @@ fn write_int(
     ins: &Instruction,
     index: usize,
     value: i32,
-    game_manager: &mut GameManagerState,
+    game_manager: &mut GameManager,
 ) {
     let raw = program.arg_i(ins, index);
     let target = EclRuntime::int_lvalue_target(raw, ins.parameter_mask, index as i32);
@@ -279,7 +279,7 @@ fn install_interpolation_slot(
     program: &EclFile,
     ins: &Instruction,
     rng: &mut Rng,
-    game_manager: &GameManagerState,
+    game_manager: &GameManager,
 ) {
     let affected_variable = program.arg_f(ins, 0);
     let slot_index = runtime
@@ -318,7 +318,7 @@ fn apply_interpolation_operation(
     program: &mut EclFile,
     ins: &Instruction,
     rng: &mut Rng,
-    game_manager: &mut GameManagerState,
+    game_manager: &mut GameManager,
 ) {
     // The helper reads delta from operands 1/2 and re-reads operands 3/2 for
     // the final blend before writing operand 0.
@@ -336,7 +336,7 @@ fn compare_operands(
     program: &EclFile,
     ins: &Instruction,
     rng: &mut Rng,
-    game_manager: &GameManagerState,
+    game_manager: &GameManager,
 ) -> Option<usize> {
     let succeeded = match ins.opcode {
         40 => {
@@ -414,7 +414,7 @@ fn execute_control_opcode(
     program: &mut EclFile,
     ins: &Instruction,
     rng: &mut Rng,
-    game_manager: &mut GameManagerState,
+    game_manager: &mut GameManager,
     timing: EclTiming,
     remote: &mut dyn EclRemoteHost,
 ) -> Step {
@@ -699,7 +699,7 @@ fn set_extra_anm_script(
     program: &EclFile,
     ins: &Instruction,
     rng: &mut Rng,
-    game_manager: &GameManagerState,
+    game_manager: &GameManager,
 ) {
     let _unused_index = read_int(runtime, program, ins, 0, rng, game_manager);
     let script = read_int(runtime, program, ins, 1, rng, game_manager);
@@ -723,7 +723,7 @@ fn configure_polar_motion(
     program: &EclFile,
     ins: &Instruction,
     rng: &mut Rng,
-    game_manager: &GameManagerState,
+    game_manager: &GameManager,
 ) {
     let angle = add_normalize_angle(
         read_float(runtime, program, ins, 2, rng, game_manager),
@@ -753,7 +753,7 @@ fn configure_relative_motion(
     program: &EclFile,
     ins: &Instruction,
     rng: &mut Rng,
-    game_manager: &GameManagerState,
+    game_manager: &GameManager,
 ) {
     let target = Float3::new(
         read_float(runtime, program, ins, 2, rng, game_manager),
@@ -781,7 +781,7 @@ fn start_timed_polar_displacement(
     ins: &Instruction,
     angle: f32,
     rng: &mut Rng,
-    game_manager: &GameManagerState,
+    game_manager: &GameManager,
 ) {
     let cosine = cos_f(angle);
     let sine = sin_f(angle);
@@ -806,7 +806,7 @@ fn begin_boundary_aware_move(
     program: &EclFile,
     ins: &Instruction,
     rng: &mut Rng,
-    game_manager: &GameManagerState,
+    game_manager: &GameManager,
 ) {
     let mut angle = if runtime.side_player_position.x < runtime.position.x {
         add_normalize_angle(rng.f32_in_range(1.5707964) + 2.3561945, 0.0)
@@ -850,7 +850,7 @@ fn execute_movement_opcode(
     program: &EclFile,
     ins: &Instruction,
     rng: &mut Rng,
-    game_manager: &mut GameManagerState,
+    game_manager: &mut GameManager,
 ) {
     match ins.opcode {
         54 => {
@@ -1168,7 +1168,7 @@ fn read_laser_float(
     byte_offset: usize,
     flag_index: usize,
     rng: &mut Rng,
-    game_manager: &GameManagerState,
+    game_manager: &GameManager,
 ) -> f32 {
     let raw = wire_f32(program, ins, byte_offset);
     if operand_mask_bit(ins, flag_index) {
@@ -1185,7 +1185,7 @@ fn read_laser_int(
     byte_offset: usize,
     flag_index: usize,
     rng: &mut Rng,
-    game_manager: &GameManagerState,
+    game_manager: &GameManager,
 ) -> i32 {
     let raw = wire_i32(program, ins, byte_offset);
     if operand_mask_bit(ins, flag_index) {
@@ -1200,7 +1200,7 @@ fn dispatch_shot_instruction(
     program: &EclFile,
     ins: &Instruction,
     rng: &mut Rng,
-    game_manager: &GameManagerState,
+    game_manager: &GameManager,
 ) {
     let mut descriptor = runtime.bullet_descriptor.clone();
     descriptor.position = runtime.world_position + runtime.shoot_offset;
@@ -1266,7 +1266,7 @@ fn execute_bullet_opcode(
     program: &EclFile,
     ins: &Instruction,
     rng: &mut Rng,
-    game_manager: &mut GameManagerState,
+    game_manager: &mut GameManager,
 ) {
     match ins.opcode {
         96..=104 => {
@@ -1570,7 +1570,7 @@ fn move_random_biased(
     program: &EclFile,
     ins: &Instruction,
     rng: &mut Rng,
-    game_manager: &GameManagerState,
+    game_manager: &GameManager,
 ) {
     let mut angle = if rng.u32_mod(4) != 0 {
         if runtime.side_player_position.x < runtime.position.x {
@@ -1623,7 +1623,7 @@ fn execute_remote_opcode(
     program: &mut EclFile,
     ins: &Instruction,
     rng: &mut Rng,
-    game_manager: &mut GameManagerState,
+    game_manager: &mut GameManager,
     remote: &mut dyn EclRemoteHost,
 ) -> Step {
     match ins.opcode {
@@ -1794,7 +1794,7 @@ fn execute_state_late_opcode(
     program: &mut EclFile,
     ins: &Instruction,
     rng: &mut Rng,
-    game_manager: &mut GameManagerState,
+    game_manager: &mut GameManager,
     timing: EclTiming,
 ) -> Step {
     match ins.opcode {
@@ -2227,7 +2227,7 @@ impl EclRuntime {
     /// `EnemyPostEclUpdateMovement` movement-mode integration.
     pub fn update_movement_post_ecl(
         &mut self,
-        game_manager: &GameManagerState,
+        game_manager: &GameManager,
         timing: EclTiming,
     ) {
         let mode = (self.primary_flags & PRIMARY_MOVEMENT_MODE_MASK) >> 9;
@@ -2375,7 +2375,7 @@ impl EclRuntime {
     /// `EnemyPostEclUpdateShotAndAnm`: shot interval trigger plus facing ANM.
     pub fn update_shot_and_anm_post_ecl(
         &mut self,
-        game_manager: &GameManagerState,
+        game_manager: &GameManager,
         rng: &mut Rng,
         timing: EclTiming,
     ) {
@@ -2395,7 +2395,7 @@ impl EclRuntime {
     fn dispatch_pending_shot_instruction(
         &mut self,
         rng: &mut Rng,
-        game_manager: &GameManagerState,
+        game_manager: &GameManager,
     ) {
         let bytes = self.pending_shot_instruction;
         let u16_at = |off: usize| -> u16 {
@@ -2472,7 +2472,7 @@ impl EclRuntime {
 fn update_interpolation_slots(
     runtime: &mut EclRuntime,
     timing: &EclTiming,
-    game_manager: &GameManagerState,
+    game_manager: &GameManager,
     rng: &mut Rng,
 ) {
     if runtime.life <= 0 {
@@ -2557,7 +2557,7 @@ impl EclRuntime {
     pub fn run_ecl(
         &mut self,
         program: &mut EclFile,
-        game_manager: &mut GameManagerState,
+        game_manager: &mut GameManager,
         rng: &mut Rng,
         timing: EclTiming,
     ) -> i32 {
@@ -2568,7 +2568,7 @@ impl EclRuntime {
     pub fn run_ecl_with_remote(
         &mut self,
         program: &mut EclFile,
-        game_manager: &mut GameManagerState,
+        game_manager: &mut GameManager,
         rng: &mut Rng,
         timing: EclTiming,
         remote: &mut dyn EclRemoteHost,
@@ -2675,7 +2675,7 @@ impl EclRuntime {
 mod tests {
     use super::*;
     use crate::core::ecl::EclRuntime;
-    use crate::core::gamemanager::GameManagerState;
+    use crate::core::gamemanager::GameManager;
     use crate::core::unsorted::rng::Rng;
     use crate::formats::ecl::operand::*;
 
@@ -2747,8 +2747,8 @@ mod tests {
         value.to_bits()
     }
 
-    fn defaults() -> (GameManagerState, Rng) {
-        let mut gm = GameManagerState::default();
+    fn defaults() -> (GameManager, Rng) {
+        let mut gm = GameManager::default();
         gm.speed = 1.0;
         gm.instruction_mask = 0xff;
         (gm, Rng::new(1))
@@ -3780,7 +3780,7 @@ mod tests {
             slot: i32,
             raw: i32,
             rng: &mut Rng,
-            game_manager: &GameManagerState,
+            game_manager: &GameManager,
         ) -> i32 {
             if self.remote_exists(slot) {
                 self.runtime.resolve_int(raw, rng, game_manager)
@@ -3794,7 +3794,7 @@ mod tests {
             slot: i32,
             raw: f32,
             rng: &mut Rng,
-            game_manager: &GameManagerState,
+            game_manager: &GameManager,
         ) -> f32 {
             if self.remote_exists(slot) {
                 self.runtime.resolve_float(raw, rng, game_manager)

@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use crate::core::gamemanager::GameManagerState;
+use crate::core::gamemanager::GameManager;
 use crate::core::unsorted::input::ReplayInputState;
 use crate::core::unsorted::rng::Rng;
 use crate::core::timer::ZunTimer;
@@ -37,7 +37,7 @@ pub const FRONT_MESSAGE_OPCODE_SET_PENDING_STAGE_LABEL: u8 = 0x1C;
 
 /// External values consumed by message portrait/sprite/intro opcodes.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct FrontMessageHost {
+pub struct GuiMsgHost {
     pub neutral_music_id: i32,
     pub side_table_303f0: [i32; 2],
     pub side_table_303f8: [i32; 2],
@@ -45,7 +45,7 @@ pub struct FrontMessageHost {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub enum FrontMessageEvent {
+pub enum GuiMsgEvent {
     DrawBlankTextLine {
         vm_index: i32,
         color: u32,
@@ -101,7 +101,7 @@ pub enum FrontMessageEvent {
 }
 
 #[derive(Clone, Debug)]
-pub struct FrontMessageRuntime {
+pub struct GuiMsg {
     pub primary: Option<Arc<MessageFile>>,
     pub secondary: Option<Arc<MessageFile>>,
     pub active_secondary: bool,
@@ -126,10 +126,10 @@ pub struct FrontMessageRuntime {
     pub ignore_wait: u32,
     pub skippable: u8,
     pub text_box_visible: u8,
-    pub events: Vec<FrontMessageEvent>,
+    pub events: Vec<GuiMsgEvent>,
 }
 
-impl Default for FrontMessageRuntime {
+impl Default for GuiMsg {
     fn default() -> Self {
         Self {
             primary: None,
@@ -161,13 +161,13 @@ impl Default for FrontMessageRuntime {
     }
 }
 
-impl FrontMessageRuntime {
+impl GuiMsg {
     pub fn set_message_files(&mut self, primary: MessageFile, secondary: Option<MessageFile>) {
         self.primary = Some(Arc::new(primary));
         self.secondary = secondary.map(Arc::new);
     }
 
-    pub fn reset(&mut self) {
+    pub fn clear(&mut self) {
         let primary = self.primary.take();
         let secondary = self.secondary.take();
         *self = Self::default();
@@ -204,12 +204,12 @@ impl FrontMessageRuntime {
         self.secondary_timer = ZunTimer::default();
         self.timer = ZunTimer::default();
         self.events.clear();
-        self.events.push(FrontMessageEvent::DrawBlankTextLine {
+        self.events.push(GuiMsgEvent::DrawBlankTextLine {
             vm_index: 0,
             color: self.text_colors[0],
             shadow: self.shadow_colors[0],
         });
-        self.events.push(FrontMessageEvent::DrawBlankTextLine {
+        self.events.push(GuiMsgEvent::DrawBlankTextLine {
             vm_index: 1,
             color: self.text_colors[0],
             shadow: self.shadow_colors[0],
@@ -217,7 +217,7 @@ impl FrontMessageRuntime {
     }
 
     /// `FrontMessageRuntimeView::Setup(messageIndex, mode)`.
-    pub fn setup(&mut self, message_index: i32, mode: i32) {
+    pub fn start(&mut self, message_index: i32, mode: i32) {
         let primary = self.primary.clone();
         let secondary = self.secondary.clone();
         *self = Self::default();
@@ -242,7 +242,7 @@ impl FrontMessageRuntime {
     }
 
     /// `FrontMessageRuntimeView::SetupRandomForSide(side)`.
-    pub fn setup_random_for_side(
+    pub fn start_random(
         &mut self,
         side: i32,
         opponent_character_id: i32,
@@ -320,7 +320,7 @@ impl FrontMessageRuntime {
         {
             *slot = interrupt;
             self.events
-                .push(FrontMessageEvent::SetPortraitInterrupt {
+                .push(GuiMsgEvent::SetPortraitInterrupt {
                     vm_index,
                     interrupt,
                 });
@@ -332,7 +332,7 @@ impl FrontMessageRuntime {
             && let Some(slot) = self.message_vm_sprites.get_mut(index)
         {
             *slot = sprite;
-            self.events.push(FrontMessageEvent::SetPortraitSprite {
+            self.events.push(GuiMsgEvent::SetPortraitSprite {
                 vm_index,
                 sprite,
             });
@@ -344,7 +344,7 @@ impl FrontMessageRuntime {
             && let Some(slot) = self.message_vm_scripts.get_mut(index)
         {
             *slot = script;
-            self.events.push(FrontMessageEvent::SetPortraitScript {
+            self.events.push(GuiMsgEvent::SetPortraitScript {
                 vm_index,
                 script,
             });
@@ -368,11 +368,11 @@ impl FrontMessageRuntime {
     }
 
     /// `FrontMessageRuntimeView::Update`.
-    pub fn update(
+    pub fn run(
         &mut self,
         shared_input: &ReplayInputState,
-        game_manager: &mut GameManagerState,
-        host: &FrontMessageHost,
+        game_manager: &mut GameManager,
+        host: &GuiMsgHost,
         game_speed: f32,
     ) -> i32 {
         if self.current_index < 0 {
@@ -413,7 +413,7 @@ impl FrontMessageRuntime {
                 }
                 FRONT_MESSAGE_OPCODE_SET_PLAYER_UPDATE_STATE_1 => {
                     let side = file.i32_arg(&ins, 0);
-                    self.events.push(FrontMessageEvent::SetPlayerUpdateState { side });
+                    self.events.push(GuiMsgEvent::SetPlayerUpdateState { side });
                 }
                 FRONT_MESSAGE_OPCODE_FOCUS_SIDE_AND_SET_BOTH_PORTRAITS => {
                     let requested_side = file.i32_arg(&ins, 0);
@@ -580,7 +580,7 @@ impl FrontMessageRuntime {
                     if line == 0
                         && self.text_vm_scripts.get(1).copied().unwrap_or(-1) >= 0
                     {
-                        self.events.push(FrontMessageEvent::DrawBlankTextLine {
+                        self.events.push(GuiMsgEvent::DrawBlankTextLine {
                             vm_index: 1,
                             color: self.text_color(color_index),
                             shadow: self.shadow_color(color_index),
@@ -592,7 +592,7 @@ impl FrontMessageRuntime {
                     {
                         *slot = line;
                     }
-                    self.events.push(FrontMessageEvent::DrawTextLine {
+                    self.events.push(GuiMsgEvent::DrawTextLine {
                         vm_index: line,
                         script: line,
                         color_index,
@@ -607,7 +607,7 @@ impl FrontMessageRuntime {
                     if self.reset_text != 0 {
                         if self.text_vm_scripts.get(1).copied().unwrap_or(-1) >= 0 {
                             let color_index = i32::from(self.color_index);
-                            self.events.push(FrontMessageEvent::DrawBlankTextLine {
+                            self.events.push(GuiMsgEvent::DrawBlankTextLine {
                                 vm_index: 1,
                                 color: self.text_color(color_index),
                                 shadow: self.shadow_color(color_index),
@@ -623,7 +623,7 @@ impl FrontMessageRuntime {
                     }
                     let color_index = i32::from(self.color_index);
                     let text = file.string(&ins, 0).as_bytes().to_vec();
-                    self.events.push(FrontMessageEvent::DrawTextLine {
+                    self.events.push(GuiMsgEvent::DrawTextLine {
                         vm_index: line,
                         script: line,
                         color_index,
@@ -665,7 +665,7 @@ impl FrontMessageRuntime {
                 FRONT_MESSAGE_OPCODE_SET_MUSIC => {
                     let music = file.i32_arg(&ins, 0);
                     if music < 0 {
-                        self.events.push(FrontMessageEvent::StopMusic);
+                        self.events.push(GuiMsgEvent::StopMusic);
                     } else {
                         let music_id = if game_manager.is_game_mode2() {
                             host.neutral_music_id
@@ -673,7 +673,7 @@ impl FrontMessageRuntime {
                             music
                         };
                         self.events
-                            .push(FrontMessageEvent::PlayMusic { music: music_id });
+                            .push(GuiMsgEvent::PlayMusic { music: music_id });
                     }
                 }
                 FRONT_MESSAGE_OPCODE_SHOW_INTRO_GRAPHIC => {
@@ -683,13 +683,13 @@ impl FrontMessageRuntime {
                         .copied()
                         .unwrap_or(0)
                         .wrapping_add(4) as u32 as i32;
-                    self.events.push(FrontMessageEvent::ShowIntroGraphic { script });
+                    self.events.push(GuiMsgEvent::ShowIntroGraphic { script });
                     self.frames_elapsed = 0;
                 }
                 FRONT_MESSAGE_OPCODE_INIT_RESULT_BONUS_AND_FADE_MUSIC => {
-                    self.events.push(FrontMessageEvent::InitializeResultBonus);
+                    self.events.push(GuiMsgEvent::InitializeResultBonus);
                     self.events
-                        .push(FrontMessageEvent::FadeOutMusic { seconds: 4.0 });
+                        .push(GuiMsgEvent::FadeOutMusic { seconds: 4.0 });
                 }
                 FRONT_MESSAGE_OPCODE_PAUSE_SCRIPT => {
                     goto_run_scripts = true;
@@ -699,13 +699,13 @@ impl FrontMessageRuntime {
                     if game_manager.is_game_mode0() {
                         if self.mode == 0 {
                             self.events
-                                .push(FrontMessageEvent::SetSupervisorState { state: 3 });
+                                .push(GuiMsgEvent::SetSupervisorState { state: 3 });
                         } else {
                             game_manager.menu_state_97c8_active = 1;
                         }
                     } else if game_manager.is_game_mode1() {
                         self.events
-                            .push(FrontMessageEvent::SetSupervisorState { state: 3 });
+                            .push(GuiMsgEvent::SetSupervisorState { state: 3 });
                     } else {
                         game_manager.menu_state_a7a8_active = 1;
                     }
@@ -714,13 +714,13 @@ impl FrontMessageRuntime {
                 }
                 FRONT_MESSAGE_OPCODE_FADE_OUT_MUSIC => {
                     self.events
-                        .push(FrontMessageEvent::FadeOutMusic { seconds: 4.0 });
+                        .push(GuiMsgEvent::FadeOutMusic { seconds: 4.0 });
                 }
                 FRONT_MESSAGE_OPCODE_SET_SKIPPABLE => {
                     self.skippable = file.u8_arg(&ins, 0);
                 }
                 FRONT_MESSAGE_OPCODE_START_SCREEN_FADE => {
-                    self.events.push(FrontMessageEvent::StartScreenFade {
+                    self.events.push(GuiMsgEvent::StartScreenFade {
                         duration: 300,
                         color: 0x00FF_FFFF,
                         countdown: 302,
@@ -733,12 +733,12 @@ impl FrontMessageRuntime {
                     self.secondary_timer.set_current(1);
                 }
                 FRONT_MESSAGE_OPCODE_LOAD_BOTH_FRONT_SIDE_SCRIPT_67 => {
-                    self.events.push(FrontMessageEvent::LoadFrontSideScript67);
+                    self.events.push(GuiMsgEvent::LoadFrontSideScript67);
                 }
                 FRONT_MESSAGE_OPCODE_SET_PENDING_STAGE_LABEL => {
                     let label = file.i32_arg(&ins, 0);
                     self.events
-                        .push(FrontMessageEvent::SetPendingStageLabel { label });
+                        .push(GuiMsgEvent::SetPendingStageLabel { label });
                 }
                 _ => {}
             }
@@ -832,9 +832,9 @@ mod tests {
             &[instruction(0, FRONT_MESSAGE_OPCODE_INTERRUPT_PORTRAIT, &[0, 0, 7, 0])],
             &[10],
         );
-        let mut rt = FrontMessageRuntime::default();
+        let mut rt = GuiMsg::default();
         rt.set_message_files(primary, Some(secondary.clone()));
-        rt.setup(0, 0);
+        rt.start(0, 0);
         assert_eq!(rt.current_index, 0);
         assert_eq!(rt.mode, 0);
         assert!(!rt.active_secondary);
@@ -845,9 +845,9 @@ mod tests {
         assert_eq!(rt.text_colors[0], 0x00E8_F0FF);
         assert_eq!(rt.text_vm_scripts, [0, 1]);
         assert_eq!(rt.events.len(), 2);
-        assert!(matches!(rt.events[0], FrontMessageEvent::DrawBlankTextLine { vm_index: 0, .. }));
+        assert!(matches!(rt.events[0], GuiMsgEvent::DrawBlankTextLine { vm_index: 0, .. }));
 
-        rt.setup(0, 1);
+        rt.start(0, 1);
         assert!(rt.active_secondary);
         assert_eq!(rt.mode, 1);
         let current = rt.current_instruction;
@@ -864,7 +864,7 @@ mod tests {
         let primary2 = build_message_file(&scripts, &weights_primary);
         rt.set_message_files(primary2, None);
         let mut rng = Rng::new(1);
-        rt.setup_random_for_side(0, 1, &mut rng);
+        rt.start_random(0, 1, &mut rng);
         assert_eq!(rt.mode, 0);
         assert_eq!(rt.current_index, 0);
         assert_eq!(rt.current_instruction, Some(4 + 221 * 8));
@@ -895,31 +895,31 @@ mod tests {
         script.extend_from_slice(&instruction(0, FRONT_MESSAGE_OPCODE_FADE_OUT_MUSIC, &[]));
         script.extend_from_slice(&instruction(0, FRONT_MESSAGE_OPCODE_END, &[]));
         let file = build_message_file(&[script], &[1]);
-        let mut rt = FrontMessageRuntime::default();
+        let mut rt = GuiMsg::default();
         rt.set_message_files(file, None);
-        rt.setup(0, 0);
+        rt.start(0, 0);
         rt.events.clear();
         let input = ReplayInputState::default();
-        let mut gm = GameManagerState::default();
-        let host = FrontMessageHost::default();
-        assert_eq!(rt.update(&input, &mut gm, &host, 1.0), 0);
+        let mut gm = GameManager::default();
+        let host = GuiMsgHost::default();
+        assert_eq!(rt.run(&input, &mut gm, &host, 1.0), 0);
         assert_eq!(rt.frames_elapsed, 1);
         assert!(rt.events.iter().any(|event| matches!(
             event,
-            FrontMessageEvent::DrawTextLine { color_index: 1, text, .. } if text == b"hi"
+            GuiMsgEvent::DrawTextLine { color_index: 1, text, .. } if text == b"hi"
         )));
-        assert_eq!(rt.update(&input, &mut gm, &host, 1.0), 0);
+        assert_eq!(rt.run(&input, &mut gm, &host, 1.0), 0);
         assert_eq!(rt.frames_elapsed, 2);
-        assert!(!rt.events.iter().any(|event| matches!(event, FrontMessageEvent::PlayMusic { .. })));
-        assert_eq!(rt.update(&input, &mut gm, &host, 1.0), -1);
+        assert!(!rt.events.iter().any(|event| matches!(event, GuiMsgEvent::PlayMusic { .. })));
+        assert_eq!(rt.run(&input, &mut gm, &host, 1.0), -1);
         assert_eq!(rt.current_index, -1);
-        assert!(rt.events.contains(&FrontMessageEvent::PlayMusic { music: 5 }));
-        assert!(rt.events.contains(&FrontMessageEvent::StartScreenFade {
+        assert!(rt.events.contains(&GuiMsgEvent::PlayMusic { music: 5 }));
+        assert!(rt.events.contains(&GuiMsgEvent::StartScreenFade {
             duration: 300,
             color: 0x00FF_FFFF,
             countdown: 302
         }));
-        assert!(rt.events.contains(&FrontMessageEvent::FadeOutMusic { seconds: 4.0 }));
+        assert!(rt.events.contains(&GuiMsgEvent::FadeOutMusic { seconds: 4.0 }));
         assert_eq!(rt.skippable, 0);
         assert_eq!(rt.text_box_visible, 0);
         assert_eq!(rt.ignore_wait, 1);
@@ -951,16 +951,16 @@ mod tests {
         script.extend_from_slice(&instruction(0, FRONT_MESSAGE_OPCODE_PAUSE_SCRIPT, &[]));
         script.extend_from_slice(&instruction(0, FRONT_MESSAGE_OPCODE_SET_PENDING_STAGE_LABEL, &[99, 0, 0, 0]));
         let file = build_message_file(&[script], &[1]);
-        let mut rt = FrontMessageRuntime::default();
+        let mut rt = GuiMsg::default();
         rt.set_message_files(file, None);
-        rt.setup(0, 0);
+        rt.start(0, 0);
         rt.events.clear();
         let input = ReplayInputState::default();
-        let mut gm = GameManagerState::default();
-        let mut host = FrontMessageHost::default();
+        let mut gm = GameManager::default();
+        let mut host = GuiMsgHost::default();
         host.side_table_303f8 = [100, 200];
         host.side_table_303fc = [10, 20];
-        assert_eq!(rt.update(&input, &mut gm, &host, 1.0), 0);
+        assert_eq!(rt.run(&input, &mut gm, &host, 1.0), 0);
         assert_eq!(rt.current_portrait, 0);
         assert_eq!(rt.color_index, 0);
         assert_eq!(rt.message_vm_sprites[0], 13);
@@ -971,11 +971,11 @@ mod tests {
         assert_eq!(rt.message_vm_scripts[1], 104);
         assert_eq!(rt.message_vm_sprites[4], 11);
         assert_eq!(rt.message_vm_sprites[5], 17);
-        assert!(rt.events.contains(&FrontMessageEvent::SetSupervisorState { state: 3 }));
+        assert!(rt.events.contains(&GuiMsgEvent::SetSupervisorState { state: 3 }));
         // TRIGGER_STAGE_TRANSITION jumps directly to run_scripts without
         // advancing, so the following Pause/Label instructions do not run.
         assert_eq!(rt.current_instruction, Some(4 + 8 + pause_offset - 4));
-        assert!(!rt.events.contains(&FrontMessageEvent::SetPendingStageLabel { label: 99 }));
+        assert!(!rt.events.contains(&GuiMsgEvent::SetPendingStageLabel { label: 99 }));
         assert_eq!(rt.timer.current, 0);
     }
 }

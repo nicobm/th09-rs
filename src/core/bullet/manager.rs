@@ -1,15 +1,15 @@
-//! `EtamaController` runtime: dual-side bullet/laser pools, sprite templates,
+//! `BulletManager` runtime: dual-side bullet/laser pools, sprite templates,
 //! spawn/aim modes, transform-program interpreter, per-frame update,
 //! collision-query integration and draw preparation.
 //!
-//! Platform-free: ANM scripts run through [`AnmManager`], player collision
+//! Platform-free: ANM scripts run through [`SpriteEngine`], player collision
 //! queries and game-manager state are updated directly, and sound requests are
-//! emitted as [`EtamaEvent`] values.
+//! emitted as [`BulletManagerEvent`] values.
 
 use std::f32::consts::FRAC_PI_2;
 
-use crate::core::spriteengine::AnmManager;
-use crate::core::sprite::{AnmVm, F_DISABLE_ZWRITE};
+use crate::core::spriteengine::SpriteEngine;
+use crate::core::sprite::{Sprite, F_DISABLE_ZWRITE};
 use crate::core::bullet::{
     ADVANCE_TRANSFORM_ACCELERATE_POLAR, ADVANCE_TRANSFORM_ACCELERATE_VECTOR,
     ADVANCE_TRANSFORM_BOUNCE_ALL_EDGES, ADVANCE_TRANSFORM_BOUNCE_EXCEPT_BOTTOM,
@@ -30,7 +30,7 @@ use crate::core::bullet::{
 };
 use crate::core::ecl::angle_to_player;
 use crate::core::unsorted::fmath::{atan2_f, polar, sin_cos_f};
-use crate::core::gamemanager::GameManagerState;
+use crate::core::gamemanager::GameManager;
 use crate::core::player::{
     BulletCollisionInfo, PlayerFrameInputs, PlayerRenderOrigin, PlayerState,
 };
@@ -110,11 +110,11 @@ pub const BULLET_OFFSCREEN_PERSIST_FLAGS: u32 = 0x0DC0;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct BulletTypeSprites {
-    pub bullet_vm: AnmVm,
-    pub spawn_fast_vm: AnmVm,
-    pub spawn_normal_vm: AnmVm,
-    pub spawn_slow_vm: AnmVm,
-    pub despawn_vm: AnmVm,
+    pub bullet_vm: Sprite,
+    pub spawn_fast_vm: Sprite,
+    pub spawn_normal_vm: Sprite,
+    pub spawn_slow_vm: Sprite,
+    pub despawn_vm: Sprite,
     pub collision_size: Float3,
     pub unknown_d40: u8,
     pub sprite_height_px: u8,
@@ -288,22 +288,22 @@ impl Bullet {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub enum EtamaEvent {
+pub enum BulletManagerEvent {
     PlaySound { id: i32, pan: i32 },
     PlayPositionedSound { id: i32, x: f32 },
 }
 
 /// External per-frame dependencies for one controller update.
-pub struct EtamaContext<'a> {
-    pub game_manager: &'a mut GameManagerState,
+pub struct BulletManagerContext<'a> {
+    pub game_manager: &'a mut GameManager,
     pub players: &'a mut [PlayerState; 2],
     pub rng: &'a mut Rng,
     pub frame_inputs: &'a PlayerFrameInputs,
     pub render_origins: [PlayerRenderOrigin; 2],
-    pub anm: &'a mut AnmManager,
+    pub anm: &'a mut SpriteEngine,
 }
 
-pub struct EtamaController {
+pub struct BulletManager {
     pub bullet_type_sprites: Vec<BulletTypeSprites>,
     pub bullets: Vec<Bullet>,
     pub lasers: Vec<Laser>,
@@ -317,10 +317,10 @@ pub struct EtamaController {
     pub opponent_side_index: usize,
     pub draw_buckets: [Option<usize>; 6],
     pub cancel_item_type: i32,
-    pub events: Vec<EtamaEvent>,
+    pub events: Vec<BulletManagerEvent>,
 }
 
-impl EtamaController {
+impl BulletManager {
     pub fn new(side_index: usize) -> Self {
         let mut controller = Self {
             bullet_type_sprites: (0..BULLET_TYPE_SPRITE_COUNT)
@@ -354,7 +354,7 @@ impl EtamaController {
         self.events.clear();
     }
 
-    /// `EtamaController::Initialize`.
+    /// `BulletManager::Initialize`.
     pub fn initialize(&mut self) {
         for sprites in &mut self.bullet_type_sprites {
             *sprites = BulletTypeSprites::default();
@@ -395,8 +395,8 @@ impl EtamaController {
         self.events.clear();
     }
 
-    /// `EtamaController::ResetProjectiles`.
-    pub fn reset_projectiles(&mut self) {
+    /// `BulletManager::ResetProjectiles`.
+    pub fn reset(&mut self) {
         for bullet in &mut self.bullets {
             *bullet = Bullet::default();
         }
@@ -408,21 +408,21 @@ impl EtamaController {
         self.cancel_item_type = 5;
     }
 
-    /// `EtamaController::ClearDrawBuckets`.
-    pub fn clear_draw_buckets(&mut self) -> i32 {
+    /// `BulletManager::ClearDrawBuckets`.
+    pub fn clear_draw_lists(&mut self) -> i32 {
         self.draw_buckets = [None; 6];
         0
     }
 
-    /// `EtamaController::RemoveAllBullets` (native no-op, three-byte `ret 4`).
-    pub fn remove_all_bullets(&mut self, _mode: i32) {}
+    /// `BulletManager::RemoveAllBullets` (native no-op, three-byte `ret 4`).
+    pub fn clear_all(&mut self, _mode: i32) {}
 
-    /// `EtamaController::RemoveBulletsInRadius` (native no-op).
+    /// `BulletManager::RemoveBulletsInRadius` (native no-op).
     pub fn remove_bullets_in_radius(&mut self, _position: Float3, _radius: f32) {}
 
-    /// `EtamaController::ClearBulletsForTransition`.
+    /// `BulletManager::ClearBulletsForTransition`.
     pub fn clear_bullets_for_transition(&mut self) {
-        self.remove_all_bullets(1);
+        self.clear_all(1);
     }
 
     pub fn bullet(&self, index: usize) -> Option<&Bullet> {
@@ -433,9 +433,9 @@ impl EtamaController {
         self.bullets.get_mut(index)
     }
 
-    /// `EtamaController::AddedCallback`: bind `etama.anm` slot 8 and build the
+    /// `BulletManager::AddedCallback`: bind `etama.anm` slot 8 and build the
     /// 23 bullet sprite templates from `kBulletSpriteScripts`.
-    pub fn added_callback(&mut self, anm: &mut AnmManager, rng: &mut Rng) -> i32 {
+    pub fn added_callback(&mut self, anm: &mut SpriteEngine, rng: &mut Rng) -> i32 {
         if !anm.has_anm(ETAMA_ANM_SLOT) {
             return -1;
         }
@@ -503,20 +503,20 @@ impl EtamaController {
     }
 
     fn emit_sound(&mut self, id: i32, pan: i32) {
-        self.events.push(EtamaEvent::PlaySound { id, pan });
+        self.events.push(BulletManagerEvent::PlaySound { id, pan });
     }
 
     fn emit_positioned_sound(&mut self, id: i32, x: f32) {
-        self.events.push(EtamaEvent::PlayPositionedSound { id, x });
+        self.events.push(BulletManagerEvent::PlayPositionedSound { id, x });
     }
 
-    /// `EtamaController::SelectBulletSprite`.
+    /// `BulletManager::SelectBulletSprite`.
     fn select_bullet_sprite(
-        dst: &mut AnmVm,
-        base: &AnmVm,
-        size_source: &AnmVm,
+        dst: &mut Sprite,
+        base: &Sprite,
+        size_source: &Sprite,
         offset: i32,
-        anm: &mut AnmManager,
+        anm: &mut SpriteEngine,
     ) {
         let base_sprite = i32::from(base.active_sprite_index);
         if i32::from(dst.active_sprite_index) != native_sprite_id(base_sprite, offset) {
@@ -536,7 +536,7 @@ impl EtamaController {
         }
     }
 
-    /// `EtamaController::SpawnSingleBullet`; returns the global bullet index
+    /// `BulletManager::SpawnSingleBullet`; returns the global bullet index
     /// (or the wrapped slot index on a full-pool scan, matching the native
     /// pointer return).
     #[allow(clippy::too_many_arguments)]
@@ -549,7 +549,7 @@ impl EtamaController {
         pool_index: i32,
         player_position: Float3,
         framerate_multiplier: f32,
-        anm: &mut AnmManager,
+        anm: &mut SpriteEngine,
         rng: &mut Rng,
     ) -> usize {
         let (pool_start, usable_count) = if pool_index == 0 {
@@ -760,14 +760,14 @@ impl EtamaController {
         bullet_index
     }
 
-    /// `EtamaController::SpawnBulletPatternPrimary`.
+    /// `BulletManager::SpawnBulletPatternPrimary`.
     #[allow(clippy::too_many_arguments)]
     pub fn spawn_bullet_pattern_primary(
         &mut self,
         descriptor: &BulletSpawnDescriptor,
         player_position: Float3,
         framerate_multiplier: f32,
-        anm: &mut AnmManager,
+        anm: &mut SpriteEngine,
         rng: &mut Rng,
     ) -> usize {
         let angle_to_player = angle_to_player(player_position, descriptor.position);
@@ -796,14 +796,14 @@ impl EtamaController {
         result
     }
 
-    /// `EtamaController::SpawnBulletPatternSecondary`.
+    /// `BulletManager::SpawnBulletPatternSecondary`.
     #[allow(clippy::too_many_arguments)]
     pub fn spawn_bullet_pattern_secondary(
         &mut self,
         descriptor: &BulletSpawnDescriptor,
         player_position: Float3,
         framerate_multiplier: f32,
-        anm: &mut AnmManager,
+        anm: &mut SpriteEngine,
         rng: &mut Rng,
     ) -> usize {
         let angle_to_player = angle_to_player(player_position, descriptor.position);
@@ -832,7 +832,7 @@ impl EtamaController {
         result
     }
 
-    /// `EtamaController::SpawnLaserPattern`; returns a slot index in
+    /// `BulletManager::SpawnLaserPattern`; returns a slot index in
     /// `0..48`, `48` on the native one-past-end full-pool return, or `0` when
     /// suppressed before the search.
     #[allow(clippy::too_many_arguments)]
@@ -840,7 +840,7 @@ impl EtamaController {
         &mut self,
         descriptor: &BulletSpawnDescriptor,
         player_position: Float3,
-        anm: &mut AnmManager,
+        anm: &mut SpriteEngine,
         rng: &mut Rng,
     ) -> usize {
         let mut slot = 0usize;
@@ -922,7 +922,7 @@ impl EtamaController {
         global_index: usize,
         player_position: Float3,
         framerate_multiplier: f32,
-        anm: &mut AnmManager,
+        anm: &mut SpriteEngine,
         rng: &mut Rng,
     ) {
         loop {
@@ -1181,8 +1181,8 @@ impl EtamaController {
         }
     }
 
-    /// `EtamaController::OnUpdate`.
-    pub fn update(&mut self, context: &mut EtamaContext<'_>) -> i32 {
+    /// `BulletManager::OnUpdate`.
+    pub fn on_update(&mut self, context: &mut BulletManagerContext<'_>) -> i32 {
         if context.game_manager.flags & 0x1800 != 0 {
             return 1;
         }
@@ -1195,7 +1195,7 @@ impl EtamaController {
         self.active_total_count = 0;
         self.active_primary_count = 0;
         self.active_secondary_count = 0;
-        self.clear_draw_buckets();
+        self.clear_draw_lists();
 
         for index in 0..LINEAR_SCAN_COUNT {
             let Some(state) = self.bullets.get(index).map(|bullet| bullet.state) else {
@@ -1224,7 +1224,7 @@ impl EtamaController {
             } else {
                 self.active_secondary_count = self.active_secondary_count.wrapping_add(1);
             }
-            let EtamaContext {
+            let BulletManagerContext {
                 game_manager,
                 players,
                 rng,
@@ -1248,7 +1248,7 @@ impl EtamaController {
             return 1;
         }
 
-        let EtamaContext {
+        let BulletManagerContext {
             players,
             rng,
             frame_inputs,
@@ -1272,12 +1272,12 @@ impl EtamaController {
         &mut self,
         index: usize,
         side_index: usize,
-        game_manager: &mut GameManagerState,
+        game_manager: &mut GameManager,
         players: &mut [PlayerState; 2],
         rng: &mut Rng,
         frame_inputs: &PlayerFrameInputs,
         render_origins: [PlayerRenderOrigin; 2],
-        anm: &mut AnmManager,
+        anm: &mut SpriteEngine,
     ) {
         let speed = frame_inputs.framerate_multiplier;
         let volatile_flags = frame_inputs.volatile_flags;
@@ -1633,7 +1633,7 @@ impl EtamaController {
         players: &mut [PlayerState; 2],
         rng: &mut Rng,
         frame_inputs: &PlayerFrameInputs,
-        anm: &mut AnmManager,
+        anm: &mut SpriteEngine,
     ) {
         let speed_multiplier = frame_inputs.framerate_multiplier;
         let volatile_flags = frame_inputs.volatile_flags;
@@ -1788,13 +1788,13 @@ impl EtamaController {
         }
     }
 
-    /// `EtamaController::OnDraw`: update laser/bullet VM presentation state
+    /// `BulletManager::OnDraw`: update laser/bullet VM presentation state
     /// and emit their ANM quad draws through `anm`/`rec`.
-    pub fn draw(
+    pub fn on_draw(
         &mut self,
-        game_manager: &GameManagerState,
+        game_manager: &GameManager,
         render_origin: PlayerRenderOrigin,
-        anm: &AnmManager,
+        anm: &SpriteEngine,
         rec: &mut Recorder,
     ) {
         for laser in &mut self.lasers {
@@ -1875,7 +1875,7 @@ fn table_offset(table: &[i32], index: i32) -> i32 {
         .unwrap_or(index)
 }
 
-/// `EtamaController::AddedCallback` collision-size/draw-bucket selection.
+/// `BulletManager::AddedCallback` collision-size/draw-bucket selection.
 fn bullet_sprite_metadata(script_id: i32, height_px: f32) -> (f32, f32, u8) {
     if height_px <= 8.0 {
         (4.0, 4.0, 5)
@@ -1901,7 +1901,7 @@ fn bullet_sprite_metadata(script_id: i32, height_px: f32) -> (f32, f32, u8) {
     }
 }
 
-fn sprite_dimensions(vm: &AnmVm) -> (f32, f32) {
+fn sprite_dimensions(vm: &Sprite) -> (f32, f32) {
     vm.loaded_sprite
         .map_or((0.0, 0.0), |sprite| (sprite.width_px, sprite.height_px))
 }
@@ -1959,13 +1959,13 @@ fn update_bullet_polar_acceleration(bullet: &mut Bullet, framerate_multiplier: f
 fn update_bullet_relative_direction_change(
     bullet: &mut Bullet,
     framerate_multiplier: f32,
-    events: &mut Vec<EtamaEvent>,
+    events: &mut Vec<BulletManagerEvent>,
 ) {
     let state = &mut bullet.ex_states[3];
     let interval = state.int0;
     let magnitude = if state.timer.current >= interval {
         if bullet.transform_sound >= 0 {
-            events.push(EtamaEvent::PlaySound {
+            events.push(BulletManagerEvent::PlaySound {
                 id: bullet.transform_sound,
                 pan: 0,
             });
@@ -1993,13 +1993,13 @@ fn update_bullet_relative_direction_change(
 fn update_bullet_absolute_direction_change(
     bullet: &mut Bullet,
     framerate_multiplier: f32,
-    events: &mut Vec<EtamaEvent>,
+    events: &mut Vec<BulletManagerEvent>,
 ) {
     let state = &mut bullet.ex_states[3];
     let interval = state.int0;
     let magnitude = if state.timer.current >= interval {
         if bullet.transform_sound >= 0 {
-            events.push(EtamaEvent::PlaySound {
+            events.push(BulletManagerEvent::PlaySound {
                 id: bullet.transform_sound,
                 pan: 0,
             });
@@ -2028,13 +2028,13 @@ fn update_bullet_aimed_direction_change(
     bullet: &mut Bullet,
     player_position: Float3,
     framerate_multiplier: f32,
-    events: &mut Vec<EtamaEvent>,
+    events: &mut Vec<BulletManagerEvent>,
 ) {
     let state = &mut bullet.ex_states[3];
     let interval = state.int0;
     let magnitude = if state.timer.current >= interval {
         if bullet.transform_sound >= 0 {
-            events.push(EtamaEvent::PlaySound {
+            events.push(BulletManagerEvent::PlaySound {
                 id: bullet.transform_sound,
                 pan: 0,
             });
@@ -2062,14 +2062,14 @@ fn update_bullet_aimed_direction_change(
 
 fn update_bullet_boundary_bounce(
     bullet: &mut Bullet,
-    game_manager: &GameManagerState,
+    game_manager: &GameManager,
     framerate_multiplier: f32,
-    events: &mut Vec<EtamaEvent>,
+    events: &mut Vec<BulletManagerEvent>,
 ) {
     let (width, height) = sprite_dimensions(&bullet.sprites.bullet_vm);
     if !game_manager.is_within_playfield(bullet.position.x, bullet.position.y, width, height) {
         if bullet.transform_sound >= 0 {
-            events.push(EtamaEvent::PlaySound {
+            events.push(BulletManagerEvent::PlaySound {
                 id: bullet.transform_sound,
                 pan: 0,
             });
@@ -2144,7 +2144,7 @@ fn check_graze_collision(
     size: Float3,
     info: BulletCollisionInfo,
     players: &mut [PlayerState; 2],
-    game_manager: &mut GameManagerState,
+    game_manager: &mut GameManager,
     rng: &mut Rng,
     frame_inputs: &PlayerFrameInputs,
     render_origins: [PlayerRenderOrigin; 2],
@@ -2174,7 +2174,7 @@ fn check_bullet_collision(
     size: Float3,
     info: BulletCollisionInfo,
     players: &mut [PlayerState; 2],
-    game_manager: &mut GameManagerState,
+    game_manager: &mut GameManager,
     rng: &mut Rng,
     frame_inputs: &PlayerFrameInputs,
     render_origins: [PlayerRenderOrigin; 2],
@@ -2192,9 +2192,9 @@ fn check_bullet_collision(
 
 fn draw_single_bullet(
     bullet: &mut Bullet,
-    game_manager: &GameManagerState,
+    game_manager: &GameManager,
     render_origin: PlayerRenderOrigin,
-    anm: &AnmManager,
+    anm: &SpriteEngine,
     rec: &mut Recorder,
 ) {
     let position = bullet.position;
@@ -2222,8 +2222,8 @@ fn draw_single_bullet(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::sprite::AnmRuntimeFile;
-    use crate::formats::anm::{Chunk, Script, Sprite};
+    use crate::core::sprite::AnmLoaded;
+    use crate::formats::anm::{Chunk, Script, Sprite as FileSprite};
 
     fn set_sprite_script(sprite_index: u32) -> Vec<u8> {
         let mut bytes = Vec::new();
@@ -2235,12 +2235,12 @@ mod tests {
         bytes
     }
 
-    fn synthetic_anm(height_for: impl Fn(usize) -> f32, width: f32) -> AnmRuntimeFile {
+    fn synthetic_anm(height_for: impl Fn(usize) -> f32, width: f32) -> AnmLoaded {
         let count = 200usize;
         let mut sprites = Vec::with_capacity(count);
         let mut scripts = Vec::with_capacity(count);
         for index in 0..count {
-            sprites.push(Sprite {
+            sprites.push(FileSprite {
                 id: index as u32,
                 x: 0.0,
                 y: 0.0,
@@ -2260,11 +2260,11 @@ mod tests {
             scripts,
             has_texture: false,
         };
-        AnmRuntimeFile::from_chunks("etama.anm", &[chunk])
+        AnmLoaded::from_chunks("etama.anm", &[chunk])
     }
 
-    fn test_anm_and_manager() -> (AnmManager, Rng) {
-        let mut anm = AnmManager::new();
+    fn test_anm_and_manager() -> (SpriteEngine, Rng) {
+        let mut anm = SpriteEngine::new();
         anm.install_test_file(ETAMA_ANM_SLOT, synthetic_anm(|_| 16.0, 16.0));
         (anm, Rng::new(1))
     }
@@ -2293,14 +2293,14 @@ mod tests {
     }
 
     fn update_controller(
-        controller: &mut EtamaController,
-        game_manager: &mut GameManagerState,
+        controller: &mut BulletManager,
+        game_manager: &mut GameManager,
         players: &mut [PlayerState; 2],
         rng: &mut Rng,
         frame_inputs: &PlayerFrameInputs,
-        anm: &mut AnmManager,
+        anm: &mut SpriteEngine,
     ) -> i32 {
-        let mut context = EtamaContext {
+        let mut context = BulletManagerContext {
             game_manager,
             players,
             rng,
@@ -2308,7 +2308,7 @@ mod tests {
             render_origins: [PlayerRenderOrigin::default(); 2],
             anm,
         };
-        controller.update(&mut context)
+        controller.on_update(&mut context)
     }
 
     #[track_caller]
@@ -2324,7 +2324,7 @@ mod tests {
 
     #[test]
     fn initialize_reset_pool_layout_and_noops() {
-        let mut controller = EtamaController::new(1);
+        let mut controller = BulletManager::new(1);
         assert_eq!(controller.side_index, 1);
         assert_eq!(controller.opponent_side_index, 0);
         assert_eq!(controller.bullets.len(), BULLET_RECORD_COUNT);
@@ -2349,7 +2349,7 @@ mod tests {
         controller.bullets[SECONDARY_START_INDEX].state = BULLET_STATE_FIRED;
         controller.lasers[1].in_use = 1;
         controller.cancel_item_type = 9;
-        controller.reset_projectiles();
+        controller.reset();
         assert_eq!(controller.bullets[3].state, BULLET_STATE_UNUSED);
         assert_eq!(
             controller.bullets[SECONDARY_START_INDEX].state,
@@ -2367,9 +2367,9 @@ mod tests {
         assert_eq!(controller.cancel_item_type, 5);
 
         controller.draw_buckets = [Some(1); 6];
-        assert_eq!(controller.clear_draw_buckets(), 0);
+        assert_eq!(controller.clear_draw_lists(), 0);
         assert_eq!(controller.draw_buckets, [None; 6]);
-        controller.remove_all_bullets(1);
+        controller.clear_all(1);
         controller.remove_bullets_in_radius(Float3::default(), 10.0);
         controller.clear_bullets_for_transition();
         assert_eq!(controller.bullets[3].state, BULLET_STATE_UNUSED);
@@ -2378,11 +2378,11 @@ mod tests {
     #[test]
     fn added_callback_requires_anm_and_builds_sprite_templates() {
         let mut rng = Rng::new(1);
-        let mut missing_anm = AnmManager::new();
-        let mut controller = EtamaController::new(0);
+        let mut missing_anm = SpriteEngine::new();
+        let mut controller = BulletManager::new(0);
         assert_eq!(controller.added_callback(&mut missing_anm, &mut rng), -1);
 
-        let mut anm = AnmManager::new();
+        let mut anm = SpriteEngine::new();
         let heights = |index: usize| match index {
             0 => 8.0,
             2 | 3 | 4 | 5 | 6 | 96 | 97 | 98 | 101 | 102 | 106 => 16.0,
@@ -2459,7 +2459,7 @@ mod tests {
     #[test]
     fn spawn_aim_modes_speed_interpolation_and_velocity_scaling() {
         let (mut anm, mut rng) = test_anm_and_manager();
-        let mut controller = EtamaController::new(0);
+        let mut controller = BulletManager::new(0);
         assert_eq!(controller.added_callback(&mut anm, &mut rng), 0);
         let player_position = Float3::new(100.0, 100.0, 0.0);
         let frame_multiplier = 1.5;
@@ -2494,7 +2494,7 @@ mod tests {
         }
         // Local unnormalized angle drives velocity; adding 2*PI to the aim
         // value must be normalized in bullet.angle but not in velocity.
-        controller.reset_projectiles();
+        controller.reset();
         let mut wrapped = fan.clone();
         wrapped.count1 = 1;
         wrapped.aim_mode = BULLET_AIM_FAN;
@@ -2513,7 +2513,7 @@ mod tests {
         assert_close(bullet.velocity.x, raw_velocity[0]);
         assert_close(bullet.velocity.y, raw_velocity[1]);
 
-        controller.reset_projectiles();
+        controller.reset();
         let mut circle = default_descriptor();
         circle.count1 = 4;
         circle.count2 = 2;
@@ -2543,7 +2543,7 @@ mod tests {
             }
         }
 
-        controller.reset_projectiles();
+        controller.reset();
         let mut offset = default_descriptor();
         offset.count1 = 2;
         offset.angle = 0.5;
@@ -2562,7 +2562,7 @@ mod tests {
             assert_angle_close(bullet.angle, expected_angle);
         }
 
-        controller.reset_projectiles();
+        controller.reset();
         let mut random_angle = default_descriptor();
         random_angle.angle = 1.0;
         random_angle.angle_step = 0.25;
@@ -2583,7 +2583,7 @@ mod tests {
         assert_close(bullet.velocity.x, expected_velocity[0]);
         assert_eq!(rng.generation_count, expected_rng.generation_count);
 
-        controller.reset_projectiles();
+        controller.reset();
         let mut random_speed = default_descriptor();
         random_speed.speed1 = 4.0;
         random_speed.speed2 = 1.0;
@@ -2609,7 +2609,7 @@ mod tests {
         assert_angle_close(bullet.angle, wrap_add(PI + 0.2, 0.0));
         assert_eq!(rng.generation_count, expected_rng.generation_count);
 
-        controller.reset_projectiles();
+        controller.reset();
         let mut random_both = default_descriptor();
         random_both.speed1 = 4.0;
         random_both.speed2 = 1.0;
@@ -2635,7 +2635,7 @@ mod tests {
     #[test]
     fn spawn_sounds_suppression_and_pool_limits() {
         let (mut anm, mut rng) = test_anm_and_manager();
-        let mut controller = EtamaController::new(0);
+        let mut controller = BulletManager::new(0);
         assert_eq!(controller.added_callback(&mut anm, &mut rng), 0);
         let player = Float3::new(0.0, 100.0, 0.0);
 
@@ -2650,13 +2650,13 @@ mod tests {
             &mut anm,
             &mut rng,
         );
-        assert!(controller.events.contains(&EtamaEvent::PlayPositionedSound {
+        assert!(controller.events.contains(&BulletManagerEvent::PlayPositionedSound {
             id: 7,
             x: 12.0
         }));
 
         controller.events.clear();
-        controller.reset_projectiles();
+        controller.reset();
         controller.spawn_suppression_frames = 1;
         let suppressed_slot = controller.spawn_bullet_pattern_primary(
             &default_descriptor(),
@@ -2695,7 +2695,7 @@ mod tests {
         assert_eq!(controller.lasers[0].in_use, 1);
 
         controller.spawn_suppression_frames = 0;
-        controller.reset_projectiles();
+        controller.reset();
         for _ in 0..PRIMARY_USABLE_COUNT {
             let slot = controller.spawn_bullet_pattern_primary(
                 &default_descriptor(),
@@ -2725,7 +2725,7 @@ mod tests {
         sentinel_before.state = BULLET_STATE_FIRED;
         assert_eq!(controller.bullet(3).expect("bullet"), &sentinel_before);
 
-        controller.reset_projectiles();
+        controller.reset();
         for _ in 0..SECONDARY_USABLE_COUNT {
             let slot = controller.spawn_bullet_pattern_secondary(
                 &default_descriptor(),
@@ -2752,7 +2752,7 @@ mod tests {
             BULLET_STATE_SENTINEL
         );
 
-        controller.reset_projectiles();
+        controller.reset();
         for expected in 0..LASER_RECORD_COUNT {
             let slot =
                 controller.spawn_laser_pattern(&laser_desc, player, &mut anm, &mut rng);
@@ -2768,9 +2768,9 @@ mod tests {
     #[test]
     fn transform_wait_and_vector_acceleration_sequence() {
         let (mut anm, mut rng) = test_anm_and_manager();
-        let mut controller = EtamaController::new(0);
+        let mut controller = BulletManager::new(0);
         assert_eq!(controller.added_callback(&mut anm, &mut rng), 0);
-        let mut gm = GameManagerState::default();
+        let mut gm = GameManager::default();
         gm.initialize_coordinate_bounds();
         let mut players = make_players();
         let inputs = PlayerFrameInputs::default();
@@ -2825,7 +2825,7 @@ mod tests {
         assert_close(bullet.position.x, 18.0);
         assert!(controller
             .events
-            .contains(&EtamaEvent::PlaySound { id: 9, pan: 0 }));
+            .contains(&BulletManagerEvent::PlaySound { id: 9, pan: 0 }));
 
         for _ in 0..2 {
             assert_eq!(
@@ -2853,9 +2853,9 @@ mod tests {
     #[test]
     fn transform_polar_disabled_skip_and_direction_changes() {
         let (mut anm, mut rng) = test_anm_and_manager();
-        let mut controller = EtamaController::new(0);
+        let mut controller = BulletManager::new(0);
         assert_eq!(controller.added_callback(&mut anm, &mut rng), 0);
-        let mut gm = GameManagerState::default();
+        let mut gm = GameManager::default();
         gm.initialize_coordinate_bounds();
         let mut players = make_players();
         let inputs = PlayerFrameInputs::default();
@@ -2899,7 +2899,7 @@ mod tests {
         assert_close(bullet.speed, 4.0);
         assert_close(bullet.angle, 1.0);
 
-        controller.reset_projectiles();
+        controller.reset();
         let mut skipped = default_descriptor();
         skipped.transforms[0] = BulletTransformRecord {
             kind: ADVANCE_TRANSFORM_DECELERATE,
@@ -2925,7 +2925,7 @@ mod tests {
         assert_eq!(bullet.active_transform_flags, BULLET_TRANSFORM_WAIT);
         assert_eq!(bullet.ex_states[5].timer.current, 5);
 
-        controller.reset_projectiles();
+        controller.reset();
         let mut relative = default_descriptor();
         relative.speed1 = 2.0;
         relative.transform_sound = 11;
@@ -2974,7 +2974,7 @@ mod tests {
         );
         assert!(controller
             .events
-            .contains(&EtamaEvent::PlaySound { id: 11, pan: 0 }));
+            .contains(&BulletManagerEvent::PlaySound { id: 11, pan: 0 }));
         for _ in 0..2 {
             assert_eq!(
                 update_controller(&mut controller, &mut gm, &mut players, &mut rng, &inputs, &mut anm),
@@ -2986,7 +2986,7 @@ mod tests {
         assert_eq!(bullet.active_transform_flags, 0);
         assert_close(bullet.angle, 0.5);
 
-        controller.reset_projectiles();
+        controller.reset();
         controller.events.clear();
         players[0].position = Float3::new(0.0, 100.0, 0.0);
         let mut aimed = default_descriptor();
@@ -3029,9 +3029,9 @@ mod tests {
     #[test]
     fn transform_bounce_wrap_cull_despawn_sprite_sound_and_child_spawn() {
         let (mut anm, mut rng) = test_anm_and_manager();
-        let mut controller = EtamaController::new(0);
+        let mut controller = BulletManager::new(0);
         assert_eq!(controller.added_callback(&mut anm, &mut rng), 0);
-        let mut gm = GameManagerState::default();
+        let mut gm = GameManager::default();
         gm.initialize_coordinate_bounds();
         let mut players = make_players();
         let inputs = PlayerFrameInputs::default();
@@ -3068,7 +3068,7 @@ mod tests {
         assert_close(bullet.velocity.x, -2.0);
         assert_eq!(bullet.active_transform_flags, 0);
 
-        controller.reset_projectiles();
+        controller.reset();
         let mut bounce_y = default_descriptor();
         bounce_y.speed1 = 2.0;
         bounce_y.transforms[0] = BulletTransformRecord {
@@ -3099,7 +3099,7 @@ mod tests {
         assert_angle_close(bullet.angle, -0.5);
         assert_eq!(bullet.ex_states[4].int0, 1);
 
-        controller.reset_projectiles();
+        controller.reset();
         let mut wrap_x = default_descriptor();
         wrap_x.transforms[0] = BulletTransformRecord {
             kind: ADVANCE_TRANSFORM_WRAP_X,
@@ -3133,7 +3133,7 @@ mod tests {
             0
         );
 
-        controller.reset_projectiles();
+        controller.reset();
         controller.events.clear();
         let mut play_and_delay = default_descriptor();
         play_and_delay.position = Float3::new(5.0, 20.0, 0.0);
@@ -3160,7 +3160,7 @@ mod tests {
         );
         assert!(controller
             .events
-            .contains(&EtamaEvent::PlayPositionedSound { id: 12, x: 5.0 }));
+            .contains(&BulletManagerEvent::PlayPositionedSound { id: 12, x: 5.0 }));
         let bullet = controller.bullet(slot).expect("bullet");
         assert_eq!(bullet.offscreen_cull_delay_frames, 2);
         assert_eq!(bullet.transform_index, 2);
@@ -3180,7 +3180,7 @@ mod tests {
         assert_eq!(bullet.offscreen_cull_delay_frames, 0);
         assert_eq!(bullet.state, BULLET_STATE_UNUSED);
 
-        controller.reset_projectiles();
+        controller.reset();
         let mut set_sprite = default_descriptor();
         set_sprite.transforms[0] = BulletTransformRecord {
             kind: ADVANCE_TRANSFORM_SET_SPRITE,
@@ -3204,7 +3204,7 @@ mod tests {
         assert_eq!(bullet.sprites.draw_bucket_index, 4);
         assert_eq!(bullet.transform_index, 1);
 
-        controller.reset_projectiles();
+        controller.reset();
         let mut despawn = default_descriptor();
         despawn.transforms[0] = BulletTransformRecord {
             kind: ADVANCE_TRANSFORM_DESPAWN,
@@ -3233,7 +3233,7 @@ mod tests {
         );
         assert_eq!(controller.draw_buckets, [None; 6]);
 
-        controller.reset_projectiles();
+        controller.reset();
         let mut child = default_descriptor();
         child.transforms[0] = BulletTransformRecord {
             kind: ADVANCE_TRANSFORM_SPAWN_CHILD_PATTERN,
@@ -3271,7 +3271,7 @@ mod tests {
         assert_eq!(parent.state, BULLET_STATE_FIRED);
         assert_eq!(parent.transform_index, 2);
 
-        controller.reset_projectiles();
+        controller.reset();
         let mut fading = child.clone();
         fading.transforms[0].int0 |= 0x8000_0000u32 as i32;
         let parent_slot = controller.spawn_bullet_pattern_primary(
@@ -3290,9 +3290,9 @@ mod tests {
     #[test]
     fn update_draw_only_side_flag_buckets_and_persistent_cull() {
         let (mut anm, mut rng) = test_anm_and_manager();
-        let mut controller = EtamaController::new(0);
+        let mut controller = BulletManager::new(0);
         assert_eq!(controller.added_callback(&mut anm, &mut rng), 0);
-        let mut gm = GameManagerState::default();
+        let mut gm = GameManager::default();
         gm.initialize_coordinate_bounds();
         let mut players = make_players();
         let inputs = PlayerFrameInputs::default();
@@ -3349,7 +3349,7 @@ mod tests {
         assert_eq!(controller.bullet(0).expect("bullet").state_timer.current, 1);
 
         // Persistent offscreen flags cull after 0x80 offscreen frames.
-        controller.reset_projectiles();
+        controller.reset();
         controller.draw_buckets = [None; 6];
         let mut persist = default_descriptor();
         persist.position = Float3::new(200.0, 100.0, 0.0);
@@ -3393,9 +3393,9 @@ mod tests {
     #[test]
     fn update_spawn_animation_states_move_and_activate() {
         let (mut anm, mut rng) = test_anm_and_manager();
-        let mut controller = EtamaController::new(0);
+        let mut controller = BulletManager::new(0);
         assert_eq!(controller.added_callback(&mut anm, &mut rng), 0);
-        let mut gm = GameManagerState::default();
+        let mut gm = GameManager::default();
         gm.initialize_coordinate_bounds();
         let mut players = make_players();
         let inputs = PlayerFrameInputs::default();
@@ -3404,7 +3404,7 @@ mod tests {
             (BULLET_TRANSFORM_SPAWN_NORMAL, BULLET_STATE_SPAWNING_NORMAL, 2.5),
             (BULLET_TRANSFORM_SPAWN_SLOW, BULLET_STATE_SPAWNING_SLOW, 3.0),
         ] {
-            controller.reset_projectiles();
+            controller.reset();
             let mut descriptor = default_descriptor();
             descriptor.position = Float3::new(10.0, 20.0, 0.0);
             descriptor.speed1 = 2.0;
@@ -3435,9 +3435,9 @@ mod tests {
     #[test]
     fn update_collision_graze_append_box_cancel_and_immunity() {
         let (mut anm, mut rng) = test_anm_and_manager();
-        let mut controller = EtamaController::new(0);
+        let mut controller = BulletManager::new(0);
         assert_eq!(controller.added_callback(&mut anm, &mut rng), 0);
-        let mut gm = GameManagerState::default();
+        let mut gm = GameManager::default();
         gm.initialize_coordinate_bounds();
         let mut players = make_players();
         let inputs = PlayerFrameInputs::default();
@@ -3464,7 +3464,7 @@ mod tests {
         assert_eq!(record.position, Float3::new(0.0, 100.0, 0.1));
         assert_eq!(record.unknown2c, slot as i32);
 
-        controller.reset_projectiles();
+        controller.reset();
         players[0].collision_query.clear();
         let _ = players[0].create_circle_type1(Float3::new(0.0, 100.0, 0.0), 10.0, 0.0, 10, 0);
         let slot = controller.spawn_bullet_pattern_primary(
@@ -3484,7 +3484,7 @@ mod tests {
         );
         assert_eq!(players[0].collision_query.len(), 0);
 
-        controller.reset_projectiles();
+        controller.reset();
         let mut immune = stationary.clone();
         immune.transform_flags = BULLET_TRANSFORM_CANCEL_IMMUNE;
         let slot = controller.spawn_bullet_pattern_primary(
@@ -3504,12 +3504,12 @@ mod tests {
 
     #[test]
     fn laser_spawn_aim_update_states_records_and_alpha_fade() {
-        let mut anm = AnmManager::new();
+        let mut anm = SpriteEngine::new();
         anm.install_test_file(ETAMA_ANM_SLOT, synthetic_anm(|_| 32.0, 16.0));
         let mut rng = Rng::new(1);
-        let mut controller = EtamaController::new(0);
+        let mut controller = BulletManager::new(0);
         assert_eq!(controller.added_callback(&mut anm, &mut rng), 0);
-        let mut gm = GameManagerState::default();
+        let mut gm = GameManager::default();
         gm.initialize_coordinate_bounds();
         let mut players = make_players();
         let inputs = PlayerFrameInputs::default();
@@ -3645,7 +3645,7 @@ mod tests {
         assert_eq!(players[0].collision_query.len(), 5);
 
         // Bit-0 fade uses startTime alpha in both startup and despawn states.
-        controller.reset_projectiles();
+        controller.reset();
         controller.events.clear();
         let mut fade = laser_desc.clone();
         fade.transform_flags = 1;
@@ -3680,9 +3680,9 @@ mod tests {
     #[test]
     fn draw_prepares_laser_caps_and_bullet_vms() {
         let (mut anm, mut rng) = test_anm_and_manager();
-        let mut controller = EtamaController::new(0);
+        let mut controller = BulletManager::new(0);
         assert_eq!(controller.added_callback(&mut anm, &mut rng), 0);
-        let mut gm = GameManagerState::default();
+        let mut gm = GameManager::default();
         gm.initialize_coordinate_bounds();
         let mut players = make_players();
         let inputs = PlayerFrameInputs::default();
@@ -3723,7 +3723,7 @@ mod tests {
         assert_eq!(laser_slot, 0);
 
         let mut rec = Recorder::new();
-        controller.draw(&gm, PlayerRenderOrigin::default(), &anm, &mut rec);
+        controller.on_draw(&gm, PlayerRenderOrigin::default(), &anm, &mut rec);
 
         let bullet_vm = &controller.bullet(slot).expect("bullet").sprites.bullet_vm;
         assert_close(bullet_vm.pos.x, 10.0 - gm.coordinate_offset_x);

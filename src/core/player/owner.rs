@@ -5,7 +5,7 @@ use super::{
     EffectPool, PlayerEvent, PlayerFrameInputs, PlayerRenderOrigin, PlayerState,
     PlayerVmTarget, SOUND_POWERUP,
 };
-use crate::core::gamemanager::GameManagerState;
+use crate::core::gamemanager::GameManager;
 use crate::core::unsorted::rng::Rng;
 use crate::core::unsorted::types::Float3;
 
@@ -24,7 +24,7 @@ impl PlayerState {
         value1: i32,
         value2: i32,
         value3_in: i32,
-        game_manager: &mut GameManagerState,
+        game_manager: &mut GameManager,
         rng: &mut Rng,
         inputs: &PlayerFrameInputs,
     ) {
@@ -252,7 +252,7 @@ impl PlayerState {
     fn run_owner_reward_callback(
         &mut self,
         position: Float3,
-        game_manager: &GameManagerState,
+        game_manager: &GameManager,
     ) {
         let rank = game_manager.rank_level;
         let callback = self.owner_state.reward_callback;
@@ -297,7 +297,7 @@ impl PlayerState {
     /// and update target override.
     pub fn update_before_state(
         &mut self,
-        game_manager: &mut GameManagerState,
+        game_manager: &mut GameManager,
         rng: &mut Rng,
         inputs: &PlayerFrameInputs,
     ) {
@@ -433,7 +433,7 @@ impl PlayerState {
     /// Prepare active reward tail VMs for drawing.
     pub fn prepare_tail_state_draw(
         &mut self,
-        game_manager: &GameManagerState,
+        game_manager: &GameManager,
         render_origin: PlayerRenderOrigin,
     ) {
         for tail in &mut self.tail_states {

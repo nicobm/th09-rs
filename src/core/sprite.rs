@@ -1,4 +1,4 @@
-//! TH09 ANM script VM (`AnmManager::ExecuteScript` / `AnmVm`).
+//! TH09 ANM script VM (`SpriteEngine::ExecuteScript` / `Sprite`).
 //!
 //! Faithful translation of `AnmVmExecute.cpp` from N0zoM1z0/th09 on the
 //! format-identical TH08/TH09 ANM container: 90 opcodes, interpolation slots,
@@ -78,13 +78,13 @@ pub struct AnmSprite {
 }
 
 #[derive(Clone, Debug)]
-pub struct AnmRuntimeFile {
+pub struct AnmLoaded {
     pub name: String,
     pub sprites: Vec<AnmSprite>,
     pub scripts: Vec<Arc<Script>>,
 }
 
-impl AnmRuntimeFile {
+impl AnmLoaded {
     pub fn from_chunks(name: &str, chunks: &[crate::formats::anm::Chunk]) -> Self {
         let sizes: Vec<(u32, u32)> = chunks.iter().map(|c| (c.width, c.height)).collect();
         Self::from_chunks_with_texture_sizes(name, chunks, &sizes)
@@ -139,10 +139,10 @@ impl AnmRuntimeFile {
     }
 }
 
-/// Runtime VM state. Fields mirror `AnmVmBase`/`AnmVm` semantics without
+/// Runtime VM state. Fields mirror `AnmVmBase`/`Sprite` semantics without
 /// reproducing the native byte layout.
 #[derive(Clone, Debug, PartialEq)]
-pub struct AnmVm {
+pub struct Sprite {
     pub rotation: Float3,
     pub angle_vel: Float3,
     pub scale: Float2,
@@ -159,7 +159,7 @@ pub struct AnmVm {
     pub counter_vars: [i32; 2],
     pub uv_scroll_vel: Float2,
     /// Native `matrix1`/`matrix2`/`matrix3` slots (0x130/0x170/0x1B0).
-    /// Boxed to keep `AnmVm` compact on the stack in large VM arrays.
+    /// Boxed to keep `Sprite` compact on the stack in large VM arrays.
     pub matrix1: Box<Mat4>,
     pub matrix2: Box<Mat4>,
     pub matrix3: Box<Mat4>,
@@ -200,7 +200,7 @@ pub struct AnmVm {
     pub font_height: u8,
 }
 
-impl Default for AnmVm {
+impl Default for Sprite {
     fn default() -> Self {
         Self {
             rotation: Float3::default(),
@@ -255,17 +255,17 @@ impl Default for AnmVm {
     }
 }
 
-impl AnmVm {
+impl Sprite {
     pub fn visible(&self) -> bool {
         self.flags & F_VISIBLE != 0
     }
 
-    /// `AnmVm::SetInvisible`: clear the visible flag bit.
+    /// `Sprite::SetInvisible`: clear the visible flag bit.
     pub fn set_invisible(&mut self) {
         self.flags &= !F_VISIBLE;
     }
 
-    /// `AnmVm::Initialize`: zero/initialize the first 0x208 bytes. Position,
+    /// `Sprite::Initialize`: zero/initialize the first 0x208 bytes. Position,
     /// sprite/script pointers and tail fields survive because the original
     /// clears only that native byte span.
     pub fn initialize(&mut self) {
@@ -371,7 +371,7 @@ impl AnmVm {
         world
     }
 
-    /// `AnmVm::SetZRotation` / `PlayerAnmVm::SetZRotation`: store Z rotation
+    /// `Sprite::SetZRotation` / `PlayerAnmVm::SetZRotation`: store Z rotation
     /// and enable the VM's rotation update flag (bit 2).
     pub fn set_z_rotation(&mut self, angle: f32) {
         self.rotation.z = angle;
@@ -386,7 +386,7 @@ impl AnmVm {
     /// and run its frame-0 wedge immediately.
     pub fn set_and_execute_script(
         &mut self,
-        file: &mut AnmRuntimeFile,
+        file: &mut AnmLoaded,
         script_index: usize,
         rng: &mut Rng,
         game_speed: f32,
@@ -399,7 +399,7 @@ impl AnmVm {
     /// the script's frame-0 instructions.
     pub fn set_and_execute_script_for(
         &mut self,
-        file: &mut AnmRuntimeFile,
+        file: &mut AnmLoaded,
         anm_file_index: i16,
         script_index: usize,
         rng: &mut Rng,
@@ -423,7 +423,7 @@ impl AnmVm {
     /// start the given script without touching the base sprite index.
     pub fn execute_anm_idx(
         &mut self,
-        file: &mut AnmRuntimeFile,
+        file: &mut AnmLoaded,
         anm_file_index: i16,
         script_index: usize,
         rng: &mut Rng,
@@ -446,12 +446,12 @@ impl AnmVm {
     }
 
     /// `AnmLoaded::SetSprite` on an existing VM without resetting its script.
-    pub fn bind_sprite(&mut self, file: &AnmRuntimeFile, index: i32) {
+    pub fn bind_sprite(&mut self, file: &AnmLoaded, index: i32) {
         self.set_sprite(&file.sprites, index);
     }
 
     /// `AnmLoaded::SetSprite` bound to a specific manager slot.
-    pub fn bind_sprite_for(&mut self, file: &AnmRuntimeFile, anm_file_index: i16, index: i32) {
+    pub fn bind_sprite_for(&mut self, file: &AnmLoaded, anm_file_index: i16, index: i32) {
         self.anm_file_index = anm_file_index;
         self.set_sprite(&file.sprites, index);
     }
@@ -611,11 +611,11 @@ impl AnmVm {
         self.interp_mode[slot] = mode.to_le_bytes()[0];
     }
 
-    /// `AnmManager::ExecuteScript`: run due instructions, then POST. Returns
+    /// `SpriteEngine::ExecuteScript`: run due instructions, then POST. Returns
     /// true when the script has ended (`currentInstruction == NULL`).
     pub fn execute_script(
         &mut self,
-        file: &mut AnmRuntimeFile,
+        file: &mut AnmLoaded,
         rng: &mut Rng,
         game_speed: f32,
         volatile_flags: u32,
@@ -1351,7 +1351,7 @@ fn fmodf(a: f32, b: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::formats::anm::{Arg, Chunk, Ins, Script, Sprite, decode_thtx};
+    use crate::formats::anm::{Arg, Chunk, Ins, Script, Sprite as FileSprite, decode_thtx};
 
     fn mk_script(ins: &[(i16, i16, u16, &[u32])]) -> Vec<u8> {
         let mut v = Vec::new();
@@ -1371,12 +1371,12 @@ mod tests {
         x.to_bits()
     }
 
-    fn file_with(script: Vec<u8>) -> AnmRuntimeFile {
+    fn file_with(script: Vec<u8>) -> AnmLoaded {
         let chunk = Chunk {
             name: "test.anm".into(),
             width: 256,
             height: 256,
-            sprites: vec![Sprite {
+            sprites: vec![FileSprite {
                 id: 0,
                 x: 0.0,
                 y: 0.0,
@@ -1386,7 +1386,7 @@ mod tests {
             scripts: vec![Script { id: 0, data: script }],
             has_texture: false,
         };
-        AnmRuntimeFile::from_chunks("test.anm", &[chunk])
+        AnmLoaded::from_chunks("test.anm", &[chunk])
     }
 
     #[test]
@@ -1395,7 +1395,7 @@ mod tests {
             name: "sub.anm".into(),
             width: 4,
             height: 4,
-            sprites: vec![Sprite {
+            sprites: vec![FileSprite {
                 id: 0,
                 x: 1.0,
                 y: 1.0,
@@ -1405,7 +1405,7 @@ mod tests {
             scripts: Vec::new(),
             has_texture: true,
         };
-        let file = AnmRuntimeFile::from_chunks_with_texture_sizes("sub.anm", &[chunk], &[(4, 4)]);
+        let file = AnmLoaded::from_chunks_with_texture_sizes("sub.anm", &[chunk], &[(4, 4)]);
         let sprite = file.sprites[0];
         assert_eq!(sprite.uv, [0.25, 0.25, 0.75, 0.75]);
         assert_eq!((sprite.start_x, sprite.start_y), (1.0, 1.0));
@@ -1417,7 +1417,7 @@ mod tests {
             name: "scaled.anm".into(),
             width: 2,
             height: 2,
-            sprites: vec![Sprite {
+            sprites: vec![FileSprite {
                 id: 0,
                 x: 0.5,
                 y: 0.5,
@@ -1428,7 +1428,7 @@ mod tests {
             has_texture: true,
         };
         let file =
-            AnmRuntimeFile::from_chunks_with_texture_sizes("scaled.anm", &[scaled], &[(4, 4)]);
+            AnmLoaded::from_chunks_with_texture_sizes("scaled.anm", &[scaled], &[(4, 4)]);
         let sprite = file.sprites[0];
         assert_eq!(sprite.uv, [0.25, 0.25, 0.75, 0.75]);
         assert_eq!((sprite.start_x, sprite.start_y), (1.0, 1.0));
@@ -1448,7 +1448,7 @@ mod tests {
             (89, 0, 0, &[]),
         ]);
         let mut file = file_with(script);
-        let mut vm = AnmVm::default();
+        let mut vm = Sprite::default();
         let mut rng = Rng::new(0);
         vm.set_and_execute_script(&mut file, 0, &mut rng, 1.0, 0);
         assert!(vm.visible());
@@ -1516,7 +1516,7 @@ mod tests {
         // End
         s.extend_from_slice(&mk_script(&[(-1, 0, 0, &[])]));
         let mut file = file_with(s);
-        let mut vm = AnmVm::default();
+        let mut vm = Sprite::default();
         let mut rng = Rng::new(123);
         // SetAndExecute runs op37/op40/op59/op5 then waits in loop until counter reaches 0?
         // Each run executes 3 iterations in one frame when time doesn't advance (all time 0),

@@ -1,7 +1,7 @@
 //! Enemy bullet/laser descriptor and runtime state shared by ECL bullet
-//! opcodes, Enemy post-ECL updates and `EtamaController`.
+//! opcodes, Enemy post-ECL updates and `BulletManager`.
 
-use crate::core::sprite::AnmVm;
+use crate::core::sprite::Sprite;
 use crate::core::ecl::angle_to_player;
 use crate::core::timer::ZunTimer;
 use crate::core::unsorted::types::Float3;
@@ -199,8 +199,8 @@ impl BulletSpawnDescriptor {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Laser {
-    pub body_vm: AnmVm,
-    pub start_cap_vm: AnmVm,
+    pub body_vm: Sprite,
+    pub start_cap_vm: Sprite,
     pub position: Float3,
     pub angle: f32,
     pub start_offset: f32,
@@ -225,8 +225,8 @@ pub struct Laser {
 impl Default for Laser {
     fn default() -> Self {
         Self {
-            body_vm: AnmVm::default(),
-            start_cap_vm: AnmVm::default(),
+            body_vm: Sprite::default(),
+            start_cap_vm: Sprite::default(),
             position: Float3::default(),
             angle: 0.0,
             start_offset: 0.0,
@@ -251,7 +251,7 @@ impl Default for Laser {
 }
 
 impl Laser {
-    /// Initial laser state produced by `EtamaController::SpawnLaserPattern`.
+    /// Initial laser state produced by `BulletManager::SpawnLaserPattern`.
     pub fn from_descriptor(descriptor: &BulletSpawnDescriptor, player_position: Float3) -> Self {
         let mut angle = descriptor.angle;
         if descriptor.aim_mode == 0 {
@@ -277,14 +277,14 @@ impl Laser {
             color: descriptor.color,
             state: u8::from(descriptor.laser_start_time == 0),
             hide_cap_during_startup: 0,
-            body_vm: AnmVm::default(),
-            start_cap_vm: AnmVm::default(),
+            body_vm: Sprite::default(),
+            start_cap_vm: Sprite::default(),
         }
     }
 }
 
 /// Side-effect requests emitted by ECL bullet/laser opcodes for the
-/// EtamaController/EnemyManager runtime.
+/// BulletManager/EnemyManager runtime.
 #[derive(Clone, Debug, PartialEq)]
 pub enum EclBulletEvent {
     SpawnBulletPattern {

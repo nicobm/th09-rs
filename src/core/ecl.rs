@@ -4,7 +4,7 @@
 
 use crate::core::unsorted::fmath::atan2_f;
 use crate::core::bullet::{BulletSpawnDescriptor, EclBulletEvent, Laser, LASER_SLOT_CAPACITY};
-use crate::core::gamemanager::GameManagerState;
+use crate::core::gamemanager::GameManager;
 use crate::core::unsorted::rng::Rng;
 use crate::core::timer::ZunTimer;
 use crate::core::unsorted::types::{Float2, Float3, PI, TWO_PI};
@@ -529,7 +529,7 @@ impl EclRuntime {
         &self,
         raw_value: i32,
         rng: &mut Rng,
-        game_manager: &GameManagerState,
+        game_manager: &GameManager,
     ) -> i32 {
         match raw_value {
             LOCAL_INT_0..=LOCAL_INT_7 => {
@@ -620,7 +620,7 @@ impl EclRuntime {
         &self,
         raw_value: f32,
         rng: &mut Rng,
-        game_manager: &GameManagerState,
+        game_manager: &GameManager,
     ) -> f32 {
         let id = raw_value as i32;
         match id {
@@ -709,7 +709,7 @@ impl EclRuntime {
     /// `Th09EclRunControl::ResolveIntLValue`.
     pub fn resolve_int_lvalue<'a>(
         &'a mut self,
-        game_manager: &'a mut GameManagerState,
+        game_manager: &'a mut GameManager,
         raw_value: &'a mut i32,
         parameter_mask: u16,
         operand_index: i32,
@@ -800,7 +800,7 @@ impl EclRuntime {
         }
     }
 
-    pub fn read_int_target(&self, game_manager: &GameManagerState, target: EclIntLvalue) -> i32 {
+    pub fn read_int_target(&self, game_manager: &GameManager, target: EclIntLvalue) -> i32 {
         match target {
             EclIntLvalue::LocalInt(i) => self.context.int_variables_1c[i],
             EclIntLvalue::EnemyInt(i) => self.int_variables[i],
@@ -819,7 +819,7 @@ impl EclRuntime {
 
     pub fn write_int_target(
         &mut self,
-        game_manager: &mut GameManagerState,
+        game_manager: &mut GameManager,
         target: EclIntLvalue,
         value: i32,
     ) {
@@ -950,7 +950,7 @@ impl EclRuntime {
         slot_index: usize,
         progress: f32,
         rng: &mut Rng,
-        game_manager: &GameManagerState,
+        game_manager: &GameManager,
     ) {
         let Some(slot) = self.context.interpolation_slots.get(slot_index).copied() else {
             return;
@@ -968,7 +968,7 @@ impl EclRuntime {
         slot_index: usize,
         progress: f32,
         rng: &mut Rng,
-        game_manager: &GameManagerState,
+        game_manager: &GameManager,
     ) {
         let Some(slot) = self.context.interpolation_slots.get(slot_index).copied() else {
             return;
@@ -996,7 +996,7 @@ impl EclRuntime {
         slot_index: usize,
         progress: f32,
         rng: &mut Rng,
-        game_manager: &GameManagerState,
+        game_manager: &GameManager,
     ) {
         let Some(callback) = self
             .context
@@ -1018,12 +1018,12 @@ impl EclRuntime {
 #[allow(clippy::field_reassign_with_default)]
 mod tests {
     use super::*;
-    use crate::core::gamemanager::GameManagerState;
+    use crate::core::gamemanager::GameManager;
 
     #[test]
     fn int_and_float_operands_read_runtime_banks() {
         let mut rt = EclRuntime::default();
-        let mut gm = GameManagerState::default();
+        let mut gm = GameManager::default();
         gm.difficulty = 3;
         gm.rank_level = 7;
         rt.context.int_variables_1c[0] = 11;
@@ -1119,7 +1119,7 @@ mod tests {
     #[test]
     fn random_operands_match_rng_calls() {
         let rt = EclRuntime::default();
-        let gm = GameManagerState::default();
+        let gm = GameManager::default();
         let mut rng_a = Rng::new(123);
         let mut rng_b = Rng::new(123);
         let raw = rng_b.next_u32();
@@ -1144,7 +1144,7 @@ mod tests {
     #[test]
     fn lvalue_resolvers_guard_masks_and_write_all_banks() {
         let mut rt = EclRuntime::default();
-        let mut gm = GameManagerState::default();
+        let mut gm = GameManager::default();
         let mut raw = 123;
         *rt.resolve_int_lvalue(&mut gm, &mut raw, 0, 0) = 456;
         assert_eq!(raw, 456);
@@ -1209,7 +1209,7 @@ mod tests {
     #[test]
     fn interpolation_callbacks_update_destination_variable() {
         let mut rt = EclRuntime::default();
-        let gm = GameManagerState::default();
+        let gm = GameManager::default();
         let mut rng = Rng::new(1);
         rt.context.float_variables_3c[0] = 2.0;
         rt.context.float_variables_3c[1] = 10.0;

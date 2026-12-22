@@ -1,9 +1,9 @@
-//! Per-side `CardAttack` state, callback-row dispatch and presentation VM
+//! Per-side `SpellCard` state, callback-row dispatch and presentation VM
 //! updates. Host-side enemy spawn, background transition, front HUD and audio
-//! effects are emitted as typed [`CardAttackEvent`] values.
+//! effects are emitted as typed [`SpellCardEvent`] values.
 
-use crate::core::sprite::AnmVm;
-use crate::core::gamemanager::GameManagerState;
+use crate::core::sprite::Sprite;
+use crate::core::gamemanager::GameManager;
 use crate::core::player::{PlayerRenderOrigin, PlayerState};
 use crate::core::timer::ZunTimer;
 use crate::core::unsorted::types::Float3;
@@ -16,13 +16,13 @@ pub const SOUND_CAT_LOUD: i32 = 53;
 pub const CARD_ATTACK_PRESENTATION_COLOR: u32 = 0x00FF_FFFE;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CardAttackVmTarget {
+pub enum SpellCardVmTarget {
     Main(usize),
     Secondary(usize),
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub enum CardAttackEvent {
+pub enum SpellCardEvent {
     SpawnFromCardAttack {
         side: usize,
         subroutine: i32,
@@ -33,29 +33,29 @@ pub enum CardAttackEvent {
         mirror_movement_x: i32,
     },
     SetAndExecutePresentationScript {
-        target: CardAttackVmTarget,
+        target: SpellCardVmTarget,
         script: i32,
     },
     SetMainScript {
         side: usize,
-        target: CardAttackVmTarget,
+        target: SpellCardVmTarget,
         script: i32,
     },
     SetPresentationSprite {
-        target: CardAttackVmTarget,
+        target: SpellCardVmTarget,
         sprite: i32,
     },
     SetTextSprite {
-        target: CardAttackVmTarget,
+        target: SpellCardVmTarget,
         sprite: i32,
     },
     DrawCenteredText {
-        target: CardAttackVmTarget,
+        target: SpellCardVmTarget,
         color: u32,
         text: SjisString,
     },
     ExecuteMainVmScript {
-        target: CardAttackVmTarget,
+        target: SpellCardVmTarget,
     },
     PlaySound {
         id: i32,
@@ -85,13 +85,13 @@ pub enum CardAttackEvent {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct CardAttack {
+pub struct SpellCard {
     pub side_index: usize,
     pub timer98: ZunTimer,
     pub primary_presentation_counter_a4: i32,
     pub secondary_presentation_counter_a8: i32,
-    pub main_vms: [AnmVm; 2],
-    pub secondary_vms: [AnmVm; 5],
+    pub main_vms: [Sprite; 2],
+    pub secondary_vms: [Sprite; 5],
     pub primary_row: usize,
     pub primary_class: i32,
     pub primary_value: i32,
@@ -109,18 +109,18 @@ pub struct CardAttack {
     pub text18: SjisString,
     pub pending_centered_text: Option<(u32, SjisString)>,
     pub resource_ready: bool,
-    pub events: Vec<CardAttackEvent>,
+    pub events: Vec<SpellCardEvent>,
 }
 
-impl CardAttack {
+impl SpellCard {
     pub fn new(side_index: usize) -> Self {
         Self {
             side_index,
             timer98: ZunTimer::new(),
             primary_presentation_counter_a4: 0,
             secondary_presentation_counter_a8: 0,
-            main_vms: [AnmVm::default(), AnmVm::default()],
-            secondary_vms: std::array::from_fn(|_| AnmVm::default()),
+            main_vms: [Sprite::default(), Sprite::default()],
+            secondary_vms: std::array::from_fn(|_| Sprite::default()),
             primary_row: 0,
             primary_class: 0,
             primary_value: 0,
@@ -142,7 +142,7 @@ impl CardAttack {
         }
     }
 
-    /// `CardAttack::RefreshResource`.
+    /// `SpellCard::RefreshResource`.
     pub fn refresh_resource(&mut self) {
         self.resource_ready = true;
     }
@@ -154,7 +154,7 @@ impl CardAttack {
         } else {
             self.extra_1360_active = false;
         }
-        self.events.push(CardAttackEvent::EndCallback {
+        self.events.push(SpellCardEvent::EndCallback {
             side: self.side_index,
             secondary,
             frees_1364,
@@ -173,7 +173,7 @@ impl CardAttack {
         } else {
             self.extra_1360_active = true;
         }
-        self.events.push(CardAttackEvent::SpawnFromCardAttack {
+        self.events.push(SpellCardEvent::SpawnFromCardAttack {
             side: self.side_index,
             subroutine,
             position: Float3::default(),
@@ -184,9 +184,9 @@ impl CardAttack {
         });
     }
 
-    /// `CardAttack::StartAttack`.
+    /// `SpellCard::StartAttack`.
     #[allow(clippy::too_many_arguments)]
-    pub fn start_attack(
+    pub fn start(
         &mut self,
         callback_row: usize,
         attack_class: i32,
@@ -194,7 +194,7 @@ impl CardAttack {
         text: SjisString,
         side_player: &mut PlayerState,
         other_player: &mut PlayerState,
-        game_manager: &mut GameManagerState,
+        game_manager: &mut GameManager,
         side_has_category3: bool,
         other_has_category3: bool,
     ) {
@@ -210,7 +210,7 @@ impl CardAttack {
                 return;
             }
             if other_has_category3 {
-                self.events.push(CardAttackEvent::ForceKillOpponentCategory3 {
+                self.events.push(SpellCardEvent::ForceKillOpponentCategory3 {
                     side: 1usize.saturating_sub(self.side_index),
                 });
                 other_player.header.state94 =
@@ -238,7 +238,7 @@ impl CardAttack {
             if side_player.header.state80 < 16 {
                 side_player.header.state80 = side_player.header.state80.wrapping_add(1);
             }
-            self.events.push(CardAttackEvent::PlaySound {
+            self.events.push(SpellCardEvent::PlaySound {
                 id: SOUND_CAT_LOUD,
                 pan: 0,
             });
@@ -262,7 +262,7 @@ impl CardAttack {
             if other_player.header.state7c < 16 {
                 other_player.header.state7c = other_player.header.state7c.wrapping_add(1);
             }
-            self.events.push(CardAttackEvent::PlaySound {
+            self.events.push(SpellCardEvent::PlaySound {
                 id: SOUND_CAT,
                 pan: 0,
             });
@@ -270,55 +270,55 @@ impl CardAttack {
 
         for (index, script) in (30..=34).enumerate() {
             self.events
-                .push(CardAttackEvent::SetAndExecutePresentationScript {
-                    target: CardAttackVmTarget::Secondary(index),
+                .push(SpellCardEvent::SetAndExecutePresentationScript {
+                    target: SpellCardVmTarget::Secondary(index),
                     script,
                 });
         }
-        self.events.push(CardAttackEvent::SetPresentationSprite {
-            target: CardAttackVmTarget::Secondary(3),
+        self.events.push(SpellCardEvent::SetPresentationSprite {
+            target: SpellCardVmTarget::Secondary(3),
             sprite: display_value / 10 + 25,
         });
-        self.events.push(CardAttackEvent::SetPresentationSprite {
-            target: CardAttackVmTarget::Secondary(4),
+        self.events.push(SpellCardEvent::SetPresentationSprite {
+            target: SpellCardVmTarget::Secondary(4),
             sprite: display_value % 10 + 25,
         });
-        self.events.push(CardAttackEvent::SetPresentationSprite {
-            target: CardAttackVmTarget::Secondary(2),
+        self.events.push(SpellCardEvent::SetPresentationSprite {
+            target: SpellCardVmTarget::Secondary(2),
             sprite: attack_class + 21,
         });
         game_manager.transition_bits |= 1u32 << self.side_index;
         self.timer98.set_current(0);
         let other_side = 1usize.saturating_sub(self.side_index);
-        self.events.push(CardAttackEvent::SetBackgroundTransition {
+        self.events.push(SpellCardEvent::SetBackgroundTransition {
             side: self.side_index,
             mode: 1,
             frames: 30,
         });
-        self.events.push(CardAttackEvent::SetBackgroundTransition {
+        self.events.push(SpellCardEvent::SetBackgroundTransition {
             side: other_side,
             mode: 2,
             frames: 30,
         });
         let base = other_player.table_values[0];
         if self.side_index == 1 {
-            self.events.push(CardAttackEvent::ExecuteFrontAuxScript {
+            self.events.push(SpellCardEvent::ExecuteFrontAuxScript {
                 side: other_side,
                 vm_index: 0,
                 script: base,
             });
-            self.events.push(CardAttackEvent::ExecuteFrontAuxScript {
+            self.events.push(SpellCardEvent::ExecuteFrontAuxScript {
                 side: other_side,
                 vm_index: 1,
                 script: base.wrapping_add(1),
             });
         } else {
-            self.events.push(CardAttackEvent::ExecuteFrontAuxScript {
+            self.events.push(SpellCardEvent::ExecuteFrontAuxScript {
                 side: other_side,
                 vm_index: 0,
                 script: base.wrapping_add(2),
             });
-            self.events.push(CardAttackEvent::ExecuteFrontAuxScript {
+            self.events.push(SpellCardEvent::ExecuteFrontAuxScript {
                 side: other_side,
                 vm_index: 1,
                 script: base.wrapping_add(3),
@@ -328,27 +328,27 @@ impl CardAttack {
 
     fn emit_presentation_text(&mut self) {
         self.events
-            .push(CardAttackEvent::SetAndExecutePresentationScript {
-                target: CardAttackVmTarget::Main(0),
+            .push(SpellCardEvent::SetAndExecutePresentationScript {
+                target: SpellCardVmTarget::Main(0),
                 script: self.side_index as i32 + 18,
             });
-        self.events.push(CardAttackEvent::SetTextSprite {
-            target: CardAttackVmTarget::Main(1),
+        self.events.push(SpellCardEvent::SetTextSprite {
+            target: SpellCardVmTarget::Main(1),
             sprite: self.side_index as i32 + 4,
         });
         self.main_vms[1].scale.x = 1.0;
         self.main_vms[1].scale.y = 1.0;
-        self.events.push(CardAttackEvent::DrawCenteredText {
-            target: CardAttackVmTarget::Main(1),
+        self.events.push(SpellCardEvent::DrawCenteredText {
+            target: SpellCardVmTarget::Main(1),
             color: CARD_ATTACK_PRESENTATION_COLOR,
             text: self.text18.clone(),
         });
     }
 
-    /// `CardAttack::OnUpdate`.
-    pub fn update(
+    /// `SpellCard::OnUpdate`.
+    pub fn on_update(
         &mut self,
-        game_manager: &mut GameManagerState,
+        game_manager: &mut GameManager,
         side_has_category3: bool,
         framerate_multiplier: f32,
     ) -> i32 {
@@ -395,37 +395,37 @@ impl CardAttack {
                 self.secondary_update_active = false;
                 self.secondary_draw_active = false;
                 self.secondary_end_active = false;
-                self.events.push(CardAttackEvent::PlaySound {
+                self.events.push(SpellCardEvent::PlaySound {
                     id: SOUND_BULLET_0_LOUD,
                     pan: 0,
                 });
                 self.events
-                    .push(CardAttackEvent::ClearSpellBackgroundState {
+                    .push(SpellCardEvent::ClearSpellBackgroundState {
                         side: self.side_index,
                     });
             }
         }
-        self.events.push(CardAttackEvent::ExecuteMainVmScript {
-            target: CardAttackVmTarget::Main(0),
+        self.events.push(SpellCardEvent::ExecuteMainVmScript {
+            target: SpellCardVmTarget::Main(0),
         });
         for index in 0..5 {
-            self.events.push(CardAttackEvent::ExecuteMainVmScript {
-                target: CardAttackVmTarget::Secondary(index),
+            self.events.push(SpellCardEvent::ExecuteMainVmScript {
+                target: SpellCardVmTarget::Secondary(index),
             });
         }
         self.timer98.tick(framerate_multiplier);
         1
     }
 
-    pub fn vm_mut(&mut self, target: CardAttackVmTarget) -> Option<&mut AnmVm> {
+    pub fn vm_mut(&mut self, target: SpellCardVmTarget) -> Option<&mut Sprite> {
         match target {
-            CardAttackVmTarget::Main(index) => self.main_vms.get_mut(index),
-            CardAttackVmTarget::Secondary(index) => self.secondary_vms.get_mut(index),
+            SpellCardVmTarget::Main(index) => self.main_vms.get_mut(index),
+            SpellCardVmTarget::Secondary(index) => self.secondary_vms.get_mut(index),
         }
     }
 
     /// Prepare main/secondary presentation VM transforms for the draw pass.
-    pub fn prepare_draw(&mut self, game_manager: &GameManagerState, origin: PlayerRenderOrigin) {
+    pub fn on_draw(&mut self, game_manager: &GameManager, origin: PlayerRenderOrigin) {
         if self.main_vms[0].flags & 2 != 0 {
             let main_pos2 = self.main_vms[0].pos2;
             let color = self.main_vms[0].color1;
@@ -452,7 +452,7 @@ impl CardAttack {
         }
     }
 
-    /// `CardAttack::Destroy` callback cleanup.
+    /// `SpellCard::Destroy` callback cleanup.
     pub fn destroy(&mut self) {
         if self.primary_end_active {
             self.run_end_callback(self.primary_row, false);
@@ -473,8 +473,8 @@ impl CardAttack {
 mod tests {
     use super::*;
 
-    fn players() -> (PlayerState, PlayerState, GameManagerState) {
-        let gm = GameManagerState::default();
+    fn players() -> (PlayerState, PlayerState, GameManager) {
+        let gm = GameManager::default();
         let side = PlayerState::new(0, 0, 0);
         let other = PlayerState::new(1, 0, 0);
         (side, other, gm)
@@ -486,8 +486,8 @@ mod tests {
         gm.ex_gauge_bonus = 700;
         other.table_values[0] = 10;
         other.header.state7c = 3;
-        let mut attack = CardAttack::new(0);
-        attack.start_attack(
+        let mut attack = SpellCard::new(0);
+        attack.start(
             1,
             0,
             0,
@@ -510,7 +510,7 @@ mod tests {
         assert!(!attack.extra_1364_active);
         assert!(attack.events.iter().any(|e| matches!(
             e,
-            CardAttackEvent::SpawnFromCardAttack {
+            SpellCardEvent::SpawnFromCardAttack {
                 side: 0,
                 subroutine: 1,
                 life: 30,
@@ -519,49 +519,49 @@ mod tests {
                 ..
             }
         )));
-        assert!(attack.events.contains(&CardAttackEvent::PlaySound {
+        assert!(attack.events.contains(&SpellCardEvent::PlaySound {
             id: SOUND_CAT,
             pan: 0
         }));
-        assert!(attack.events.contains(&CardAttackEvent::SetPresentationSprite {
-            target: CardAttackVmTarget::Secondary(2),
+        assert!(attack.events.contains(&SpellCardEvent::SetPresentationSprite {
+            target: SpellCardVmTarget::Secondary(2),
             sprite: 21,
         }));
-        assert!(attack.events.contains(&CardAttackEvent::SetBackgroundTransition {
+        assert!(attack.events.contains(&SpellCardEvent::SetBackgroundTransition {
             side: 0,
             mode: 1,
             frames: 30,
         }));
-        assert!(attack.events.contains(&CardAttackEvent::SetBackgroundTransition {
+        assert!(attack.events.contains(&SpellCardEvent::SetBackgroundTransition {
             side: 1,
             mode: 2,
             frames: 30,
         }));
-        assert!(attack.events.contains(&CardAttackEvent::ExecuteFrontAuxScript {
+        assert!(attack.events.contains(&SpellCardEvent::ExecuteFrontAuxScript {
             side: 1,
             vm_index: 1,
             script: 13,
         }));
 
         attack.events.clear();
-        attack.update(&mut gm, false, 1.0);
+        attack.on_update(&mut gm, false, 1.0);
         assert_eq!(attack.primary_presentation_counter_a4, 1);
         assert!(attack.events.iter().any(|e| matches!(
             e,
-            CardAttackEvent::ExecuteMainVmScript {
-                target: CardAttackVmTarget::Main(0)
+            SpellCardEvent::ExecuteMainVmScript {
+                target: SpellCardVmTarget::Main(0)
             }
         )));
         // timer98 becomes 1; still active; then jump past 192 and finish.
         attack.timer98.set_current(193);
         attack.events.clear();
-        attack.update(&mut gm, false, 1.0);
+        attack.on_update(&mut gm, false, 1.0);
         assert!(!attack.primary_update_active);
         assert!(!attack.primary_end_active);
         assert!(!attack.extra_1360_active);
         assert!(attack.events.iter().any(|e| matches!(
             e,
-            CardAttackEvent::EndCallback {
+            SpellCardEvent::EndCallback {
                 secondary: false,
                 frees_1364: false,
                 ..
@@ -575,8 +575,8 @@ mod tests {
         other.table_values[0] = 2;
         other.header.state80 = 1;
         side.header.state80 = 1;
-        let mut attack = CardAttack::new(1);
-        attack.start_attack(
+        let mut attack = SpellCard::new(1);
+        attack.start(
             2,
             2,
             0,
@@ -591,7 +591,7 @@ mod tests {
         assert_eq!(gm.ex_gauge_bonus, 0);
         assert_eq!(other.header.state80, 1);
 
-        attack.start_attack(
+        attack.start(
             2,
             2,
             0,
@@ -610,37 +610,37 @@ mod tests {
         assert_eq!(attack.secondary_presentation_counter_a8, 1);
         assert!(attack.secondary_update_active);
         assert!(attack.extra_1364_active);
-        assert!(attack.events.contains(&CardAttackEvent::ForceKillOpponentCategory3 { side: 0 }));
-        assert!(attack.events.contains(&CardAttackEvent::PlaySound {
+        assert!(attack.events.contains(&SpellCardEvent::ForceKillOpponentCategory3 { side: 0 }));
+        assert!(attack.events.contains(&SpellCardEvent::PlaySound {
             id: SOUND_CAT_LOUD,
             pan: 0
         }));
         assert!(attack.events.iter().any(|e| matches!(
             e,
-            CardAttackEvent::ExecuteFrontAuxScript {
+            SpellCardEvent::ExecuteFrontAuxScript {
                 side: 0,
                 vm_index: 0,
                 script: 2,
             }
         )));
         attack.events.clear();
-        attack.update(&mut gm, true, 1.0);
+        attack.on_update(&mut gm, true, 1.0);
         assert!(attack.secondary_update_active);
-        attack.update(&mut gm, false, 1.0);
+        attack.on_update(&mut gm, false, 1.0);
         assert!(!attack.secondary_update_active);
         assert!(!attack.extra_1364_active);
-        assert!(attack.events.contains(&CardAttackEvent::PlaySound {
+        assert!(attack.events.contains(&SpellCardEvent::PlaySound {
             id: SOUND_BULLET_0_LOUD,
             pan: 0
         }));
-        assert!(attack.events.contains(&CardAttackEvent::ClearSpellBackgroundState { side: 1 }));
+        assert!(attack.events.contains(&SpellCardEvent::ClearSpellBackgroundState { side: 1 }));
     }
 
     #[test]
     fn presentation_text_and_draw_transform_follow_second_frame() {
         let (mut side, mut other, mut gm) = players();
-        let mut attack = CardAttack::new(0);
-        attack.start_attack(
+        let mut attack = SpellCard::new(0);
+        attack.start(
             0,
             0,
             0,
@@ -656,19 +656,19 @@ mod tests {
         attack.primary_update_active = false;
         // counter resets without emitting when no primary update; then trigger
         // the real path by re-arming with a secondary-free active attack.
-        attack.update(&mut gm, false, 1.0);
+        attack.on_update(&mut gm, false, 1.0);
         assert_eq!(attack.primary_presentation_counter_a4, 0);
-        assert!(!attack.events.iter().any(|e| matches!(e, CardAttackEvent::DrawCenteredText { .. })));
+        assert!(!attack.events.iter().any(|e| matches!(e, SpellCardEvent::DrawCenteredText { .. })));
 
-        let mut attack = CardAttack::new(0);
+        let mut attack = SpellCard::new(0);
         attack.primary_update_active = true;
         attack.primary_row = 0;
         attack.primary_presentation_counter_a4 = 2;
         attack.text18 = SjisString(b"hello".to_vec());
         attack.events.clear();
-        attack.update(&mut gm, false, 1.0);
-        assert!(attack.events.contains(&CardAttackEvent::DrawCenteredText {
-            target: CardAttackVmTarget::Main(1),
+        attack.on_update(&mut gm, false, 1.0);
+        assert!(attack.events.contains(&SpellCardEvent::DrawCenteredText {
+            target: SpellCardVmTarget::Main(1),
             color: CARD_ATTACK_PRESENTATION_COLOR,
             text: SjisString(b"hello".to_vec()),
         }));
@@ -677,7 +677,7 @@ mod tests {
         attack.secondary_vms[0].flags |= 2;
         attack.main_vms[0].pos2 = Float3::new(10.0, 20.0, 0.0);
         attack.secondary_vms[0].pos2 = Float3::new(30.0, 40.0, 0.0);
-        attack.prepare_draw(&gm, PlayerRenderOrigin::default());
+        attack.on_draw(&gm, PlayerRenderOrigin::default());
         assert_eq!(attack.main_vms[0].pos.x, 10.0 - gm.coordinate_offset_x);
         assert_eq!(attack.main_vms[1].pos.y, 30.0);
         assert_eq!(attack.secondary_vms[0].pos.y, 40.0);

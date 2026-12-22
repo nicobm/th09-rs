@@ -369,7 +369,7 @@ pub struct TextCmd {
     pub outline: i32,
 }
 
-// AnmManager's D3D render-state mirrors: blend +0x24C0 (05 §12.5), bound texture +0x24BC and texture-matrix sprite
+// SpriteEngine's D3D render-state mirrors: blend +0x24C0 (05 §12.5), bound texture +0x24BC and texture-matrix sprite
 // +0x24C8 (05 §12.8). Only draw paths read them, so they are emit state: with emit off they keep
 // their last emitted values, as on a frame-skipped frame of the original (00 §2), and are never part of the World.
 #[derive(Clone, Copy, Debug)]

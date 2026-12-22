@@ -5,7 +5,7 @@
 //! and the T9RP payload/user-section layout. File opening is injected through
 //! a caller-provided closure so `core` stays platform/filesystem-free.
 
-use crate::core::gamemanager::GameManagerState;
+use crate::core::gamemanager::GameManager;
 use crate::core::unsorted::input::{InputStates, SHARED_INPUT_INDEX};
 use crate::core::unsorted::rng::Rng;
 use crate::formats::ScoreRng;
@@ -158,7 +158,7 @@ impl ReplayManager {
     }
 
     /// `ReplayManager::BeginRecordingStage`.
-    pub fn begin_recording_stage(&mut self, gm: &GameManagerState, config: &GameConfig) {
+    pub fn begin_recording_stage(&mut self, gm: &GameManager, config: &GameConfig) {
         self.frame_counter = 0;
         self.unknown110 = 0;
         if self.replay_data.is_none() {
@@ -211,7 +211,7 @@ impl ReplayManager {
     pub fn record_input_and_fps(
         &mut self,
         inputs: &InputStates,
-        gm: &GameManagerState,
+        gm: &GameManager,
         recorded_fps: i32,
     ) -> i32 {
         let flags = gm.flags;
@@ -274,7 +274,7 @@ impl ReplayManager {
     pub fn playback_input_and_fps(
         &mut self,
         inputs: &mut InputStates,
-        gm: &GameManagerState,
+        gm: &GameManager,
         config: &GameConfig,
     ) -> i32 {
         if gm.flags & 4 != 0 && gm.flags & 0x200 == 0 {
@@ -331,7 +331,7 @@ impl ReplayManager {
     /// stage frame header, side states, configuration snapshot and RNG seed.
     pub fn begin_playback_stage(
         &mut self,
-        gm: &mut GameManagerState,
+        gm: &mut GameManager,
         config: &mut GameConfig,
         rng: &mut Rng,
         mut read_file: impl FnMut(&str) -> Option<Vec<u8>>,
@@ -413,7 +413,7 @@ impl ReplayManager {
     pub fn capture_frame_sync_state(
         &mut self,
         inputs: &mut InputStates,
-        gm: &mut GameManagerState,
+        gm: &mut GameManager,
         rng: &mut Rng,
         config: &GameConfig,
     ) -> i32 {
@@ -443,7 +443,7 @@ impl ReplayManager {
     /// gameplay calc chain on blocked playback frames except every third one.
     pub fn control_playback_frame_advance(
         &self,
-        gm: &GameManagerState,
+        gm: &GameManager,
         front_blocked: bool,
     ) -> i32 {
         if gm.flags & 4 != 0
@@ -462,7 +462,7 @@ impl ReplayManager {
         &mut self,
         replay_name: &[u8],
         date: &[u8],
-        gm: &GameManagerState,
+        gm: &GameManager,
         rng: &mut impl ScoreRng,
     ) -> Option<Vec<u8>> {
         let mut replay = self.replay_data.clone()?;
@@ -540,7 +540,7 @@ impl ReplayManager {
     pub fn dispatch_replay_stage(
         &mut self,
         replay_mode: i32,
-        gm: &mut GameManagerState,
+        gm: &mut GameManager,
         config: &mut GameConfig,
         rng: &mut Rng,
         read_file: impl FnMut(&str) -> Option<Vec<u8>>,
@@ -566,7 +566,7 @@ fn build_replay_user_section(
     replay: &Replay,
     replay_name: &[u8],
     date: &[u8],
-    gm: &GameManagerState,
+    gm: &GameManager,
 ) -> Vec<u8> {
     let mut info = Vec::new();
     let name_end = replay_name.iter().position(|&b| b == 0).unwrap_or(replay_name.len());
@@ -690,7 +690,7 @@ mod tests {
     #[test]
     fn record_round_trip_writes_streams_headers_and_user_section() {
         let config = GameConfig::initialize();
-        let mut gm = GameManagerState::default();
+        let mut gm = GameManager::default();
         gm.flags = 4;
         gm.stage_number = 2;
         gm.selected_stage = 3;
@@ -813,7 +813,7 @@ mod tests {
         let bytes = replay.encode(&mut rng);
 
         let mut manager = ReplayManager::create(1, Some("demo/test.rpy".to_owned()));
-        let mut gm = GameManagerState::default();
+        let mut gm = GameManager::default();
         gm.flags = 4;
         gm.stage_number = 2;
         gm.difficulty = 0;
@@ -869,7 +869,7 @@ mod tests {
         inputs.states[0].history_current = 0xFF;
         inputs.states[1].current_input = 2;
         inputs.states[2].current_input = 0x300;
-        let mut gm = GameManagerState::default();
+        let mut gm = GameManager::default();
         gm.replay_pause_recorded = 5;
         let mut rng = Rng::new(0x3456);
         rng.generation_count = 4;
@@ -896,7 +896,7 @@ mod tests {
     #[test]
     fn playback_control_holds_blocked_frames_except_third() {
         let mut manager = ReplayManager::new();
-        let mut gm = GameManagerState::default();
+        let mut gm = GameManager::default();
         gm.flags = 4;
         for frame in 0..3 {
             manager.frame_counter = frame;
@@ -914,7 +914,7 @@ mod tests {
     #[test]
     fn recording_rolls_links_and_playback_missing_stream_reads_zero() {
         let config = GameConfig::initialize();
-        let mut gm = GameManagerState::default();
+        let mut gm = GameManager::default();
         gm.flags = 4;
         gm.stage_number = 0;
         let mut manager = ReplayManager::create(0, None);
@@ -931,10 +931,10 @@ mod tests {
         let mut playback = ReplayManager::new();
         let mut empty = InputStates::new();
         playback.replay_data = Some(Replay::new(config.clone()));
-        let gm_play = GameManagerState {
+        let gm_play = GameManager {
             flags: 4,
             stage_number: 0,
-            ..GameManagerState::default()
+            ..GameManager::default()
         };
         playback.playback_input_and_fps(&mut empty, &gm_play, &config);
         assert_eq!(empty.states[0].history_current, 0);

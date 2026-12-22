@@ -5,7 +5,7 @@
 //! kept in the manager's camera-frame-offset and ANM frame-shake fields, which
 //! the gameplay renderer/host can consume.
 
-use crate::core::gamemanager::GameManagerState;
+use crate::core::gamemanager::GameManager;
 use crate::core::unsorted::rng::Rng;
 use crate::out::drawlist::{FULLSCREEN, Recorder, SCREEN_H, SCREEN_W};
 
@@ -218,7 +218,7 @@ impl ScreenEffectManager {
     /// Run all registered calculation callbacks for one frame, mirroring the
     /// Supervisor reset of frame offsets before the chain and the end-of-frame
     /// decrement of `g_ScreenEffectCounter`.
-    pub fn update(&mut self, gm: &GameManagerState, rng: &mut Rng) {
+    pub fn update(&mut self, gm: &GameManager, rng: &mut Rng) {
         self.outputs = ShakeOutputs::default();
         let counter = self.counter;
         let mut index = 0;
@@ -263,7 +263,7 @@ fn shake_axis_value(choice: u32, amount: f32) -> f32 {
 fn calc_effect(
     effect: &mut ScreenEffect,
     counter: i32,
-    gm: &GameManagerState,
+    gm: &GameManager,
     rng: &mut Rng,
     outputs: &mut ShakeOutputs,
 ) -> bool {
@@ -297,7 +297,7 @@ fn calc_fade_in(effect: &mut ScreenEffect) -> bool {
 }
 
 /// `ScreenEffect::CalcFadeOut`.
-fn calc_fade_out(effect: &mut ScreenEffect, counter: i32, gm: &GameManagerState) -> bool {
+fn calc_fade_out(effect: &mut ScreenEffect, counter: i32, gm: &GameManager) -> bool {
     if counter != 0 {
         return true;
     }
@@ -364,7 +364,7 @@ fn calc_arcade_pulse(effect: &mut ScreenEffect, counter: i32) -> bool {
 fn calc_shake(
     effect: &mut ScreenEffect,
     counter: i32,
-    gm: &GameManagerState,
+    gm: &GameManager,
     rng: &mut Rng,
     outputs: &mut ShakeOutputs,
 ) -> bool {
@@ -405,7 +405,7 @@ fn calc_shake(
 /// `ScreenEffect::CalcShakeEnvelope`.
 fn calc_shake_envelope(
     effect: &mut ScreenEffect,
-    gm: &GameManagerState,
+    gm: &GameManager,
     rng: &mut Rng,
     outputs: &mut ShakeOutputs,
 ) -> bool {
@@ -526,7 +526,7 @@ mod tests {
 
     #[test]
     fn fade_in_and_fade_out_progress_and_finish() {
-        let gm = GameManagerState::default();
+        let gm = GameManager::default();
         let mut rng = Rng::new(7);
         let mut manager = ScreenEffectManager::new();
         let handle = manager.register(ScreenEffectKind::FullFadeIn, 2, 0x00FF_FFFF, 0, 0, 35, 2);
@@ -558,7 +558,7 @@ mod tests {
 
     #[test]
     fn fade_hold_release_and_arcade_pulse() {
-        let gm = GameManagerState::default();
+        let gm = GameManager::default();
         let mut rng = Rng::new(1);
         let mut manager = ScreenEffectManager::new();
         let hold = manager.register(ScreenEffectKind::FullFadeHold, 4, 0x00FF_FFFF, 0, 0, 35, 2);
@@ -599,7 +599,7 @@ mod tests {
 
     #[test]
     fn shake_uses_rng_axis_choices_and_respects_gates() {
-        let mut gm = GameManagerState::default();
+        let mut gm = GameManager::default();
         let mut manager = ScreenEffectManager::new();
         let shake = manager.register(ScreenEffectKind::Shake, 4, 16, 0, 0, 35, 0);
         let mut expected_rng = Rng::new(0x1234);

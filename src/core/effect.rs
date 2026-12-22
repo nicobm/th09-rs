@@ -2,7 +2,7 @@
 //! effect templates with all initialize/update/draw callbacks, draw-group
 //! linking and vertex-buffer state.
 //!
-//! Platform-free: ANM scripts execute through `AnmManager`, player/etama
+//! Platform-free: ANM scripts execute through `SpriteEngine`, player/etama
 //! interactions update the shared state directly, enemy-spawn and low-level
 //! draw bridge requests are emitted as typed [`EffectEvent`] values.
 
@@ -10,13 +10,13 @@
 
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_3, FRAC_PI_6, FRAC_PI_8, PI};
 
-use crate::core::spriteengine::AnmManager;
-use crate::core::sprite::{AnmVm, F_DISABLE_ZWRITE};
+use crate::core::spriteengine::SpriteEngine;
+use crate::core::sprite::{Sprite, F_DISABLE_ZWRITE};
 use crate::core::bullet::BulletSpawnDescriptor;
 use crate::core::ecl::angle_to_player;
-use crate::core::bullet::manager::{ETAMA_ANM_SLOT, EtamaController};
+use crate::core::bullet::manager::{ETAMA_ANM_SLOT, BulletManager};
 use crate::core::unsorted::fmath::polar;
-use crate::core::gamemanager::GameManagerState;
+use crate::core::gamemanager::GameManager;
 use crate::core::player::{
     PlayerFrameInputs, PlayerRenderOrigin, PlayerState, SOUND_BULLET_ERASE,
     rotate_player_collision_vector,
@@ -242,7 +242,7 @@ impl EffectVertices {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Effect {
-    pub vms: Vec<AnmVm>,
+    pub vms: Vec<Sprite>,
     pub vm_count: i32,
     pub position: Float3,
     pub velocity: Float3,
@@ -385,21 +385,21 @@ pub enum EffectEvent {
 }
 
 pub struct EffectSpawnContext<'a> {
-    pub game_manager: &'a GameManagerState,
+    pub game_manager: &'a GameManager,
     pub players: &'a [PlayerState; 2],
     pub rng: &'a mut Rng,
     pub render_origin: PlayerRenderOrigin,
-    pub anm: &'a mut AnmManager,
+    pub anm: &'a mut SpriteEngine,
 }
 
 pub struct EffectUpdateContext<'a> {
-    pub game_manager: &'a GameManagerState,
+    pub game_manager: &'a GameManager,
     pub players: &'a mut [PlayerState; 2],
-    pub etamas: &'a mut [EtamaController; 2],
+    pub etamas: &'a mut [BulletManager; 2],
     pub rng: &'a mut Rng,
     pub frame_inputs: &'a PlayerFrameInputs,
     pub render_origins: [PlayerRenderOrigin; 2],
-    pub anm: &'a mut AnmManager,
+    pub anm: &'a mut SpriteEngine,
     pub enemy_reward_counts: [i32; 2],
 }
 
@@ -467,7 +467,7 @@ impl EffectManager {
         self.events.clear();
     }
 
-    pub fn added_callback(&mut self, _anm: &AnmManager) -> i32 {
+    pub fn added_callback(&mut self, _anm: &SpriteEngine) -> i32 {
         0
     }
 
@@ -547,7 +547,7 @@ impl EffectManager {
         effect.vm_count = template.vm_count;
         if template.vm_count > 0 {
             let count = template.vm_count as u32 as usize;
-            effect.vms = (0..count).map(|_| AnmVm::default()).collect();
+            effect.vms = (0..count).map(|_| Sprite::default()).collect();
             let mut script_index = template.script_index;
             for vm in &mut effect.vms {
                 let script = usize::try_from(script_index).unwrap_or(0);
@@ -819,9 +819,9 @@ impl EffectManager {
     fn draw_group(
         &mut self,
         group: usize,
-        game_manager: &GameManagerState,
+        game_manager: &GameManager,
         render_origin: PlayerRenderOrigin,
-        anm: &AnmManager,
+        anm: &SpriteEngine,
         rec: &mut Recorder,
         transform: bool,
     ) -> i32 {
@@ -877,9 +877,9 @@ impl EffectManager {
     /// `EffectManager::OnDraw`.
     pub fn draw(
         &mut self,
-        game_manager: &GameManagerState,
+        game_manager: &GameManager,
         render_origin: PlayerRenderOrigin,
-        anm: &AnmManager,
+        anm: &SpriteEngine,
         rec: &mut Recorder,
     ) -> i32 {
         self.draw_group(
@@ -895,9 +895,9 @@ impl EffectManager {
     /// `EffectManager::OnDrawShared`.
     pub fn draw_shared(
         &mut self,
-        game_manager: &GameManagerState,
+        game_manager: &GameManager,
         render_origin: PlayerRenderOrigin,
-        anm: &AnmManager,
+        anm: &SpriteEngine,
         rec: &mut Recorder,
     ) -> i32 {
         self.draw_group(
@@ -913,9 +913,9 @@ impl EffectManager {
     /// `EffectManager::DrawBulletLayerEffects`.
     pub fn draw_bullet_layer_effects(
         &mut self,
-        game_manager: &GameManagerState,
+        game_manager: &GameManager,
         render_origin: PlayerRenderOrigin,
-        anm: &AnmManager,
+        anm: &SpriteEngine,
         rec: &mut Recorder,
     ) -> i32 {
         self.draw_group(
@@ -1233,7 +1233,7 @@ fn run_initialize_callback(
 }
 
 fn initialize_horizontal_texture_strip(
-    vm: &AnmVm,
+    vm: &Sprite,
     vertices: &mut [EffectRingVertex],
     vertex_count: i32,
 ) {
@@ -1279,7 +1279,7 @@ fn initialize_horizontal_texture_strip(
 }
 
 fn initialize_vertical_texture_strip(
-    vm: &AnmVm,
+    vm: &Sprite,
     vertices: &mut [EffectRingVertex],
     vertex_count: i32,
 ) {
@@ -1712,7 +1712,7 @@ fn run_draw_callback(
     callback: EffectDrawCallback,
     effect: &mut Effect,
     effect_index: usize,
-    game_manager: &GameManagerState,
+    game_manager: &GameManager,
     render_origin: PlayerRenderOrigin,
     events: &mut Vec<EffectEvent>,
 ) {
@@ -1743,7 +1743,7 @@ fn run_draw_callback(
 
 fn transform_vertex(
     pos: Float3,
-    game_manager: &GameManagerState,
+    game_manager: &GameManager,
     render_origin: PlayerRenderOrigin,
 ) -> Float3 {
     Float3::new(
@@ -1756,7 +1756,7 @@ fn transform_vertex(
 fn draw_radial_full_fan(
     effect: &mut Effect,
     effect_index: usize,
-    game_manager: &GameManagerState,
+    game_manager: &GameManager,
     render_origin: PlayerRenderOrigin,
     events: &mut Vec<EffectEvent>,
 ) {
@@ -1802,7 +1802,7 @@ fn draw_radial_full_fan(
 fn draw_fan_aperture(
     effect: &mut Effect,
     effect_index: usize,
-    game_manager: &GameManagerState,
+    game_manager: &GameManager,
     render_origin: PlayerRenderOrigin,
     events: &mut Vec<EffectEvent>,
 ) {
@@ -1846,7 +1846,7 @@ fn draw_fan_aperture(
 fn draw_type32(
     effect: &mut Effect,
     effect_index: usize,
-    game_manager: &GameManagerState,
+    game_manager: &GameManager,
     render_origin: PlayerRenderOrigin,
     events: &mut Vec<EffectEvent>,
 ) {
@@ -1892,7 +1892,7 @@ fn draw_type32(
 fn draw_type16(
     effect: &mut Effect,
     effect_index: usize,
-    game_manager: &GameManagerState,
+    game_manager: &GameManager,
     render_origin: PlayerRenderOrigin,
     events: &mut Vec<EffectEvent>,
 ) {
@@ -1945,7 +1945,7 @@ fn draw_type16(
 fn draw_double_fan(
     effect: &mut Effect,
     effect_index: usize,
-    game_manager: &GameManagerState,
+    game_manager: &GameManager,
     render_origin: PlayerRenderOrigin,
     events: &mut Vec<EffectEvent>,
     type28: bool,
@@ -2031,7 +2031,7 @@ fn draw_double_fan(
 fn draw_type31(
     effect: &mut Effect,
     effect_index: usize,
-    game_manager: &GameManagerState,
+    game_manager: &GameManager,
     render_origin: PlayerRenderOrigin,
     events: &mut Vec<EffectEvent>,
 ) {
@@ -2083,7 +2083,7 @@ fn draw_type31(
 fn draw_type29(
     effect: &mut Effect,
     effect_index: usize,
-    game_manager: &GameManagerState,
+    game_manager: &GameManager,
     render_origin: PlayerRenderOrigin,
     events: &mut Vec<EffectEvent>,
 ) {
@@ -2171,7 +2171,7 @@ fn draw_type29(
 fn draw_ring(
     effect: &mut Effect,
     effect_index: usize,
-    game_manager: &GameManagerState,
+    game_manager: &GameManager,
     render_origin: PlayerRenderOrigin,
     events: &mut Vec<EffectEvent>,
 ) {
@@ -2294,7 +2294,7 @@ fn draw_ring(
 fn draw_strip27(
     effect: &mut Effect,
     effect_index: usize,
-    game_manager: &GameManagerState,
+    game_manager: &GameManager,
     render_origin: PlayerRenderOrigin,
     events: &mut Vec<EffectEvent>,
 ) {
@@ -2332,7 +2332,7 @@ fn draw_strip27(
 fn draw_strip36(
     effect: &mut Effect,
     effect_index: usize,
-    game_manager: &GameManagerState,
+    game_manager: &GameManager,
     render_origin: PlayerRenderOrigin,
     events: &mut Vec<EffectEvent>,
 ) {
@@ -2370,7 +2370,7 @@ fn draw_strip36(
 fn draw_type37(
     effect: &mut Effect,
     effect_index: usize,
-    game_manager: &GameManagerState,
+    game_manager: &GameManager,
     render_origin: PlayerRenderOrigin,
     events: &mut Vec<EffectEvent>,
 ) {
@@ -2419,7 +2419,7 @@ fn draw_type37(
 fn draw_type34(
     effect: &mut Effect,
     effect_index: usize,
-    game_manager: &GameManagerState,
+    game_manager: &GameManager,
     render_origin: PlayerRenderOrigin,
     events: &mut Vec<EffectEvent>,
 ) {
@@ -2506,8 +2506,8 @@ fn draw_type34(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::sprite::AnmRuntimeFile;
-    use crate::formats::anm::{Chunk, Script, Sprite};
+    use crate::core::sprite::AnmLoaded;
+    use crate::formats::anm::{Chunk, Script, Sprite as FileSprite};
     use crate::out::drawlist::Recorder;
 
     fn live_script(sprite_index: u32) -> Vec<u8> {
@@ -2524,10 +2524,10 @@ mod tests {
         bytes
     }
 
-    fn effect_test_anm() -> AnmManager {
+    fn effect_test_anm() -> SpriteEngine {
         let count = 200usize;
-        let sprites: Vec<Sprite> = (0..count)
-            .map(|index| Sprite {
+        let sprites: Vec<FileSprite> = (0..count)
+            .map(|index| FileSprite {
                 id: index as u32,
                 x: 0.0,
                 y: 0.0,
@@ -2549,8 +2549,8 @@ mod tests {
             scripts,
             has_texture: false,
         };
-        let file = AnmRuntimeFile::from_chunks("etama.anm", &[chunk]);
-        let mut anm = AnmManager::new();
+        let file = AnmLoaded::from_chunks("etama.anm", &[chunk]);
+        let mut anm = SpriteEngine::new();
         anm.install_test_file(ETAMA_ANM_SLOT, file);
         anm
     }
@@ -2559,8 +2559,8 @@ mod tests {
         [PlayerState::new(0, 0, 0), PlayerState::new(1, 0, 0)]
     }
 
-    fn make_gm() -> GameManagerState {
-        let mut gm = GameManagerState::default();
+    fn make_gm() -> GameManager {
+        let mut gm = GameManager::default();
         gm.initialize_coordinate_bounds();
         gm
     }
@@ -2572,10 +2572,10 @@ mod tests {
         position: Float3,
         count: i32,
         color: u32,
-        gm: &GameManagerState,
+        gm: &GameManager,
         players: &[PlayerState; 2],
         rng: &mut Rng,
-        anm: &mut AnmManager,
+        anm: &mut SpriteEngine,
     ) -> usize {
         let mut context = EffectSpawnContext {
             game_manager: gm,
@@ -2595,10 +2595,10 @@ mod tests {
         velocity: Float3,
         count: i32,
         color: u32,
-        gm: &GameManagerState,
+        gm: &GameManager,
         players: &[PlayerState; 2],
         rng: &mut Rng,
-        anm: &mut AnmManager,
+        anm: &mut SpriteEngine,
     ) -> usize {
         let mut context = EffectSpawnContext {
             game_manager: gm,
@@ -2613,12 +2613,12 @@ mod tests {
     #[allow(clippy::too_many_arguments)]
     fn update_mgr(
         manager: &mut EffectManager,
-        gm: &GameManagerState,
+        gm: &GameManager,
         players: &mut [PlayerState; 2],
-        etamas: &mut [EtamaController; 2],
+        etamas: &mut [BulletManager; 2],
         rng: &mut Rng,
         inputs: &PlayerFrameInputs,
-        anm: &mut AnmManager,
+        anm: &mut SpriteEngine,
         enemy_reward_counts: [i32; 2],
     ) -> i32 {
         let mut context = EffectUpdateContext {
@@ -2916,7 +2916,7 @@ mod tests {
         let mut players = make_players();
         let players_snapshot = make_players();
         let mut anm = effect_test_anm();
-        let mut etamas = [EtamaController::new(0), EtamaController::new(1)];
+        let mut etamas = [BulletManager::new(0), BulletManager::new(1)];
         let mut rng = Rng::new(3);
         assert_eq!(etamas[1].added_callback(&mut anm, &mut rng), 0);
         let inputs = PlayerFrameInputs::default();
@@ -3143,7 +3143,7 @@ mod tests {
         let mut anm = effect_test_anm();
         let mut rng = Rng::new(5);
         let mut manager = EffectManager::new(0, 6, 2);
-        let mut etamas = [EtamaController::new(0), EtamaController::new(1)];
+        let mut etamas = [BulletManager::new(0), BulletManager::new(1)];
         let inputs = PlayerFrameInputs::default();
         let slot0 = spawn_plain(&mut manager, 0, Float3::new(10.0, 20.0, 0.0), 1, 0, &gm, &players, &mut rng, &mut anm);
         let slot1 = spawn_plain(&mut manager, 0, Float3::new(30.0, 40.0, 0.0), 1, 0, &gm, &players, &mut rng, &mut anm);
@@ -3303,7 +3303,7 @@ mod tests {
         let mut rng = Rng::new(9);
         let mut manager = EffectManager::new(0, 8, 2);
         let mut rec = Recorder::new();
-        let mut etamas = [EtamaController::new(0), EtamaController::new(1)];
+        let mut etamas = [BulletManager::new(0), BulletManager::new(1)];
         let inputs = PlayerFrameInputs::default();
 
         let ring = spawn_velocity(
@@ -3489,7 +3489,7 @@ mod tests {
         let mut anm = effect_test_anm();
         let mut rng = Rng::new(11);
         let mut manager = EffectManager::new(0, 8, 2);
-        let mut etamas = [EtamaController::new(0), EtamaController::new(1)];
+        let mut etamas = [BulletManager::new(0), BulletManager::new(1)];
         let inputs = PlayerFrameInputs::default();
         let mut rec = Recorder::new();
 

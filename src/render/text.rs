@@ -1018,7 +1018,7 @@ impl TextHelper {
     }
 
     /// `TextHelper::RenderTextToTextureBold`: 2× glyph work surface for the
-    /// bold text path (`AnmManager::DrawTextInner` when fontWidth > 8).
+    /// bold text path (`SpriteEngine::DrawTextInner` when fontWidth > 8).
     #[allow(clippy::too_many_arguments)]
     pub fn render_text_to_texture_bold(
         raster: &mut Raster,

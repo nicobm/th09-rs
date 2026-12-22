@@ -5,7 +5,7 @@
 //! as a typed [`PlayerEvent`] while pure gameplay state is updated in place.
 
 mod callbacks;
-mod character;
+pub(crate) mod character;
 mod collision;
 mod lifecycle;
 mod owner;
@@ -28,9 +28,9 @@ pub use shots::PlayerShot;
 
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI};
 
-use crate::core::sprite::AnmVm;
+use crate::core::sprite::Sprite;
 use crate::core::unsorted::config::GameConfig;
-use crate::core::gamemanager::GameManagerState;
+use crate::core::gamemanager::GameManager;
 use crate::core::unsorted::input::{FOCUS, SHOT};
 use crate::core::unsorted::rng::Rng;
 use crate::core::timer::ZunTimer;
@@ -329,7 +329,7 @@ pub struct PlayerGameplayPatternState {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PlayerOption {
-    pub vm: AnmVm,
+    pub vm: Sprite,
     pub position: Float3,
     pub timer: ZunTimer,
     pub update_callback: u32,
@@ -362,7 +362,7 @@ pub struct PlayerTailState {
     pub position: Float3,
     pub velocity: Float3,
     pub active: i32,
-    pub vm: AnmVm,
+    pub vm: Sprite,
 }
 
 
@@ -447,7 +447,7 @@ pub struct PlayerState {
     pub header: PlayerHeaderState,
     pub pattern: PlayerGameplayPatternState,
     pub pattern_grid: [[i32; 10]; 12],
-    pub main_vm: AnmVm,
+    pub main_vm: Sprite,
     pub focus_effect_active: bool,
     pub secondary_effect_active: bool,
     pub state_effect_active: bool,
@@ -519,7 +519,7 @@ impl PlayerState {
                 ..PlayerGameplayPatternState::default()
             },
             pattern_grid: pattern::PLAYER_PATTERN_GRID,
-            main_vm: AnmVm::default(),
+            main_vm: Sprite::default(),
             focus_effect_active: false,
             secondary_effect_active: false,
             state_effect_active: false,
@@ -628,7 +628,7 @@ impl PlayerState {
     pub fn initialize_added(
         &mut self,
         sht: ShtFile,
-        game_manager: &mut GameManagerState,
+        game_manager: &mut GameManager,
         rng: &mut Rng,
     ) {
         let side_character_id = game_manager
@@ -672,7 +672,7 @@ impl PlayerState {
 
     /// `PlayerOwnerState::Reset`: reset owner counters, publish pending
     /// maxValue into the side score and clear timer14/value0C.
-    pub fn reset_owner_state(&mut self, game_manager: &mut GameManagerState) {
+    pub fn reset_owner_state(&mut self, game_manager: &mut GameManager) {
         self.owner_state.prepare_reset();
         self.owner_state.state = 0;
         self.owner_state.state38 = 0;
@@ -686,7 +686,7 @@ impl PlayerState {
 
     /// `Player::InitializeAddedState`: reset position, collision pool, shots,
     /// movement multipliers, history and life/difficulty state.
-    pub fn initialize_added_state(&mut self, game_manager: &mut GameManagerState, rng: &mut Rng) {
+    pub fn initialize_added_state(&mut self, game_manager: &mut GameManager, rng: &mut Rng) {
         self.position = Float3::new(-160.0, game_manager.playfield_height - 64.0, 0.49);
         self.previous_position = self.position;
         for (index, region) in self.collision_regions.iter_mut().enumerate() {
@@ -786,7 +786,7 @@ impl PlayerState {
         }
     }
 
-    fn side_character_id(&self, game_manager: &GameManagerState) -> i32 {
+    fn side_character_id(&self, game_manager: &GameManager) -> i32 {
         game_manager
             .sides
             .get(self.side_index)
@@ -833,7 +833,7 @@ impl PlayerState {
         &mut self,
         input: &crate::core::unsorted::input::ReplayInputState,
         config: &GameConfig,
-        game_manager: &GameManagerState,
+        game_manager: &GameManager,
         framerate_multiplier: f32,
     ) -> i32 {
         if self.header.state84 == 0 {
@@ -1026,7 +1026,7 @@ impl PlayerState {
         &mut self,
         input: &crate::core::unsorted::input::ReplayInputState,
         config: &GameConfig,
-        game_manager: &mut GameManagerState,
+        game_manager: &mut GameManager,
         framerate_multiplier: f32,
         opponent_has_side_category3: bool,
     ) -> i32 {
@@ -1193,7 +1193,7 @@ impl PlayerState {
     /// timers and delayed `AddScore`.
     pub fn update_owner_state(
         &mut self,
-        game_manager: &mut GameManagerState,
+        game_manager: &mut GameManager,
         framerate_multiplier: f32,
         volatile_flags: u32,
     ) {
@@ -1228,7 +1228,7 @@ impl PlayerState {
         self.events.clear();
     }
 
-    pub fn side_character_id_for_tests(&self, game_manager: &GameManagerState) -> i32 {
+    pub fn side_character_id_for_tests(&self, game_manager: &GameManager) -> i32 {
         self.side_character_id(game_manager)
     }
 
@@ -1368,7 +1368,7 @@ mod tests {
         }
     }
 
-    fn setup_player() -> (PlayerState, ShtFile, GameManagerState, Rng, GameConfig) {
+    fn setup_player() -> (PlayerState, ShtFile, GameManager, Rng, GameConfig) {
         let sht = make_sht(vec![
             vec![descriptor(
                 0,
@@ -1386,7 +1386,7 @@ mod tests {
                 },
             )],
         ]);
-        let mut gm = GameManagerState::default();
+        let mut gm = GameManager::default();
         gm.initialize_coordinate_bounds();
         gm.difficulty = 1;
         gm.side0_life_setting = 10;
@@ -1669,7 +1669,7 @@ mod tests {
             ),
         ]]);
         sht.levels[0].descriptors[2].angle = 0.0;
-        let mut gm = GameManagerState::default();
+        let mut gm = GameManager::default();
         gm.initialize_coordinate_bounds();
         gm.difficulty = 1;
         gm.side0_life_setting = 10;

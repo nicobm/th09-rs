@@ -63,7 +63,7 @@ impl NetworkHandshakePacket {
     }
 }
 
-/// `SupervisorNetworkState::LastReceivedFramePacketView` (12 bytes).
+/// `Network::LastReceivedFramePacketView` (12 bytes).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct NetworkFramePacket {
@@ -258,7 +258,7 @@ pub struct NetworkAddress {
 
 /// DirectPlay-style peer/session state.
 #[derive(Clone, Debug)]
-pub struct SupervisorNetworkState {
+pub struct Network {
     pub peer_initialized: bool,
     pub device_address: Option<NetworkAddress>,
     pub unknown00c_present: bool,
@@ -283,14 +283,14 @@ pub struct SupervisorNetworkState {
     pub connecting: bool,
 }
 
-impl Default for SupervisorNetworkState {
+impl Default for Network {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl SupervisorNetworkState {
-    /// `SupervisorNetworkState::SupervisorNetworkState`: zero all fields and
+impl Network {
+    /// `Network::Network`: zero all fields and
     /// default `syncRate = 60`.
     pub fn new() -> Self {
         Self {
@@ -335,7 +335,7 @@ impl SupervisorNetworkState {
         self.hostname[..n].copy_from_slice(&bytes[..n]);
     }
 
-    /// `SupervisorNetworkState::InitializePeer`.
+    /// `Network::InitializePeer`.
     pub fn initialize_peer(&mut self) -> i32 {
         self.peer_initialized = true;
         if self.is_service_provider_available("TCPIP") != 0 {
@@ -350,17 +350,17 @@ impl SupervisorNetworkState {
         usize::from(self.local_side == 0)
     }
 
-    /// `SupervisorNetworkState::GetRemotePeerId`.
+    /// `Network::GetRemotePeerId`.
     pub fn get_remote_peer_id(&self) -> i32 {
         self.peer_ids[self.remote_side_index()] as i32
     }
 
-    /// `SupervisorNetworkState::IsServiceProviderAvailable`.
+    /// `Network::IsServiceProviderAvailable`.
     pub fn is_service_provider_available(&self, provider: &str) -> i32 {
         i32::from(provider.eq_ignore_ascii_case("TCPIP"))
     }
 
-    /// `SupervisorNetworkState::SendPacket`: returns `DPN_OK` when a packet
+    /// `Network::SendPacket`: returns `DPN_OK` when a packet
     /// is queued, or `0` when inactive/without a peer id.
     pub fn send_packet(&mut self, packet: &[u8]) -> i32 {
         if self.active == 0 {
@@ -374,7 +374,7 @@ impl SupervisorNetworkState {
         0
     }
 
-    /// `SupervisorNetworkState::ReleaseDirectPlayResources`.
+    /// `Network::ReleaseDirectPlayResources`.
     pub fn release_direct_play_resources(&mut self) {
         self.peer_initialized = false;
         self.device_address = None;
@@ -384,7 +384,7 @@ impl SupervisorNetworkState {
         self.connecting = false;
     }
 
-    /// `SupervisorNetworkState::CreateDeviceAddress`.
+    /// `Network::CreateDeviceAddress`.
     pub fn create_device_address(&mut self) -> i32 {
         self.peer_ids = [0; 2];
         self.device_address = Some(NetworkAddress {
@@ -395,7 +395,7 @@ impl SupervisorNetworkState {
         0
     }
 
-    /// `SupervisorNetworkState::CreateHostAddress`.
+    /// `Network::CreateHostAddress`.
     pub fn create_host_address(&mut self) -> i32 {
         self.host_address = Some(NetworkAddress {
             provider: "TCPIP",
@@ -405,7 +405,7 @@ impl SupervisorNetworkState {
         0
     }
 
-    /// `SupervisorNetworkState::HostSession`.
+    /// `Network::HostSession`.
     pub fn host_session(&mut self) -> i32 {
         if !self.peer_initialized || self.device_address.is_none() {
             return NETWORK_E_FAIL;
@@ -414,7 +414,7 @@ impl SupervisorNetworkState {
         0
     }
 
-    /// `SupervisorNetworkState::ConnectSession`.
+    /// `Network::ConnectSession`.
     pub fn connect_session(&mut self) -> i32 {
         if !self.peer_initialized
             || self.device_address.is_none()
@@ -426,7 +426,7 @@ impl SupervisorNetworkState {
         NETWORK_OK
     }
 
-    /// `SupervisorNetworkState::ResetSession`: close/cancel, release
+    /// `Network::ResetSession`: close/cancel, release
     /// addresses, re-initialize the peer and clear both peer ids. The native
     /// function returns 1 on both successful and failed paths.
     pub fn reset_session(&mut self) -> i32 {
@@ -553,7 +553,7 @@ impl NetworkHost {
     /// frames for both sides and mark the network state active.
     pub fn reset_title_mode_4_supervisor(
         &mut self,
-        network: &mut SupervisorNetworkState,
+        network: &mut Network,
         now_ms: u32,
         rng_seed: u16,
     ) {
@@ -645,7 +645,7 @@ pub fn parse_network_config_value(
 }
 
 /// `PrepareTitleMode4Network`: read `IP.txt` from the working directory.
-pub fn prepare_title_mode_4_network(state: &mut SupervisorNetworkState) {
+pub fn prepare_title_mode_4_network(state: &mut Network) {
     let bytes = std::fs::read("IP.txt").ok();
     if let Some(bytes) = bytes {
         prepare_title_mode_4_network_from_bytes(state, &bytes);
@@ -655,7 +655,7 @@ pub fn prepare_title_mode_4_network(state: &mut SupervisorNetworkState) {
 }
 
 pub fn prepare_title_mode_4_network_from_bytes(
-    state: &mut SupervisorNetworkState,
+    state: &mut Network,
     bytes: &[u8],
 ) {
     state.active = 0;
@@ -766,7 +766,7 @@ mod tests {
     #[test]
     fn config_parser_handles_keys_values_whitespace_and_comments() {
         let input = b"  ; comment line\n IPAddress =\t 127.0.0.1 ; trailing\nPort= 12345\nSync = LAN\nSide = 2P\n";
-        let mut state = SupervisorNetworkState::new();
+        let mut state = Network::new();
         prepare_title_mode_4_network_from_bytes(&mut state, input);
         assert_eq!(state.active, 0);
         assert_eq!(state.hostname_str(), "127.0.0.1");
@@ -781,7 +781,7 @@ mod tests {
             ("Bad", 0, 20),
             ("Unknown", 0, 30),
         ] {
-            let mut s = SupervisorNetworkState::new();
+            let mut s = Network::new();
             prepare_title_mode_4_network_from_bytes(
                 &mut s,
                 format!("Sync = {name}\n").as_bytes(),
@@ -789,7 +789,7 @@ mod tests {
             assert_eq!((s.sync_value, s.sync_rate), (sync_value, rate), "{name}");
         }
         for (name, mode) in [("Auto", 2), ("1P", 0), ("2P", 1)] {
-            let mut s = SupervisorNetworkState::new();
+            let mut s = Network::new();
             prepare_title_mode_4_network_from_bytes(
                 &mut s,
                 format!("Side = {name}\n").as_bytes(),
@@ -797,7 +797,7 @@ mod tests {
             assert_eq!(s.join_mode, mode, "{name}");
         }
         // Missing file/key leaves the defaults.
-        let mut missing = SupervisorNetworkState::new();
+        let mut missing = Network::new();
         prepare_title_mode_4_network_from_bytes(&mut missing, b"garbage\n");
         assert_eq!(missing.hostname_str(), "");
         assert_eq!(missing.sync_rate, 30);
@@ -811,7 +811,7 @@ mod tests {
             "Port",
             &mut value,
         ));
-        let mut s = SupervisorNetworkState::new();
+        let mut s = Network::new();
         prepare_title_mode_4_network_from_bytes(&mut s, b"Port = 0x10;");
         // C++ atol("0x10") stops at 'x' and yields 0.
         assert_eq!(s.port, 0);
@@ -889,7 +889,7 @@ mod tests {
 
     #[test]
     fn session_state_send_message_and_prefill_flow() {
-        let mut state = SupervisorNetworkState::new();
+        let mut state = Network::new();
         assert_eq!(state.sync_rate, 60);
         assert_eq!(state.initialize_peer(), NETWORK_OK);
         assert!(state.peer_initialized);

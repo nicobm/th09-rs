@@ -7,14 +7,14 @@ use super::{
     PLAYER_PATTERN_CONFIGS,
 };
 use crate::core::unsorted::config::GameConfig;
-use crate::core::gamemanager::GameManagerState;
+use crate::core::gamemanager::GameManager;
 use crate::core::unsorted::input::{BOMB, ReplayInputState};
 use crate::core::unsorted::rng::Rng;
 use crate::core::unsorted::types::{D3dColor, Float3, PI};
 use crate::formats::sjis::SjisString;
 
 /// `PlayerCheckState2` 0x44AB20: shared three-byte zero-return leaf used by
-/// Player/Enemy/ExAttack/CardAttack callback tables.
+/// Player/Enemy/ExAttack/SpellCard callback tables.
 pub fn player_check_state2() -> i32 {
     0
 }
@@ -119,7 +119,7 @@ impl PlayerState {
     }
 
     /// `PlayerCheckState4`.
-    pub fn check_state4(&mut self, game_manager: &GameManagerState) -> i32 {
+    pub fn check_state4(&mut self, game_manager: &GameManager) -> i32 {
         if (self.timer303c8.current as f32) < 60.0 {
             let factor = (60.0 - self.timer303c8.current as f32) / 20.0;
             self.position += self.movement.velocity * factor;
@@ -158,7 +158,7 @@ impl PlayerState {
     /// `Player::EnterDeathState`.
     pub fn enter_death_state(
         &mut self,
-        game_manager: &mut GameManagerState,
+        game_manager: &mut GameManager,
         rng: &mut Rng,
         inputs: &PlayerFrameInputs,
     ) {
@@ -337,7 +337,7 @@ impl PlayerState {
     /// `PlayerUpdateStageC`: query collision at player and enter death state.
     pub fn update_stage_c(
         &mut self,
-        game_manager: &mut GameManagerState,
+        game_manager: &mut GameManager,
         rng: &mut Rng,
         inputs: &PlayerFrameInputs,
     ) -> bool {
@@ -357,7 +357,7 @@ impl PlayerState {
         position: Float3,
         _collision_size: Float3,
         bullet: Option<super::BulletCollisionInfo>,
-        game_manager: &mut GameManagerState,
+        game_manager: &mut GameManager,
         rng: &mut Rng,
         inputs: &PlayerFrameInputs,
     ) -> i32 {
@@ -471,7 +471,7 @@ impl PlayerState {
         position: Float3,
         collision_size: Float3,
         bullet: Option<super::BulletCollisionInfo>,
-        game_manager: &mut GameManagerState,
+        game_manager: &mut GameManager,
         rng: &mut Rng,
         inputs: &PlayerFrameInputs,
     ) -> i32 {
@@ -498,7 +498,7 @@ impl PlayerState {
         &mut self,
         input: &mut ReplayInputState,
         config: &GameConfig,
-        game_manager: &mut GameManagerState,
+        game_manager: &mut GameManager,
         rng: &mut Rng,
         inputs: &PlayerFrameInputs,
     ) -> i32 {

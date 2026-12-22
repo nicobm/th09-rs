@@ -3,7 +3,7 @@
 //!
 //! Field names follow the reconstructed `GameManager.hpp`/
 //! `GameManagerSideState.hpp` ownership without mirroring the native byte
-//! layout. The title selection flow carries a [`GameManagerState`] into
+//! layout. The title selection flow carries a [`GameManager`] into
 //! [`crate::core::gamemanager::gameplay::Gameplay`], which owns the live stage runtime.
 
 use crate::core::unsorted::rng::Rng;
@@ -21,9 +21,9 @@ pub struct GameSideRuntime {
     pub result_transition: f32,
 }
 
-/// One gameplay side (0x38-byte native `GameManagerSide`).
+/// One gameplay side (0x38-byte native `GameSide`).
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct GameManagerSide {
+pub struct GameSide {
     pub character_id: i32,
     pub previous_character_id: i32,
     pub selector: i32,
@@ -33,8 +33,8 @@ pub struct GameManagerSide {
     pub runtime: GameSideRuntime,
 }
 
-impl GameManagerSide {
-    /// `GameManagerSide::AddScore`: add two's-complement `score / 10` to the
+impl GameSide {
+    /// `GameSide::AddScore`: add two's-complement `score / 10` to the
     /// side runtime score word.
     pub fn add_score(&mut self, score: i32) {
         let quotient = (score / 10) as u32;
@@ -56,8 +56,8 @@ pub struct OpponentSelectionEntry {
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct GameManagerState {
-    pub sides: [GameManagerSide; 2],
+pub struct GameManager {
+    pub sides: [GameSide; 2],
     // Title/GameManager flag bits (+0x134); bits 1/3/8 drive title/demo flow.
     pub flags: u32,
     // GameMode: 0 Story, 1 Extra, 2 Match.
@@ -113,7 +113,7 @@ pub struct GameManagerState {
     pub value_380: i32,
 }
 
-impl GameManagerState {
+impl GameManager {
     /// `GameManagerResetView::InitializeCoordinateBounds`.
     pub fn initialize_coordinate_bounds(&mut self) {
         self.coordinate_offset_x = -144.0;
@@ -1014,7 +1014,7 @@ mod tests {
 
     #[test]
     fn reset_coordinates_modes_and_playfield_bounds() {
-        let mut gm = GameManagerState::default();
+        let mut gm = GameManager::default();
         gm.reset_for_supervisor_added();
         assert_eq!(gm.coordinate_offset_x, -144.0);
         assert_eq!(gm.playfield_width, 288.0);
@@ -1046,7 +1046,7 @@ mod tests {
 
     #[test]
     fn side_score_and_saturating_gauge_wrap_like_native() {
-        let mut side = GameManagerSide::default();
+        let mut side = GameSide::default();
         side.add_score(123);
         assert_eq!(side.runtime.score, 12);
         side.add_score(-23);
@@ -1055,7 +1055,7 @@ mod tests {
         side.add_score(100);
         assert_eq!(side.runtime.score, i32::MIN.wrapping_add(9));
 
-        let mut gm = GameManagerState::default();
+        let mut gm = GameManager::default();
         gm.ex_gauge_bonus = 10;
         gm.subtract_saturating_ex_gauge_bonus(4);
         assert_eq!(gm.ex_gauge_bonus, 6);
@@ -1089,7 +1089,7 @@ mod tests {
 
     #[test]
     fn story_opponent_selection_weights_usage_and_variant_parameter() {
-        let mut gm = GameManagerState::default();
+        let mut gm = GameManager::default();
         gm.game_mode = 0;
         gm.difficulty = 0;
         gm.stage_number = 0;
@@ -1109,7 +1109,7 @@ mod tests {
         assert_eq!(gm.stage_number, 0);
 
         // seed 2 -> roll 199, subtract 128 => selects second candidate (char 7)
-        let mut gm2 = GameManagerState::default();
+        let mut gm2 = GameManager::default();
         gm2.game_mode = 0;
         gm2.stage_number = 0;
         gm2.sides[0].character_id = 0;
@@ -1122,7 +1122,7 @@ mod tests {
         assert_eq!(gm2.sides[1].selected_parameter, 5);
 
         // Used candidate is skipped and roll wraps as signed short.
-        let mut gm3 = GameManagerState::default();
+        let mut gm3 = GameManager::default();
         gm3.game_mode = 0;
         gm3.stage_number = 0;
         gm3.sides[0].character_id = 0;
@@ -1138,7 +1138,7 @@ mod tests {
     #[test]
     fn extra_and_match_opponent_selection_modes() {
         let mut score = ScoreData::default();
-        let mut gm = GameManagerState::default();
+        let mut gm = GameManager::default();
         gm.game_mode = 1;
         gm.stage_number = 1;
         gm.difficulty = 1;
@@ -1150,7 +1150,7 @@ mod tests {
         assert_eq!(gm.sides[1].selected_parameter, 5);
 
         // Match selector >= 0 maps directly to the character entry and mode values.
-        let mut gm = GameManagerState::default();
+        let mut gm = GameManager::default();
         gm.game_mode = 2;
         gm.difficulty = 2;
         gm.selected_stage = 13;
@@ -1162,7 +1162,7 @@ mod tests {
         assert_eq!(gm.selected_entry.character04, 13);
 
         // Match selector -1 picks one of the two sides' characters by RNG.
-        let mut gm = GameManagerState::default();
+        let mut gm = GameManager::default();
         gm.game_mode = 2;
         gm.difficulty = 0;
         gm.selected_stage = -1;
@@ -1175,7 +1175,7 @@ mod tests {
         assert_eq!(gm.sides[0].selected_parameter, 10);
 
         // Match selector -2 selects the visible unlocked character row.
-        let mut gm = GameManagerState::default();
+        let mut gm = GameManager::default();
         gm.game_mode = 2;
         gm.difficulty = 4;
         gm.selected_stage = -2;
@@ -1188,7 +1188,7 @@ mod tests {
         assert_eq!(gm.value_f4, 2);
 
         // Network active exposes all rows including locked ones.
-        let mut gm = GameManagerState::default();
+        let mut gm = GameManager::default();
         gm.game_mode = 2;
         gm.selected_stage = -2;
         score.play_stats.character_unlocked[0] = [0; 16];
@@ -1199,7 +1199,7 @@ mod tests {
 
     #[test]
     fn advance_timed_state_and_cut_chain_match_native_limits() {
-        let mut gm = GameManagerState::default();
+        let mut gm = GameManager::default();
         gm.game_mode = 0;
         gm.sides[0].runtime.value00 = 5.0;
         gm.sides[0].runtime.phase = 0;
@@ -1240,7 +1240,7 @@ mod tests {
 
     #[test]
     fn setup_draw_flag1_and_deleted_state_match_native() {
-        let mut gm = GameManagerState::default();
+        let mut gm = GameManager::default();
         assert!(!gm.has_flag_bit1());
         gm.flags = 2;
         assert!(gm.has_flag_bit1());

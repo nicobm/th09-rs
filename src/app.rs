@@ -5,14 +5,14 @@
 //! audio events to the pure-Rust `oxisound-pulse` mixer.
 
 use crate::audio::audio::{Audio, AudioConfig};
-use crate::core::spriteengine::AnmManager;
+use crate::core::spriteengine::SpriteEngine;
 use crate::core::ascii::ASCII_ANM_SLOT;
 use crate::core::gamemanager::session::Session;
-use crate::core::gamemanager::GameManagerState;
+use crate::core::gamemanager::GameManager;
 use crate::core::gamemanager::gameplay::Gameplay;
 use crate::core::screeneffect::{ScreenEffectKind, ScreenEffectManager};
 use crate::core::mainmenu::{
-    RESULT_TEXT_ANM_SLOT, TEXT_ANM_SLOT, TITLE_ANM_SLOT, TitleEvent, TitleScreen,
+    RESULT_TEXT_ANM_SLOT, TEXT_ANM_SLOT, TITLE_ANM_SLOT, MainMenuEvent, MainMenu,
 };
 use crate::formats::cfg::GameConfig;
 use crate::formats::replay::Replay;
@@ -56,11 +56,11 @@ struct Running {
     fast_frames: bool,
     settings: Settings,
     wake: Option<Instant>,
-    manager: AnmManager,
-    title: TitleScreen,
+    manager: SpriteEngine,
+    title: MainMenu,
     input_script: Option<InputScript>,
     title_effects: ScreenEffectManager,
-    network: crate::core::network::SupervisorNetworkState,
+    network: crate::core::network::Network,
     network_host: crate::core::network::NetworkHost,
     window_state: GameWindow,
     window_flags: u32,
@@ -92,7 +92,7 @@ enum UserEvent {
     Failed { msg: String },
 }
 
-struct App {
+struct DesktopApp {
     shell: Shell,
     window: Option<Arc<Window>>,
     step: Option<std::pin::Pin<Box<dyn std::future::Future<Output = UserEvent>>>>,
@@ -143,7 +143,7 @@ async fn load(
     session.bgm_tracks = audio.bgm_track_count();
 
     let mut rec = Recorder::new();
-    let mut manager = AnmManager::new();
+    let mut manager = SpriteEngine::new();
     manager.setup_vertex_buffer();
     for (slot, path) in [
         (TEXT_ANM_SLOT, "text.anm"),
@@ -160,7 +160,7 @@ async fn load(
     manager
         .load_surface(0, "title/title00.png", &title_bytes, &mut rec)
         .map_err(|e| anyhow::anyhow!("load title surface: {e:#}"))?;
-    let mut title = TitleScreen::new();
+    let mut title = MainMenu::new();
     title.setup_after_anm(&mut manager, &mut session.rng);
     title.loaded_surface = Some("title/title00.png");
     match data.read("sprt/musiccmt.txt") {
@@ -215,7 +215,7 @@ async fn load(
         title,
         input_script,
         title_effects,
-        network: crate::core::network::SupervisorNetworkState::new(),
+        network: crate::core::network::Network::new(),
         network_host: crate::core::network::NetworkHost::default(),
         window_state,
         window_flags: 0,
@@ -230,7 +230,7 @@ async fn load(
     }))
 }
 
-impl ApplicationHandler<UserEvent> for App {
+impl ApplicationHandler<UserEvent> for DesktopApp {
     fn resumed(&mut self, el: &ActiveEventLoop) {
         if self.window.is_some() {
             return;
@@ -362,7 +362,7 @@ impl ApplicationHandler<UserEvent> for App {
     }
 }
 
-impl App {
+impl DesktopApp {
     fn window(&self) -> &Arc<Window> {
         self.window.as_ref().expect("window")
     }
@@ -489,7 +489,7 @@ fn frame(r: &mut Running) -> Frame {
                 inputs,
                 ..
             } = &mut r.session;
-            r.title.update(
+            r.title.on_update(
                 &mut r.manager,
                 inputs,
                 config,
@@ -502,16 +502,16 @@ fn frame(r: &mut Running) -> Frame {
         }
         for ev in events {
             match ev {
-                TitleEvent::PlaySe { id, pan } => r.audio.play_se(id, pan, None),
-                TitleEvent::PlayMusic(id) => {
+                MainMenuEvent::PlaySe { id, pan } => r.audio.play_se(id, pan, None),
+                MainMenuEvent::PlayMusic(id) => {
                     if r.session.config.music_mode == 1 {
                         r.audio.play_music_id(id);
                     } else if r.session.config.music_mode == 2 {
                         r.audio.play_midi_id(id);
                     }
                 }
-                TitleEvent::StopMusic => r.audio.stop_bgm(),
-                TitleEvent::LoadSurface(name) => match r.data.read(name) {
+                MainMenuEvent::StopMusic => r.audio.stop_bgm(),
+                MainMenuEvent::LoadSurface(name) => match r.data.read(name) {
                     Ok(bytes) => {
                         if let Err(e) = r.manager.load_surface(0, name, &bytes, &mut r.rec) {
                             log::warn!("surface {name}: {e:#}");
@@ -519,8 +519,8 @@ fn frame(r: &mut Running) -> Frame {
                     }
                     Err(e) => log::warn!("surface {name}: {e}"),
                 },
-                TitleEvent::VolumesChanged { bgm, sfx } => r.audio.set_volumes(bgm, sfx),
-                TitleEvent::FullscreenChanged(fullscreen) => {
+                MainMenuEvent::VolumesChanged { bgm, sfx } => r.audio.set_volumes(bgm, sfx),
+                MainMenuEvent::FullscreenChanged(fullscreen) => {
                     if !r.headless {
                         if is_cosmic_desktop() {
                             if !fullscreen && !r.cosmic_windowed_ready {
@@ -537,7 +537,7 @@ fn frame(r: &mut Running) -> Frame {
                         }
                     }
                 }
-                TitleEvent::PlayAudio(path) => {
+                MainMenuEvent::PlayAudio(path) => {
                     let stem = path.rsplit_once('.').map_or(path.as_str(), |(s, _)| s);
                     let base = stem.rsplit(['/', '\\']).next().unwrap_or(stem);
                     if r.session.config.music_mode == 2 {
@@ -547,29 +547,29 @@ fn frame(r: &mut Running) -> Frame {
                         r.audio.play_bgm_by_name(&wav);
                     }
                 }
-                TitleEvent::PauseMusic(paused) => r.audio.pause_bgm(paused),
-                TitleEvent::FadeOutMusic => {
+                MainMenuEvent::PauseMusic(paused) => r.audio.pause_bgm(paused),
+                MainMenuEvent::FadeOutMusic => {
                     if r.session.config.music_mode == 2 {
                         r.audio.fade_out_midi(20_000);
                     } else {
                         r.audio.fade_out_bgm(20.0);
                     }
                 }
-                TitleEvent::SaveScore(bytes) => {
+                MainMenuEvent::SaveScore(bytes) => {
                     if let Err(e) = r.data.write_save("score.dat", &bytes) {
                         log::warn!("score.dat: {e}");
                     }
                 }
-                TitleEvent::SaveReplay { path, name } => {
+                MainMenuEvent::SaveReplay { path, name } => {
                     log::warn!(
                         "replay save requested ({path}, {:?}) but replay recording runtime is pending",
                         String::from_utf8_lossy(&name)
                     );
                 }
-                TitleEvent::ReloadReplays => {
+                MainMenuEvent::ReloadReplays => {
                     r.title.set_replay_slots(load_replay_slots(&r.data.dir));
                 }
-                TitleEvent::PrepareNetwork => {
+                MainMenuEvent::PrepareNetwork => {
                     crate::core::network::prepare_title_mode_4_network(
                         &mut r.network,
                     );
@@ -582,14 +582,14 @@ fn frame(r: &mut Running) -> Frame {
                         r.session.rng.get_seed(),
                     );
                 }
-                TitleEvent::StartGame(info) => {
+                MainMenuEvent::StartGame(info) => {
                     log::info!("title requested game start: {info:?}");
                     if let Err(e) = start_gameplay(r, *info) {
                         log::error!("cannot start gameplay: {e:#}");
                         eprintln!("th09: cannot start gameplay: {e:#}");
                     }
                 }
-                TitleEvent::Quit => return Frame::Exit,
+                MainMenuEvent::Quit => return Frame::Exit,
             }
         }
         // History Update clears the live repeatOutput like the native
@@ -635,7 +635,7 @@ fn frame(r: &mut Running) -> Frame {
     if let Some(gameplay) = r.gameplay.as_mut() {
         gameplay.draw(&mut r.rec);
     } else {
-        r.title.draw(&r.manager, &r.session.score, &mut r.rec);
+        r.title.on_draw(&r.manager, &r.session.score, &mut r.rec);
         r.title_effects.draw(&mut r.rec);
     }
     if capture {
@@ -827,7 +827,7 @@ fn update_gameplay(r: &mut Running) -> GameplayStep {
     step
 }
 
-fn start_gameplay(r: &mut Running, info: GameManagerState) -> anyhow::Result<()> {
+fn start_gameplay(r: &mut Running, info: GameManager) -> anyhow::Result<()> {
     let replay_file = if info.flags & 8 != 0 && !info.selected_replay_path.is_empty() {
         let path = info.selected_replay_path.as_str();
         if path.starts_with("demo/") {
@@ -874,7 +874,7 @@ fn reset_to_title(r: &mut Running) {
     });
     r.gameplay = None;
     r.audio.pause_bgm(false);
-    r.title = TitleScreen::new();
+    r.title = MainMenu::new();
     if let Some(record) = result_record {
         r.title.set_result_score_record(record);
     }
@@ -1020,7 +1020,7 @@ pub fn run(dir: PathBuf, settings: Settings) {
     let el = EventLoop::<UserEvent>::with_user_event()
         .build()
         .expect("event loop");
-    let mut app = App {
+    let mut app = DesktopApp {
         shell: Shell::Loading,
         window: None,
         step: None,

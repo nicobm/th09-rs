@@ -1,7 +1,7 @@
 //! Enemy spawn pool and lifecycle foundation (`EnemyManager::Initialize`,
 //! `ResetForGameplayCleanup`, `SpawnEnemy`, `SpawnEnemyRecord`).
 
-use crate::core::sprite::AnmVm;
+use crate::core::sprite::Sprite;
 use crate::core::bullet::EclBulletEvent;
 use crate::core::ecl::{EclContext, EclRuntime, EclHostEvent};
 use crate::core::ecl::vm::EclTiming;
@@ -9,7 +9,7 @@ use crate::core::enemyscript::{
     EnemyScheduleRuntime, EnemyTimelineHost, EnemyTimelineSpawn,
     ENEMY_TIMELINE_INITIAL_DELAY,
 };
-use crate::core::gamemanager::GameManagerState;
+use crate::core::gamemanager::GameManager;
 use crate::core::unsorted::rng::Rng;
 use crate::core::timer::ZunTimer;
 use crate::core::unsorted::types::{Float3, PI};
@@ -61,8 +61,8 @@ fn cleanup_after_deactivation(
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Enemy {
     pub runtime: EclRuntime,
-    pub primary_vm: AnmVm,
-    pub secondary_vms: [AnmVm; 2],
+    pub primary_vm: Sprite,
+    pub secondary_vms: [Sprite; 2],
     pub sequence_index: i32,
     pub damage_flash_timer: u8,
     pub display_color: u32,
@@ -143,8 +143,8 @@ impl Enemy {
         runtime.child_ecl_blocks = std::array::from_fn(|_| None);
         runtime.host_events.clear();
 
-        self.primary_vm = AnmVm::default();
-        self.secondary_vms = [AnmVm::default(), AnmVm::default()];
+        self.primary_vm = Sprite::default();
+        self.secondary_vms = [Sprite::default(), Sprite::default()];
         self.sequence_index = 0;
         self.damage_flash_timer = 0;
         self.display_color = 0;
@@ -172,7 +172,7 @@ impl Enemy {
     /// `EnemyPostEclUpdateMovement` movement-mode integration (mode 0..3).
     pub fn update_movement_post_ecl(
         &mut self,
-        game_manager: &GameManagerState,
+        game_manager: &GameManager,
         timing: EclTiming,
     ) {
         self.runtime.update_movement_post_ecl(game_manager, timing);
@@ -276,7 +276,7 @@ impl EnemyManager {
     pub fn update_schedule(
         &mut self,
         program: &mut EclFile,
-        game_manager: &mut GameManagerState,
+        game_manager: &mut GameManager,
         rng: &mut Rng,
         timing: EclTiming,
     ) {
@@ -311,7 +311,7 @@ impl EnemyManager {
     pub fn update(
         &mut self,
         program: &mut EclFile,
-        game_manager: &mut GameManagerState,
+        game_manager: &mut GameManager,
         rng: &mut Rng,
         timing: EclTiming,
         inputs: EnemyUpdateInputs,
@@ -642,7 +642,7 @@ impl EnemyManager {
     fn spawn_common(
         &mut self,
         program: &mut EclFile,
-        game_manager: &mut GameManagerState,
+        game_manager: &mut GameManager,
         rng: &mut Rng,
         timing: EclTiming,
         spawn: &EnemyTimelineSpawn,
@@ -708,7 +708,7 @@ impl EnemyManager {
     pub fn spawn_enemy_record(
         &mut self,
         program: &mut EclFile,
-        game_manager: &mut GameManagerState,
+        game_manager: &mut GameManager,
         rng: &mut Rng,
         timing: EclTiming,
         spawn: &EnemyTimelineSpawn,
@@ -721,7 +721,7 @@ impl EnemyManager {
     pub fn spawn_enemy(
         &mut self,
         program: &mut EclFile,
-        game_manager: &mut GameManagerState,
+        game_manager: &mut GameManager,
         rng: &mut Rng,
         timing: EclTiming,
         spawn: &EnemyTimelineSpawn,
@@ -747,7 +747,7 @@ impl EnemyManager {
     pub fn consume_timeline_spawns(
         &mut self,
         program: &mut EclFile,
-        game_manager: &mut GameManagerState,
+        game_manager: &mut GameManager,
         rng: &mut Rng,
         timing: EclTiming,
         host: &mut EnemyTimelineHost,
@@ -824,8 +824,8 @@ mod tests {
         ])
     }
 
-    fn defaults() -> (GameManagerState, Rng, EclTiming) {
-        let mut gm = GameManagerState::default();
+    fn defaults() -> (GameManager, Rng, EclTiming) {
+        let mut gm = GameManager::default();
         gm.speed = 1.0;
         gm.instruction_mask = 0xff;
         (gm, Rng::new(1), EclTiming::default())

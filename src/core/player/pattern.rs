@@ -174,7 +174,7 @@ impl super::PlayerState {
     pub fn update_selector_state(
         &mut self,
         input: &mut crate::core::unsorted::input::ReplayInputState,
-        game_manager: &mut crate::core::gamemanager::GameManagerState,
+        game_manager: &mut crate::core::gamemanager::GameManager,
         rng: &mut crate::core::unsorted::rng::Rng,
         inputs: &super::PlayerFrameInputs,
     ) {

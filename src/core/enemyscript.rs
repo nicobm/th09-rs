@@ -2,7 +2,7 @@
 //! timeline instructions, spawn emission, remote-slot waits and event slots.
 
 use crate::core::ecl::vm::EclTiming;
-use crate::core::gamemanager::GameManagerState;
+use crate::core::gamemanager::GameManager;
 use crate::core::unsorted::rng::Rng;
 use crate::core::timer::ZunTimer;
 use crate::core::unsorted::types::Float3;
@@ -90,7 +90,7 @@ impl EnemyScheduleRuntime {
     fn finish(
         &mut self,
         program: &EclFile,
-        game_manager: &GameManagerState,
+        game_manager: &GameManager,
         timing: EclTiming,
     ) -> i32 {
         if let Some(offset) = self.instruction_offset
@@ -117,7 +117,7 @@ impl EnemyScheduleRuntime {
     pub fn run(
         &mut self,
         program: &EclFile,
-        game_manager: &mut GameManagerState,
+        game_manager: &mut GameManager,
         rng: &mut Rng,
         timing: EclTiming,
         host: &mut EnemyTimelineHost,
@@ -418,8 +418,8 @@ mod tests {
         EclFile::parse(data).expect("timeline ecl")
     }
 
-    fn defaults() -> (GameManagerState, Rng, EclTiming) {
-        let mut gm = GameManagerState::default();
+    fn defaults() -> (GameManager, Rng, EclTiming) {
+        let mut gm = GameManager::default();
         gm.speed = 1.0;
         gm.instruction_mask = 0xff;
         (gm, Rng::new(1), EclTiming::default())

@@ -11,3 +11,15 @@ pub const PROFILE: CharacterProfile = CharacterProfile {
     table_303fc: 41,
     table_30400: 22,
 };
+
+use crate::core::player::character::cross_focus_area;
+use crate::core::player::{PlayerRangeSource, PlayerState};
+use crate::core::unsorted::types::Float3;
+
+pub fn check_focus_area(
+    player: &PlayerState,
+    other: Float3,
+    source: &PlayerRangeSource,
+) -> bool {
+    cross_focus_area(player, other, source)
+}

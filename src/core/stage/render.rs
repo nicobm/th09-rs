@@ -4,8 +4,8 @@
 
 use std::cmp::Ordering;
 
-use crate::core::spriteengine::AnmManager;
-use crate::core::sprite::{AnmVm, F_BLEND_MASK, F_FLAG17, F_VISIBLE};
+use crate::core::spriteengine::SpriteEngine;
+use crate::core::sprite::{Sprite, F_BLEND_MASK, F_FLAG17, F_VISIBLE};
 use crate::core::stage::{CameraState, StageScriptState};
 use crate::core::gamemanager::gameplay::{PLAYFIELD_H, PLAYFIELD_W, WORLD_ANM_SLOT};
 use crate::core::player::PlayerRenderOrigin;
@@ -207,7 +207,7 @@ fn apply_fog(
     out
 }
 
-fn blend_for_vm(vm: &AnmVm) -> Blend {
+fn blend_for_vm(vm: &Sprite) -> Blend {
     if (vm.flags & F_BLEND_MASK) >> 4 == 1 {
         Blend::Add
     } else {
@@ -215,7 +215,7 @@ fn blend_for_vm(vm: &AnmVm) -> Blend {
     }
 }
 
-fn vm_color(vm: &AnmVm) -> [u8; 4] {
+fn vm_color(vm: &Sprite) -> [u8; 4] {
     if vm.flags & F_FLAG17 != 0 {
         bgra_to_rgba(vm.color2)
     } else {
@@ -223,19 +223,19 @@ fn vm_color(vm: &AnmVm) -> [u8; 4] {
     }
 }
 
-fn vm_can_draw(vm: &AnmVm, color: [u8; 4]) -> bool {
+fn vm_can_draw(vm: &Sprite, color: [u8; 4]) -> bool {
     vm.flags & F_VISIBLE != 0 && vm.flags & 2 != 0 && color[3] != 0
 }
 
 /// Per-session stage background scripts (one VM per `.std` quad) and the
 /// projected quad draw path.
 #[derive(Clone, Debug, Default)]
-pub struct StageBackground {
-    pub vms: Vec<AnmVm>,
+pub struct Stage {
+    pub vms: Vec<Sprite>,
 }
 
-impl StageBackground {
-    pub fn new(stage: &Std, anm: &mut AnmManager, rng: &mut Rng) -> Self {
+impl Stage {
+    pub fn new(stage: &Std, anm: &mut SpriteEngine, rng: &mut Rng) -> Self {
         let max_vm = stage
             .objects
             .iter()
@@ -243,7 +243,7 @@ impl StageBackground {
             .map(|quad| quad.vm)
             .max();
         let count = max_vm.map_or(0, |index| index.saturating_add(1)).max(stage.quad_count);
-        let mut vms = vec![AnmVm::default(); count];
+        let mut vms = vec![Sprite::default(); count];
         if anm.has_anm(WORLD_ANM_SLOT) {
             for object in &stage.objects {
                 for quad in &object.quads {
@@ -265,7 +265,7 @@ impl StageBackground {
         Self { vms }
     }
 
-    pub fn update(&mut self, anm: &mut AnmManager, rng: &mut Rng, speed: f32) {
+    pub fn update(&mut self, anm: &mut SpriteEngine, rng: &mut Rng, speed: f32) {
         for vm in &mut self.vms {
             if vm.script_index >= 0 && vm.ip.is_some() {
                 anm.execute_script_with_timing(vm, rng, speed, 0);
@@ -276,7 +276,7 @@ impl StageBackground {
     pub fn draw(
         &self,
         stage: &Std,
-        anm: &AnmManager,
+        anm: &SpriteEngine,
         camera: &CameraState,
         stage_script: &StageScriptState,
         origin: PlayerRenderOrigin,
@@ -368,7 +368,7 @@ impl StageBackground {
 
 #[allow(clippy::too_many_arguments)]
 fn build_sprite_draw(
-    vm: &AnmVm,
+    vm: &Sprite,
     tex: TexId,
     color: [u8; 4],
     pos: [f32; 3],
@@ -468,7 +468,7 @@ fn build_sprite_draw(
 
 #[allow(clippy::too_many_arguments)]
 fn build_ribbon_draw(
-    vm: &AnmVm,
+    vm: &Sprite,
     tex: TexId,
     color: [u8; 4],
     a: [f32; 3],

@@ -6,9 +6,9 @@
 
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_6, PI};
 
-use crate::core::sprite::AnmVm;
+use crate::core::sprite::Sprite;
 use crate::core::bullet::{BulletSpawnDescriptor, BulletTransformRecord};
-use crate::core::gamemanager::GameManagerState;
+use crate::core::gamemanager::GameManager;
 use crate::core::player::{PlayerFrameInputs, PlayerRenderOrigin, PlayerState};
 use crate::core::unsorted::rng::Rng;
 use crate::core::timer::ZunTimer;
@@ -256,14 +256,14 @@ pub enum ExAttackExtra {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct ExAttackRecord {
+pub struct ExAttack {
     pub draw_list_index: i32,
     pub opponent_side: i32,
     pub side: i32,
     pub active: bool,
     pub header_state: i32,
     pub timer: ZunTimer,
-    pub vms: Vec<AnmVm>,
+    pub vms: Vec<Sprite>,
     pub position: Float3,
     pub parameter: i32,
     pub rotation: f32,
@@ -273,7 +273,7 @@ pub struct ExAttackRecord {
     pub extra: Option<ExAttackExtra>,
 }
 
-impl Default for ExAttackRecord {
+impl Default for ExAttack {
     fn default() -> Self {
         Self {
             draw_list_index: 0,
@@ -337,15 +337,15 @@ pub enum ExAttackEvent {
     },
 }
 
-pub struct ExAttackContext<'a> {
-    pub game_manager: &'a mut GameManagerState,
+pub struct ExAttackManagerContext<'a> {
+    pub game_manager: &'a mut GameManager,
     pub players: &'a mut [PlayerState; 2],
     pub rng: &'a mut Rng,
     pub frame_inputs: &'a PlayerFrameInputs,
     pub render_origins: [PlayerRenderOrigin; 2],
 }
 
-impl ExAttackContext<'_> {
+impl ExAttackManagerContext<'_> {
     fn transform_x(&self, side: i32, value: f32) -> f32 {
         let origin = self
             .render_origins
@@ -413,35 +413,35 @@ impl ExAttackContext<'_> {
     }
 }
 
-pub struct ExAttackController {
+pub struct ExAttackManager {
     pub side_limits: [i32; 2],
     pub active_counts: [i32; 2],
-    pub records: Vec<ExAttackRecord>,
+    pub records: Vec<ExAttack>,
     pub draw_lists: [Vec<usize>; 3],
     pub events: Vec<ExAttackEvent>,
 }
 
-impl Default for ExAttackController {
+impl Default for ExAttackManager {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl ExAttackController {
+impl ExAttackManager {
     pub fn new() -> Self {
         Self {
             side_limits: [0, 0],
             active_counts: [0, 0],
             records: (0..=EX_ATTACK_RECORD_CAPACITY)
-                .map(|_| ExAttackRecord::default())
+                .map(|_| ExAttack::default())
                 .collect(),
             draw_lists: [Vec::new(), Vec::new(), Vec::new()],
             events: Vec::new(),
         }
     }
 
-    /// `ExAttackController::AddedCallback`.
-    pub fn added_callback(&mut self, game_manager: &GameManagerState) {
+    /// `ExAttackManager::AddedCallback`.
+    pub fn added_callback(&mut self, game_manager: &GameManager) {
         for (side, limit) in self.side_limits.iter_mut().enumerate() {
             let selector = usize::try_from(
                 game_manager
@@ -462,11 +462,11 @@ impl ExAttackController {
                 .wrapping_mul(game_manager.difficulty)
                 .wrapping_add(base);
         }
-        self.release_all();
+        self.reset();
     }
 
-    /// `ExAttackController::Release`/`ResetExAttackRecords`.
-    pub fn release_all(&mut self) {
+    /// `ExAttackManager::Release`/`ResetExAttackRecords`.
+    pub fn reset(&mut self) {
         let mut index = 0usize;
         while index < EX_ATTACK_RECORD_CAPACITY {
             if self.records[index].active {
@@ -477,7 +477,7 @@ impl ExAttackController {
                         type_id,
                     });
                 }
-                self.records[index] = ExAttackRecord::default();
+                self.records[index] = ExAttack::default();
             }
             index += 1;
         }
@@ -514,7 +514,7 @@ impl ExAttackController {
         EX_ATTACK_SENTINEL_INDEX
     }
 
-    /// `ExAttackController::Spawn` for all 27 templates.
+    /// `ExAttackManager::Spawn` for all 27 templates.
     pub fn spawn(
         &mut self,
         type_id: i32,
@@ -522,7 +522,7 @@ impl ExAttackController {
         side: i32,
         parameter: i32,
         parameter_record: Option<usize>,
-        context: &mut ExAttackContext<'_>,
+        context: &mut ExAttackManagerContext<'_>,
     ) -> usize {
         self.spawn_parameterized(type_id, position, side, parameter, parameter_record, None, context)
     }
@@ -536,7 +536,7 @@ impl ExAttackController {
         parameter: i32,
         parameter_record: Option<usize>,
         parameter_vector: Option<Float3>,
-        context: &mut ExAttackContext<'_>,
+        context: &mut ExAttackManagerContext<'_>,
     ) -> usize {
         if !(0..=26).contains(&type_id) {
             return EX_ATTACK_SENTINEL_INDEX;
@@ -545,7 +545,7 @@ impl ExAttackController {
         if index >= EX_ATTACK_RECORD_CAPACITY {
             return index;
         }
-        self.records[index] = ExAttackRecord {
+        self.records[index] = ExAttack {
             active: true,
             position,
             side,
@@ -554,7 +554,7 @@ impl ExAttackController {
             parameter_record,
             parameter_vector,
             type_id,
-            ..ExAttackRecord::default()
+            ..ExAttack::default()
         };
         let failed = match type_id {
             0 => self.init_type0(index, context),
@@ -591,9 +591,9 @@ impl ExAttackController {
         index
     }
 
-    fn spawn_common_effect_vm(&mut self, record_index: usize, context: &mut ExAttackContext<'_>) {
+    fn spawn_common_effect_vm(&mut self, record_index: usize, context: &mut ExAttackManagerContext<'_>) {
         let side = self.records[record_index].side;
-        self.records[record_index].vms = vec![AnmVm::default()];
+        self.records[record_index].vms = vec![Sprite::default()];
         self.events.push(ExAttackEvent::ExecuteEffectAnmScript {
             side: side as usize,
             vm_count: 1,
@@ -605,7 +605,7 @@ impl ExAttackController {
     fn init_type_a(
         &mut self,
         index: usize,
-        context: &mut ExAttackContext<'_>,
+        context: &mut ExAttackManagerContext<'_>,
         timer: i32,
         mode: u8,
     ) -> bool {
@@ -717,10 +717,10 @@ impl ExAttackController {
         false
     }
 
-    fn init_type0(&mut self, index: usize, context: &mut ExAttackContext<'_>) -> bool {
+    fn init_type0(&mut self, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
         self.init_type_a(index, context, 0, 0)
     }
-    fn init_type1(&mut self, index: usize, context: &mut ExAttackContext<'_>) -> bool {
+    fn init_type1(&mut self, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
         // Preserve the source's type-local point1C transform receiver.
         self.spawn_common_effect_vm(index, context);
         let side = self.records[index].side;
@@ -756,18 +756,18 @@ impl ExAttackController {
         self.records[index].extra = Some(ExAttackExtra::Common(extra));
         false
     }
-    fn init_type2(&mut self, index: usize, context: &mut ExAttackContext<'_>) -> bool {
+    fn init_type2(&mut self, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
         self.init_type_a(index, context, 0, 2)
     }
-    fn init_type13(&mut self, index: usize, context: &mut ExAttackContext<'_>) -> bool {
+    fn init_type13(&mut self, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
         self.init_type_a(index, context, 0, 3)
     }
 
-    fn init_type3(&mut self, index: usize, context: &mut ExAttackContext<'_>) -> bool {
+    fn init_type3(&mut self, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
         let side = self.records[index].side;
         let opponent = self.records[index].opponent_side;
         let record_pos = self.records[index].position;
-        self.records[index].vms = (0..5).map(|_| AnmVm::default()).collect();
+        self.records[index].vms = (0..5).map(|_| Sprite::default()).collect();
         for vm_index in 0..5 {
             self.events.push(ExAttackEvent::ExecutePlayerAnmScript {
                 side: side as usize,
@@ -804,7 +804,7 @@ impl ExAttackController {
         false
     }
 
-    fn init_type4(&mut self, index: usize, context: &mut ExAttackContext<'_>) -> bool {
+    fn init_type4(&mut self, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
         let side = self.records[index].side;
         let opponent = self.records[index].opponent_side;
         let parameter_record = self.records[index].parameter_record;
@@ -828,7 +828,7 @@ impl ExAttackController {
         };
         self.records[index].rotation = rotation;
         let _ = source_state;
-        self.records[index].vms = (0..5).map(|_| AnmVm::default()).collect();
+        self.records[index].vms = (0..5).map(|_| Sprite::default()).collect();
         for vm_index in 0..5 {
             self.events.push(ExAttackEvent::ExecutePlayerAnmScript {
                 side: side as usize,
@@ -845,7 +845,7 @@ impl ExAttackController {
         false
     }
 
-    fn init_type5(&mut self, index: usize, context: &mut ExAttackContext<'_>) -> bool {
+    fn init_type5(&mut self, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
         self.spawn_common_effect_vm(index, context);
         let side = self.records[index].side;
         let opponent = self.records[index].opponent_side;
@@ -881,7 +881,7 @@ impl ExAttackController {
         false
     }
 
-    fn init_type10(&mut self, index: usize, context: &mut ExAttackContext<'_>) -> bool {
+    fn init_type10(&mut self, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
         self.spawn_common_effect_vm(index, context);
         let side = self.records[index].side;
         let opponent = self.records[index].opponent_side;
@@ -920,7 +920,7 @@ impl ExAttackController {
     fn init_rotating(
         &mut self,
         index: usize,
-        context: &mut ExAttackContext<'_>,
+        context: &mut ExAttackManagerContext<'_>,
         variant: i32,
     ) -> bool {
         self.spawn_common_effect_vm(index, context);
@@ -1009,23 +1009,23 @@ impl ExAttackController {
         false
     }
 
-    fn init_type6(&mut self, index: usize, context: &mut ExAttackContext<'_>) -> bool {
+    fn init_type6(&mut self, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
         self.init_rotating(index, context, 6)
     }
-    fn init_type7(&mut self, index: usize, context: &mut ExAttackContext<'_>) -> bool {
+    fn init_type7(&mut self, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
         self.init_rotating(index, context, 7)
     }
-    fn init_type8(&mut self, index: usize, context: &mut ExAttackContext<'_>) -> bool {
+    fn init_type8(&mut self, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
         self.init_rotating(index, context, 8)
     }
-    fn init_type9(&mut self, index: usize, context: &mut ExAttackContext<'_>) -> bool {
+    fn init_type9(&mut self, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
         self.init_rotating(index, context, 9)
     }
-    fn init_type11_12(&mut self, index: usize, context: &mut ExAttackContext<'_>) -> bool {
+    fn init_type11_12(&mut self, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
         self.init_rotating(index, context, 11)
     }
 
-    fn init_type14(&mut self, index: usize, context: &mut ExAttackContext<'_>) -> bool {
+    fn init_type14(&mut self, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
         self.spawn_common_effect_vm(index, context);
         let side = self.records[index].side;
         let opponent = self.records[index].opponent_side;
@@ -1066,7 +1066,7 @@ impl ExAttackController {
     fn init_common_spawn(
         &mut self,
         index: usize,
-        context: &mut ExAttackContext<'_>,
+        context: &mut ExAttackManagerContext<'_>,
         spawn_y_mode: u8,
     ) -> bool {
         self.spawn_common_effect_vm(index, context);
@@ -1110,14 +1110,14 @@ impl ExAttackController {
         false
     }
 
-    fn init_type15(&mut self, index: usize, context: &mut ExAttackContext<'_>) -> bool {
+    fn init_type15(&mut self, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
         self.init_common_spawn(index, context, 1)
     }
 
     fn init_type16_23(
         &mut self,
         index: usize,
-        context: &mut ExAttackContext<'_>,
+        context: &mut ExAttackManagerContext<'_>,
         variant23: bool,
     ) -> bool {
         self.spawn_common_effect_vm(index, context);
@@ -1162,7 +1162,7 @@ impl ExAttackController {
         false
     }
 
-    fn init_type17(&mut self, index: usize, context: &mut ExAttackContext<'_>) -> bool {
+    fn init_type17(&mut self, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
         self.spawn_common_effect_vm(index, context);
         let side = self.records[index].side;
         let opponent = self.records[index].opponent_side;
@@ -1202,7 +1202,7 @@ impl ExAttackController {
     fn init_type18_24(
         &mut self,
         index: usize,
-        context: &mut ExAttackContext<'_>,
+        context: &mut ExAttackManagerContext<'_>,
         variant24: bool,
     ) -> bool {
         self.spawn_common_effect_vm(index, context);
@@ -1250,7 +1250,7 @@ impl ExAttackController {
     fn init_ring(
         &mut self,
         index: usize,
-        context: &mut ExAttackContext<'_>,
+        context: &mut ExAttackManagerContext<'_>,
         type21: bool,
     ) -> bool {
         self.spawn_common_effect_vm(index, context);
@@ -1325,14 +1325,14 @@ impl ExAttackController {
         false
     }
 
-    fn init_type19(&mut self, index: usize, context: &mut ExAttackContext<'_>) -> bool {
+    fn init_type19(&mut self, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
         self.init_ring(index, context, false)
     }
-    fn init_type21(&mut self, index: usize, context: &mut ExAttackContext<'_>) -> bool {
+    fn init_type21(&mut self, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
         self.init_ring(index, context, true)
     }
 
-    fn init_type20(&mut self, index: usize, context: &mut ExAttackContext<'_>) -> bool {
+    fn init_type20(&mut self, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
         self.spawn_common_effect_vm(index, context);
         let side = self.records[index].side;
         let opponent = self.records[index].opponent_side;
@@ -1376,7 +1376,7 @@ impl ExAttackController {
         false
     }
 
-    fn init_type22(&mut self, index: usize, context: &mut ExAttackContext<'_>) -> bool {
+    fn init_type22(&mut self, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
         self.spawn_common_effect_vm(index, context);
         let side = self.records[index].side;
         let opponent = self.records[index].opponent_side;
@@ -1414,7 +1414,7 @@ impl ExAttackController {
     fn init_type25_26(
         &mut self,
         index: usize,
-        context: &mut ExAttackContext<'_>,
+        context: &mut ExAttackManagerContext<'_>,
         variant26: bool,
     ) -> bool {
         self.init_common_spawn(index, context, if variant26 { 3 } else { 2 })
@@ -1498,9 +1498,9 @@ impl ExAttackController {
         descriptor
     }
 
-    /// `ExAttackController::OnUpdate`: update every active slot, release
+    /// `ExAttackManager::OnUpdate`: update every active slot, release
     /// finished records and rebuild draw lists/counters.
-    pub fn update(&mut self, context: &mut ExAttackContext<'_>) -> i32 {
+    pub fn on_update(&mut self, context: &mut ExAttackManagerContext<'_>) -> i32 {
         if context.game_manager.flags & 0x1800 != 0
             || context.game_manager.sides[0].flags & 1 != 0
         {
@@ -1525,7 +1525,7 @@ impl ExAttackController {
                         type_id,
                     });
                 }
-                self.records[index] = ExAttackRecord::default();
+                self.records[index] = ExAttack::default();
             } else {
                 let vms = self.records[index].vms.len();
                 for vm_index in 0..vms {
@@ -1548,7 +1548,7 @@ impl ExAttackController {
         1
     }
 
-    fn update_record(&mut self, index: usize, context: &mut ExAttackContext<'_>) -> bool {
+    fn update_record(&mut self, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
         let type_id = self.records[index].type_id;
         match type_id {
             0 | 1 => self.update_type01(index, context),
@@ -1576,7 +1576,7 @@ impl ExAttackController {
         }
     }
 
-    fn update_type01(&mut self, index: usize, context: &mut ExAttackContext<'_>) -> bool {
+    fn update_type01(&mut self, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
         let collision_size = Float3::new(24.0, 24.0, 0.0);
         let timer = self.record_timer(index);
         let opponent = self.records[index].opponent_side;
@@ -1651,7 +1651,7 @@ impl ExAttackController {
         finish
     }
 
-    fn update_type2(&mut self, index: usize, context: &mut ExAttackContext<'_>) -> bool {
+    fn update_type2(&mut self, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
         let timer = self.record_timer(index);
         let opponent = self.records[index].opponent_side;
         let Some(ExAttackExtra::Common(extra)) = self.records[index].extra.take() else {
@@ -1696,7 +1696,7 @@ impl ExAttackController {
         finish
     }
 
-    fn update_type3(&mut self, index: usize, context: &mut ExAttackContext<'_>) -> bool {
+    fn update_type3(&mut self, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
         let timer = self.record_timer(index);
         let opponent = self.records[index].opponent_side;
         let pos = self.records[index].position;
@@ -1767,7 +1767,7 @@ impl ExAttackController {
         finish
     }
 
-    fn update_type4(&mut self, index: usize, context: &mut ExAttackContext<'_>) -> bool {
+    fn update_type4(&mut self, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
         let timer = self.record_timer(index);
         let opponent = self.records[index].opponent_side;
         let position = self.records[index].position;
@@ -1835,7 +1835,7 @@ impl ExAttackController {
         finish
     }
 
-    fn update_type5(&mut self, index: usize, context: &mut ExAttackContext<'_>) -> bool {
+    fn update_type5(&mut self, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
         let timer = self.record_timer(index);
         let side = self.records[index].side;
         let opponent = self.records[index].opponent_side;
@@ -1910,7 +1910,7 @@ impl ExAttackController {
     fn update_rotating_common(
         &mut self,
         index: usize,
-        context: &mut ExAttackContext<'_>,
+        context: &mut ExAttackManagerContext<'_>,
         kind: i32,
     ) -> bool {
         let timer = self.record_timer(index);
@@ -2074,23 +2074,23 @@ impl ExAttackController {
         finish
     }
 
-    fn update_type6(&mut self, index: usize, context: &mut ExAttackContext<'_>) -> bool {
+    fn update_type6(&mut self, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
         self.update_rotating_common(index, context, 0)
     }
-    fn update_type7(&mut self, index: usize, context: &mut ExAttackContext<'_>) -> bool {
+    fn update_type7(&mut self, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
         self.update_rotating_common(index, context, 1)
     }
-    fn update_type8_9(&mut self, index: usize, context: &mut ExAttackContext<'_>) -> bool {
+    fn update_type8_9(&mut self, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
         self.update_rotating_common(index, context, 4)
     }
-    fn update_type11(&mut self, index: usize, context: &mut ExAttackContext<'_>) -> bool {
+    fn update_type11(&mut self, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
         self.update_rotating_common(index, context, 2)
     }
-    fn update_type12(&mut self, index: usize, context: &mut ExAttackContext<'_>) -> bool {
+    fn update_type12(&mut self, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
         self.update_rotating_common(index, context, 3)
     }
 
-    fn update_type13(&mut self, index: usize, context: &mut ExAttackContext<'_>) -> bool {
+    fn update_type13(&mut self, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
         let timer = self.record_timer(index);
         let side = self.records[index].side;
         let opponent = self.records[index].opponent_side;
@@ -2167,7 +2167,7 @@ impl ExAttackController {
         finish
     }
 
-    fn update_type14(&mut self, index: usize, context: &mut ExAttackContext<'_>) -> bool {
+    fn update_type14(&mut self, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
         let timer = self.record_timer(index);
         let side = self.records[index].side;
         let opponent = self.records[index].opponent_side;
@@ -2276,7 +2276,7 @@ impl ExAttackController {
         finish
     }
 
-    fn update_type15(&mut self, index: usize, context: &mut ExAttackContext<'_>) -> bool {
+    fn update_type15(&mut self, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
         let timer = self.record_timer(index);
         let side = self.records[index].side;
         let opponent = self.records[index].opponent_side;
@@ -2364,7 +2364,7 @@ impl ExAttackController {
     fn update_type16_23(
         &mut self,
         index: usize,
-        context: &mut ExAttackContext<'_>,
+        context: &mut ExAttackManagerContext<'_>,
     ) -> bool {
         let timer = self.record_timer(index);
         let side = self.records[index].side;
@@ -2450,7 +2450,7 @@ impl ExAttackController {
         finish
     }
 
-    fn update_type17(&mut self, index: usize, context: &mut ExAttackContext<'_>) -> bool {
+    fn update_type17(&mut self, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
         let timer = self.record_timer(index);
         let side = self.records[index].side;
         let opponent = self.records[index].opponent_side;
@@ -2519,7 +2519,7 @@ impl ExAttackController {
         finish
     }
 
-    fn update_type18_24(&mut self, index: usize, context: &mut ExAttackContext<'_>) -> bool {
+    fn update_type18_24(&mut self, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
         let timer = self.record_timer(index);
         let side = self.records[index].side;
         let opponent = self.records[index].opponent_side;
@@ -2640,7 +2640,7 @@ impl ExAttackController {
         finish
     }
 
-    fn update_type19(&mut self, index: usize, context: &mut ExAttackContext<'_>) -> bool {
+    fn update_type19(&mut self, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
         let timer = self.record_timer(index);
         let side = self.records[index].side;
         let opponent = self.records[index].opponent_side;
@@ -2742,7 +2742,7 @@ impl ExAttackController {
         finish
     }
 
-    fn update_type20(&mut self, index: usize, _context: &mut ExAttackContext<'_>) -> bool {
+    fn update_type20(&mut self, index: usize, _context: &mut ExAttackManagerContext<'_>) -> bool {
         let timer = self.record_timer(index);
         let opponent = self.records[index].opponent_side;
         let Some(ExAttackExtra::Type20(mut extra)) = self.records[index].extra.take() else {
@@ -2809,7 +2809,7 @@ impl ExAttackController {
         finish
     }
 
-    fn update_type21(&mut self, index: usize, _context: &mut ExAttackContext<'_>) -> bool {
+    fn update_type21(&mut self, index: usize, _context: &mut ExAttackManagerContext<'_>) -> bool {
         let timer = self.record_timer(index);
         let side = self.records[index].side;
         let opponent = self.records[index].opponent_side;
@@ -2905,7 +2905,7 @@ impl ExAttackController {
     fn update_type25_26(
         &mut self,
         index: usize,
-        context: &mut ExAttackContext<'_>,
+        context: &mut ExAttackManagerContext<'_>,
         variant26: bool,
     ) -> bool {
         let timer = self.record_timer(index);
@@ -3005,8 +3005,8 @@ impl ExAttackController {
         finish
     }
 
-    /// `ExAttackController::OnDraw0`/`OnDraw1` draw-callback preparation.
-    pub fn draw(&mut self, context: &mut ExAttackContext<'_>) {
+    /// `ExAttackManager::OnDraw0`/`OnDraw1` draw-callback preparation.
+    pub fn on_draw(&mut self, context: &mut ExAttackManagerContext<'_>) {
         for list_index in 0..3 {
             let indices = self.draw_lists[list_index].clone();
             for index in indices {
@@ -3022,7 +3022,7 @@ impl ExAttackController {
         }
     }
 
-    fn draw_type14(&mut self, index: usize, context: &mut ExAttackContext<'_>) {
+    fn draw_type14(&mut self, index: usize, context: &mut ExAttackManagerContext<'_>) {
         let side = self.records[index].side;
         let position = self.records[index].position;
         let timer = self.records[index].timer.current;
@@ -3099,7 +3099,7 @@ impl ExAttackController {
     }
 
 
-    fn draw_type19_21(&mut self, index: usize, context: &mut ExAttackContext<'_>) {
+    fn draw_type19_21(&mut self, index: usize, context: &mut ExAttackManagerContext<'_>) {
         let side = self.records[index].side;
         let alpha = self
             .records[index]
@@ -3176,8 +3176,8 @@ fn interpolate_2d(
 mod tests {
     use super::*;
 
-    fn context_parts() -> (GameManagerState, [PlayerState; 2], Rng, PlayerFrameInputs) {
-        let mut gm = GameManagerState::default();
+    fn context_parts() -> (GameManager, [PlayerState; 2], Rng, PlayerFrameInputs) {
+        let mut gm = GameManager::default();
         gm.initialize_coordinate_bounds();
         gm.sides[0].character_id = 0;
         gm.sides[1].character_id = 0;
@@ -3188,10 +3188,10 @@ mod tests {
     }
 
     fn with_context<R>(
-        context_fn: impl FnOnce(&mut ExAttackContext<'_>) -> R,
+        context_fn: impl FnOnce(&mut ExAttackManagerContext<'_>) -> R,
     ) -> R {
         let (mut gm, mut players, mut rng, inputs) = context_parts();
-        let mut context = ExAttackContext {
+        let mut context = ExAttackManagerContext {
             game_manager: &mut gm,
             players: &mut players,
             rng: &mut rng,
@@ -3203,7 +3203,7 @@ mod tests {
 
     #[test]
     fn controller_limits_reset_and_spawn_events() {
-        let mut controller = ExAttackController::new();
+        let mut controller = ExAttackManager::new();
         let (mut gm, mut players, mut rng, inputs) = context_parts();
         gm.sides[0].character_id = 0;
         gm.sides[1].character_id = 2;
@@ -3213,7 +3213,7 @@ mod tests {
             controller.side_limits,
             [EX_ATTACK_BASE_LIMIT_TABLE[0] + 3, EX_ATTACK_BASE_LIMIT_TABLE[2] + 3]
         );
-        let mut context = ExAttackContext {
+        let mut context = ExAttackManagerContext {
             game_manager: &mut gm,
             players: &mut players,
             rng: &mut rng,
@@ -3259,12 +3259,12 @@ mod tests {
     #[test]
     fn type0_lifecycle_interpolates_then_bounces_and_appends_query() {
         with_context(|context| {
-            let mut controller = ExAttackController::new();
+            let mut controller = ExAttackManager::new();
             controller.added_callback(context.game_manager);
             let index = controller.spawn(0, Float3::new(10.0, 20.0, 0.0), 0, 0, None, context);
             assert_eq!(index, 0);
             // At timer 0 the Bezier evaluates to the start point (point10).
-            controller.update(context);
+            controller.on_update(context);
             let p0 = controller.records[0].position;
             assert_eq!(controller.records[0].timer.current, 1);
             assert_eq!(controller.active_counts[0], 1);
@@ -3277,7 +3277,7 @@ mod tests {
 
             controller.events.clear();
             controller.records[0].timer.set_current(91);
-            controller.update(context);
+            controller.on_update(context);
             assert_eq!(controller.records[0].header_state, 1);
             assert_eq!(controller.records[0].timer.current, 1);
             assert!(controller.events.contains(&ExAttackEvent::ExecutePlayerAnmScript {
@@ -3295,7 +3295,7 @@ mod tests {
             }
             controller.records[0].timer.set_current(25);
             context.players[1].collision_query.clear();
-            controller.update(context);
+            controller.on_update(context);
             let pos = controller.records[0].position;
             assert!(pos.x > 144.0);
             if let Some(ExAttackExtra::Common(extra)) = controller.records[0].extra.as_ref() {
@@ -3311,7 +3311,7 @@ mod tests {
                 extra.state = 2;
             }
             controller.records[0].timer.set_current(21);
-            controller.update(context);
+            controller.on_update(context);
             assert!(!controller.records[0].active);
         });
     }
@@ -3319,14 +3319,14 @@ mod tests {
     #[test]
     fn type1_type2_type5_type13_init_and_update_events() {
         with_context(|context| {
-            let mut controller = ExAttackController::new();
+            let mut controller = ExAttackManager::new();
             controller.added_callback(context.game_manager);
             let t1 = controller.spawn(1, Float3::new(5.0, 6.0, 0.0), 0, 0, None, context);
             assert_eq!(controller.records[t1].timer.current, 90);
             let t2 = controller.spawn(2, Float3::new(5.0, 6.0, 0.0), 0, 0, None, context);
             controller.events.clear();
             controller.records[t2].timer.set_current(91);
-            controller.update(context);
+            controller.on_update(context);
             assert!(!controller.records[t2].active);
             assert!(controller.events.iter().any(|e| matches!(
                 e,
@@ -3344,7 +3344,7 @@ mod tests {
             let t5 = controller.spawn(5, Float3::new(0.0, 0.0, 0.0), 0, 0, None, context);
             controller.events.clear();
             controller.records[t5].timer.set_current(41);
-            controller.update(context);
+            controller.on_update(context);
             assert!(controller.events.contains(&ExAttackEvent::ExecutePlayerAnmScript {
                 side: 0,
                 vm_index: 0,
@@ -3356,7 +3356,7 @@ mod tests {
             }
             controller.records[t5].timer.set_current(13);
             context.players[1].collision_query.clear();
-            controller.update(context);
+            controller.on_update(context);
             assert_eq!(context.players[1].collision_query.len(), 1);
             assert_eq!(context.players[1].collision_query[0].half_size.x, 3.0);
 
@@ -3368,7 +3368,7 @@ mod tests {
             controller.records[t13].timer.set_current(22);
             controller.records[t13].timer.previous = 20;
             context.players[1].collision_query.clear();
-            controller.update(context);
+            controller.on_update(context);
             assert!(controller.events.iter().any(|e| matches!(
                 e,
                 ExAttackEvent::SpawnEffect {
@@ -3388,7 +3388,7 @@ mod tests {
     fn type3_spawns_type4_and_trails_move_and_query_player() {
         with_context(|context| {
             context.players[1].position = Float3::new(0.0, 0.0, 0.0);
-            let mut controller = ExAttackController::new();
+            let mut controller = ExAttackManager::new();
             controller.added_callback(context.game_manager);
             controller.events.clear();
             let base = controller.spawn(3, Float3::new(100.0, 100.0, 0.0), 0, 0, None, context);
@@ -3419,7 +3419,7 @@ mod tests {
             // appended to the opponent query.
             context.players[1].collision_query.clear();
             controller.records[1].timer.set_current(30);
-            controller.update(context);
+            controller.on_update(context);
             assert_eq!(context.players[1].collision_query.len(), 5);
             assert!(context.players[1]
                 .collision_query
@@ -3432,7 +3432,7 @@ mod tests {
                 base_extra.state = 1;
             }
             controller.records[1].timer.set_current(1);
-            controller.update(context);
+            controller.on_update(context);
             if let Some(ExAttackExtra::History32(sub_extra)) = controller.records[1].extra.as_ref() {
                 assert_eq!(sub_extra.state, 1);
             }
@@ -3447,7 +3447,7 @@ mod tests {
     fn rotating_type6_and_type7_emit_bullet_patterns_and_finish_offscreen() {
         with_context(|context| {
             context.players[0].header.state7c = 15;
-            let mut controller = ExAttackController::new();
+            let mut controller = ExAttackManager::new();
             controller.added_callback(context.game_manager);
             controller.events.clear();
             let t6 = controller.spawn(6, Float3::new(0.0, 100.0, 0.0), 0, 0, None, context);
@@ -3456,7 +3456,7 @@ mod tests {
             }
             controller.records[t6].timer.previous = 1;
             controller.records[t6].timer.current = 40;
-            controller.update(context);
+            controller.on_update(context);
             let descriptor = controller
                 .events
                 .iter()
@@ -3481,7 +3481,7 @@ mod tests {
             controller.records[t7].timer.previous = 1;
             controller.records[t7].timer.current = 30;
             controller.records[t7].position = Float3::new(180.0, 100.0, 0.0);
-            controller.update(context);
+            controller.on_update(context);
             let patterns: Vec<_> = controller
                 .events
                 .iter()
@@ -3499,7 +3499,7 @@ mod tests {
             // record must expire once the position moves past 176.
             controller.records[t7].position = Float3::new(179.0, 100.0, 0.0);
             controller.records[t7].timer.current = 30;
-            controller.update(context);
+            controller.on_update(context);
             assert!(!controller.records[t7].active);
         });
     }
@@ -3508,13 +3508,13 @@ mod tests {
     fn type14_fan_attack_progresses_clamps_and_draws_vertices() {
         with_context(|context| {
             context.players[1].position = Float3::new(100.0, 100.0, 0.0);
-            let mut controller = ExAttackController::new();
+            let mut controller = ExAttackManager::new();
             controller.added_callback(context.game_manager);
             let index = controller.spawn(14, Float3::new(0.0, 0.0, 0.0), 0, 0, None, context);
             assert_eq!(controller.records[index].vms.len(), 1);
             controller.events.clear();
             controller.records[index].timer.set_current(91);
-            controller.update(context);
+            controller.on_update(context);
             assert!(controller.events.contains(&ExAttackEvent::ExecutePlayerAnmScript {
                 side: 0,
                 vm_index: 0,
@@ -3529,13 +3529,13 @@ mod tests {
             }
             controller.records[index].timer.set_current(10);
             context.players[1].collision_query.clear();
-            controller.update(context);
+            controller.on_update(context);
             assert_eq!(context.players[1].collision_query.len(), 1);
             assert!(context.players[1].collision_query[0].radius > 0.0);
 
             controller.events.clear();
             controller.draw_lists[0] = vec![index];
-            controller.draw(context);
+            controller.on_draw(context);
             assert!(controller.events.iter().any(|e| matches!(
                 e,
                 ExAttackEvent::DrawTriangleFan {
@@ -3562,19 +3562,19 @@ mod tests {
                 extra.state = 3;
             }
             controller.records[index].timer.set_current(30);
-            controller.update(context);
+            controller.on_update(context);
             assert!(!controller.records[index].active);
         });
     }
     #[test]
     fn types15_16_17_emit_bullet_events_and_move_circles() {
         with_context(|context| {
-            let mut controller = ExAttackController::new();
+            let mut controller = ExAttackManager::new();
             controller.added_callback(context.game_manager);
             let t15 = controller.spawn(15, Float3::new(0.0, 100.0, 0.0), 0, 0, None, context);
             controller.events.clear();
             controller.records[t15].timer.set_current(91);
-            controller.update(context);
+            controller.on_update(context);
             assert!(controller.events.contains(&ExAttackEvent::ExecutePlayerAnmScript {
                 side: 0,
                 vm_index: 0,
@@ -3582,7 +3582,7 @@ mod tests {
             }));
             controller.events.clear();
             controller.records[t15].timer.set_current(21);
-            controller.update(context);
+            controller.on_update(context);
             let patterns: Vec<_> = controller
                 .events
                 .iter()
@@ -3602,7 +3602,7 @@ mod tests {
             let t16 = controller.spawn(16, Float3::new(20.0, 200.0, 0.0), 0, 0, None, context);
             controller.events.clear();
             controller.records[t16].timer.set_current(91);
-            controller.update(context);
+            controller.on_update(context);
             assert!(controller.events.iter().any(|e| matches!(
                 e,
                 ExAttackEvent::ExecutePlayerAnmScript { script: 11 | 12, .. }
@@ -3614,7 +3614,7 @@ mod tests {
             }
             context.players[1].collision_query.clear();
             controller.records[t16].timer.set_current(21);
-            controller.update(context);
+            controller.on_update(context);
             assert!(context.players[1]
                 .collision_query
                 .iter()
@@ -3640,7 +3640,7 @@ mod tests {
             }
             controller.events.clear();
             controller.records[t17].timer.set_current(91);
-            controller.update(context);
+            controller.on_update(context);
             if let Some(ExAttackExtra::Type17(extra)) = controller.records[t17].extra.as_ref() {
                 assert_eq!(extra.state, 1);
                 assert!(extra.variant4c >= 0 && extra.variant4c < 4);
@@ -3653,7 +3653,7 @@ mod tests {
             context.players[1].collision_query.clear();
             controller.records[t17].position = Float3::new(0.0, 0.0, 0.0);
             controller.records[t17].timer.set_current(21);
-            controller.update(context);
+            controller.on_update(context);
             assert!(context.players[1]
                 .collision_query
                 .iter()
@@ -3664,12 +3664,12 @@ mod tests {
     #[test]
     fn types18_19_20_21_22_25_26_update_and_draw() {
         with_context(|context| {
-            let mut controller = ExAttackController::new();
+            let mut controller = ExAttackManager::new();
             controller.added_callback(context.game_manager);
             let t18 = controller.spawn(18, Float3::new(30.0, 80.0, 0.0), 0, 0, None, context);
             controller.events.clear();
             controller.records[t18].timer.set_current(91);
-            controller.update(context);
+            controller.on_update(context);
             assert_eq!(
                 controller
                     .events
@@ -3688,7 +3688,7 @@ mod tests {
             context.players[1].collision_query.clear();
             controller.records[t18].position = Float3::new(10.0, 100.0, 0.0);
             controller.records[t18].timer.set_current(21);
-            controller.update(context);
+            controller.on_update(context);
             assert_eq!(context.players[1].collision_query.len(), 1);
             assert_eq!(context.players[1].collision_query[0].radius, 12.0);
 
@@ -3696,7 +3696,7 @@ mod tests {
             assert_eq!(controller.records[t19].vms.len(), 1);
             controller.events.clear();
             controller.records[t19].timer.set_current(91);
-            controller.update(context);
+            controller.on_update(context);
             assert!(controller.events.iter().any(|e| matches!(
                 e,
                 ExAttackEvent::ExecutePlayerAnmScript { side: 0, script: 9, .. }
@@ -3710,12 +3710,12 @@ mod tests {
             context.players[1].movement.speed_multiplier2 = 1.0;
             context.players[1].movement.speed_multiplier3 = 1.0;
             controller.records[t19].timer.set_current(25);
-            controller.update(context);
+            controller.on_update(context);
             assert!((context.players[1].movement.speed_multiplier2 - 0.4).abs() < 1e-5);
             assert!((context.players[1].movement.speed_multiplier3 - 0.4).abs() < 1e-5);
             controller.events.clear();
             controller.draw_lists[0] = vec![t19];
-            controller.draw(context);
+            controller.on_draw(context);
             assert!(controller.events.iter().any(|e| matches!(
                 e,
                 ExAttackEvent::DrawTexturedTriangleFan {
@@ -3727,19 +3727,19 @@ mod tests {
                 vm.flags &= !1;
             }
             controller.records[t19].timer.set_current(26);
-            controller.update(context);
+            controller.on_update(context);
             assert!(!controller.records[t19].active);
 
             let t20 = controller.spawn(20, Float3::new(0.0, 0.0, 0.0), 0, 0, None, context);
             controller.records[t20].timer.set_current(91);
-            controller.update(context);
+            controller.on_update(context);
             if let Some(vm) = controller.records[t20].vms.first_mut() {
                 assert_eq!(vm.flags & 2, 0);
             }
             controller.events.clear();
             controller.records[t20].timer.previous = 1;
             controller.records[t20].timer.current = 2;
-            controller.update(context);
+            controller.on_update(context);
             assert!(controller.events.iter().any(|e| matches!(
                 e,
                 ExAttackEvent::SpawnBulletPatternSecondary { descriptor, .. }
@@ -3750,13 +3750,13 @@ mod tests {
                 assert!((extra.speed4c - 1.2).abs() < 1e-5);
             }
             controller.records[t20].timer.set_current(30);
-            controller.update(context);
+            controller.on_update(context);
             assert!(!controller.records[t20].active);
 
             let t21 = controller.spawn(21, Float3::new(0.0, 0.0, 0.0), 0, 0, None, context);
             controller.events.clear();
             controller.records[t21].timer.set_current(91);
-            controller.update(context);
+            controller.on_update(context);
             assert!(controller.events.iter().any(|e| matches!(
                 e,
                 ExAttackEvent::ExecutePlayerAnmScript { script: 11, .. }
@@ -3766,7 +3766,7 @@ mod tests {
             }
             controller.events.clear();
             controller.records[t21].timer.set_current(5);
-            controller.update(context);
+            controller.on_update(context);
             assert!(controller.events.iter().any(|e| matches!(
                 e,
                 ExAttackEvent::ConvertNearbyBullets {
@@ -3804,11 +3804,11 @@ mod tests {
 
             let t25 = controller.spawn(25, Float3::new(0.0, 0.0, 0.0), 0, 0, None, context);
             controller.records[t25].timer.set_current(91);
-            controller.update(context);
+            controller.on_update(context);
             controller.events.clear();
             controller.records[t25].timer.previous = 1;
             controller.records[t25].timer.current = 21;
-            controller.update(context);
+            controller.on_update(context);
             assert!(controller.events.iter().any(|e| matches!(
                 e,
                 ExAttackEvent::SpawnBulletPatternPrimary { descriptor, .. }
@@ -3821,16 +3821,16 @@ mod tests {
                 assert_eq!(extra.state, 1);
             }
             controller.records[t25].timer.set_current(61);
-            controller.update(context);
+            controller.on_update(context);
             assert!(!controller.records[t25].active);
 
             let t26 = controller.spawn(26, Float3::new(0.0, 0.0, 0.0), 0, 0, None, context);
             controller.records[t26].timer.set_current(91);
-            controller.update(context);
+            controller.on_update(context);
             controller.events.clear();
             controller.records[t26].timer.previous = 1;
             controller.records[t26].timer.current = 24;
-            controller.update(context);
+            controller.on_update(context);
             assert!(controller.events.iter().any(|e| matches!(
                 e,
                 ExAttackEvent::SpawnBulletPatternPrimary { descriptor, .. }

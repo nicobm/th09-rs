@@ -1,11 +1,11 @@
-//! Per-side gameplay HUD (`FrontSide::AddedCallback`, script/state methods,
+//! Per-side gameplay HUD (`GuiSide::AddedCallback`, script/state methods,
 //! `OnUpdate` and `OnDraw`). All sprite scripts and layout come from
 //! `front.anm` slot 10; the two auxiliary overlay VMs use the side's player
 //! ANM slot (side + 5), matching the native `aux.sideAnm` handoff.
 
-use crate::core::spriteengine::AnmManager;
-use crate::core::sprite::{AnmVm, F_DRAW_ENABLED, B, G, R};
-use crate::core::gamemanager::GameManagerState;
+use crate::core::spriteengine::SpriteEngine;
+use crate::core::sprite::{Sprite, F_DRAW_ENABLED, B, G, R};
+use crate::core::gamemanager::GameManager;
 use crate::core::gamemanager::gameplay::{PLAYFIELD_H, PLAYFIELD_W};
 use crate::core::player::{PlayerRenderOrigin, PlayerState};
 use crate::core::unsorted::rng::Rng;
@@ -26,46 +26,46 @@ pub const FRONT_RANK_COUNT: usize = 7;
 pub const FRONT_COUNTER_COUNT: usize = 5;
 
 #[derive(Clone, Debug)]
-pub struct FrontSide {
+pub struct GuiSide {
     pub side_index: usize,
-    pub status_vms: [AnmVm; FRONT_STATUS_COUNT],
-    pub stock_vms: [AnmVm; FRONT_STOCK_COUNT],
-    pub gauge_vms: [AnmVm; FRONT_GAUGE_COUNT],
-    pub vm3cbc: AnmVm,
-    pub score_vms: [AnmVm; FRONT_SCORE_COUNT],
-    pub vm59c8: AnmVm,
-    pub meter_vms: [AnmVm; FRONT_METER_COUNT],
-    pub marker_vms: [AnmVm; FRONT_MARKER_COUNT],
-    pub state_vms: [AnmVm; FRONT_STATE_COUNT],
-    pub vm7430: AnmVm,
-    pub timing_vms: [AnmVm; FRONT_TIMING_COUNT],
-    pub rank_vms: [AnmVm; FRONT_RANK_COUNT],
-    pub counter_vms: [AnmVm; FRONT_COUNTER_COUNT],
-    pub aux_vms: [AnmVm; 2],
+    pub status_vms: [Sprite; FRONT_STATUS_COUNT],
+    pub stock_vms: [Sprite; FRONT_STOCK_COUNT],
+    pub gauge_vms: [Sprite; FRONT_GAUGE_COUNT],
+    pub vm3cbc: Sprite,
+    pub score_vms: [Sprite; FRONT_SCORE_COUNT],
+    pub vm59c8: Sprite,
+    pub meter_vms: [Sprite; FRONT_METER_COUNT],
+    pub marker_vms: [Sprite; FRONT_MARKER_COUNT],
+    pub state_vms: [Sprite; FRONT_STATE_COUNT],
+    pub vm7430: Sprite,
+    pub timing_vms: [Sprite; FRONT_TIMING_COUNT],
+    pub rank_vms: [Sprite; FRONT_RANK_COUNT],
+    pub counter_vms: [Sprite; FRONT_COUNTER_COUNT],
+    pub aux_vms: [Sprite; 2],
     pub transition_state: i32,
     pub aux_transition: i32,
     pub transition_timer: i32,
     pub update_timer: i32,
 }
 
-impl FrontSide {
+impl GuiSide {
     pub fn new(side_index: usize) -> Self {
         Self {
             side_index,
-            status_vms: std::array::from_fn(|_| AnmVm::default()),
-            stock_vms: std::array::from_fn(|_| AnmVm::default()),
-            gauge_vms: std::array::from_fn(|_| AnmVm::default()),
-            vm3cbc: AnmVm::default(),
-            score_vms: std::array::from_fn(|_| AnmVm::default()),
-            vm59c8: AnmVm::default(),
-            meter_vms: std::array::from_fn(|_| AnmVm::default()),
-            marker_vms: std::array::from_fn(|_| AnmVm::default()),
-            state_vms: std::array::from_fn(|_| AnmVm::default()),
-            vm7430: AnmVm::default(),
-            timing_vms: std::array::from_fn(|_| AnmVm::default()),
-            rank_vms: std::array::from_fn(|_| AnmVm::default()),
-            counter_vms: std::array::from_fn(|_| AnmVm::default()),
-            aux_vms: std::array::from_fn(|_| AnmVm::default()),
+            status_vms: std::array::from_fn(|_| Sprite::default()),
+            stock_vms: std::array::from_fn(|_| Sprite::default()),
+            gauge_vms: std::array::from_fn(|_| Sprite::default()),
+            vm3cbc: Sprite::default(),
+            score_vms: std::array::from_fn(|_| Sprite::default()),
+            vm59c8: Sprite::default(),
+            meter_vms: std::array::from_fn(|_| Sprite::default()),
+            marker_vms: std::array::from_fn(|_| Sprite::default()),
+            state_vms: std::array::from_fn(|_| Sprite::default()),
+            vm7430: Sprite::default(),
+            timing_vms: std::array::from_fn(|_| Sprite::default()),
+            rank_vms: std::array::from_fn(|_| Sprite::default()),
+            counter_vms: std::array::from_fn(|_| Sprite::default()),
+            aux_vms: std::array::from_fn(|_| Sprite::default()),
             transition_state: 0,
             aux_transition: 0,
             transition_timer: 0,
@@ -73,12 +73,12 @@ impl FrontSide {
         }
     }
 
-    /// `FrontSide::AddedCallback`: bind `front.anm` slot 10 and initialize
+    /// `GuiSide::AddedCallback`: bind `front.anm` slot 10 and initialize
     /// every HUD VM group from its native script range.
     pub fn added_callback(
         side_index: usize,
         game_mode2: bool,
-        anm: &mut AnmManager,
+        anm: &mut SpriteEngine,
         rng: &mut Rng,
     ) -> Self {
         let mut front = Self::new(side_index);
@@ -106,7 +106,7 @@ impl FrontSide {
         front
     }
 
-    fn run_single(anm: &mut AnmManager, vm: &mut AnmVm, script: i32, rng: &mut Rng) {
+    fn run_single(anm: &mut SpriteEngine, vm: &mut Sprite, script: i32, rng: &mut Rng) {
         if script >= 0 {
             anm.execute_anm_idx_array(
                 FRONT_ANM_SLOT,
@@ -118,8 +118,8 @@ impl FrontSide {
     }
 
     fn run_array(
-        anm: &mut AnmManager,
-        vms: &mut [AnmVm],
+        anm: &mut SpriteEngine,
+        vms: &mut [Sprite],
         rng: &mut Rng,
         speed: f32,
     ) {
@@ -130,7 +130,7 @@ impl FrontSide {
         }
     }
 
-    pub fn load_script67(&mut self, anm: &mut AnmManager, rng: &mut Rng) {
+    pub fn load_script67(&mut self, anm: &mut SpriteEngine, rng: &mut Rng) {
         Self::run_single(anm, &mut self.vm59c8, 67, rng);
     }
 
@@ -146,7 +146,7 @@ impl FrontSide {
         self.aux_transition = 1;
     }
 
-    pub fn activate_meter_vms(&mut self, anm: &mut AnmManager, rng: &mut Rng) {
+    pub fn activate_meter_vms(&mut self, anm: &mut SpriteEngine, rng: &mut Rng) {
         Self::run_single(anm, &mut self.meter_vms[0], 68, rng);
         Self::run_single(anm, &mut self.meter_vms[1], 69, rng);
         Self::run_single(anm, &mut self.meter_vms[2], 70, rng);
@@ -164,7 +164,7 @@ impl FrontSide {
     pub fn update_meter_hundreds(
         &mut self,
         level: i32,
-        anm: &mut AnmManager,
+        anm: &mut SpriteEngine,
         rng: &mut Rng,
     ) -> bool {
         Self::run_single(anm, &mut self.marker_vms[0], 72, rng);
@@ -177,7 +177,7 @@ impl FrontSide {
         )
     }
 
-    pub fn clear_state(&mut self, value: i32, anm: &mut AnmManager, rng: &mut Rng) {
+    pub fn clear_state(&mut self, value: i32, anm: &mut SpriteEngine, rng: &mut Rng) {
         Self::run_single(anm, &mut self.state_vms[0], 75, rng);
         Self::run_single(
             anm,
@@ -187,14 +187,14 @@ impl FrontSide {
         );
     }
 
-    pub fn reset_pattern_timing(&mut self, anm: &mut AnmManager, rng: &mut Rng) {
+    pub fn reset_pattern_timing(&mut self, anm: &mut SpriteEngine, rng: &mut Rng) {
         Self::run_single(anm, &mut self.vm7430, 78, rng);
     }
 
     pub fn set_pattern_timing(
         &mut self,
         frames: i32,
-        anm: &mut AnmManager,
+        anm: &mut SpriteEngine,
         rng: &mut Rng,
     ) -> bool {
         for (index, vm) in self.timing_vms.iter_mut().enumerate() {
@@ -203,10 +203,10 @@ impl FrontSide {
         self.set_timing_digits(frames, anm)
     }
 
-    pub fn set_timing_digits(&mut self, frames: i32, anm: &mut AnmManager) -> bool {
+    pub fn set_timing_digits(&mut self, frames: i32, anm: &mut SpriteEngine) -> bool {
         if frames < 0 {
             for vm in &mut self.timing_vms {
-                *vm = AnmVm::default();
+                *vm = Sprite::default();
             }
             return false;
         }
@@ -215,7 +215,7 @@ impl FrontSide {
         let saved_minutes = minutes;
         let hundreds = minutes / 100;
         if hundreds == 0 {
-            self.timing_vms[0] = AnmVm::default();
+            self.timing_vms[0] = Sprite::default();
             minutes = saved_minutes;
         } else {
             anm.set_sprite(FRONT_ANM_SLOT, &mut self.timing_vms[0], hundreds + 53);
@@ -243,13 +243,13 @@ impl FrontSide {
         )
     }
 
-    /// `CardAttackEvent::ExecuteFrontAuxScript`: bind an auxiliary overlay VM
+    /// `SpellCardEvent::ExecuteFrontAuxScript`: bind an auxiliary overlay VM
     /// to the side player's ANM file (slot side + 5).
     pub fn execute_aux_script(
         &mut self,
         vm_index: usize,
         script: i32,
-        anm: &mut AnmManager,
+        anm: &mut SpriteEngine,
         rng: &mut Rng,
     ) {
         if script < 0 {
@@ -264,7 +264,7 @@ impl FrontSide {
         }
     }
 
-    fn set_draw_enabled(vm: &mut AnmVm, enabled: bool) {
+    fn set_draw_enabled(vm: &mut Sprite, enabled: bool) {
         if enabled {
             vm.flags |= F_DRAW_ENABLED;
         } else {
@@ -272,22 +272,22 @@ impl FrontSide {
         }
     }
 
-    fn set_rgb(vm: &mut AnmVm, r: u8, g: u8, b: u8) {
+    fn set_rgb(vm: &mut Sprite, r: u8, g: u8, b: u8) {
         vm.color1[R] = r;
         vm.color1[G] = g;
         vm.color1[B] = b;
     }
 
-    fn set_d3d_color(vm: &mut AnmVm, color: u32) {
+    fn set_d3d_color(vm: &mut Sprite, color: u32) {
         vm.color1 = D3dColor(color).to_bgra();
     }
 
-    /// `FrontSide::OnUpdate`.
-    pub fn update(
+    /// `GuiSide::OnUpdate`.
+    pub fn on_update(
         &mut self,
-        gm: &GameManagerState,
+        gm: &GameManager,
         player: &PlayerState,
-        anm: &mut AnmManager,
+        anm: &mut SpriteEngine,
         rng: &mut Rng,
         speed: f32,
     ) {
@@ -510,28 +510,28 @@ impl FrontSide {
         self.update_timer = self.update_timer.wrapping_add(1);
     }
 
-    fn place_popup(vm: &mut AnmVm, gm: &GameManagerState, origin: PlayerRenderOrigin) {
+    fn place_popup(vm: &mut Sprite, gm: &GameManager, origin: PlayerRenderOrigin) {
         vm.pos.x = gm.transform_popup_x(origin.x, vm.pos2.x);
         vm.pos.y = gm.transform_popup_y(origin.y, vm.pos2.y);
         vm.pos.z = 0.0;
     }
 
     fn place_on_player(
-        vm: &mut AnmVm,
+        vm: &mut Sprite,
         player: &PlayerState,
-        gm: &GameManagerState,
+        gm: &GameManager,
         origin: PlayerRenderOrigin,
     ) {
         vm.pos.x = gm.transform_popup_x(origin.x, player.position.x + vm.pos2.x);
         vm.pos.y = gm.transform_popup_y(origin.y, player.position.y + vm.pos2.y);
     }
 
-    /// `FrontSide::OnDraw`.
-    pub fn draw(
+    /// `GuiSide::OnDraw`.
+    pub fn on_draw(
         &mut self,
-        gm: &GameManagerState,
+        gm: &GameManager,
         player: &PlayerState,
-        anm: &AnmManager,
+        anm: &SpriteEngine,
         origin: PlayerRenderOrigin,
         rec: &mut Recorder,
     ) {
@@ -597,7 +597,7 @@ impl FrontSide {
 
     fn draw_aux_transition(
         &self,
-        gm: &GameManagerState,
+        gm: &GameManager,
         origin: PlayerRenderOrigin,
         rec: &mut Recorder,
     ) {
@@ -657,7 +657,7 @@ impl FrontSide {
     }
 }
 
-impl Default for FrontSide {
+impl Default for GuiSide {
     fn default() -> Self {
         Self::new(0)
     }
@@ -669,9 +669,9 @@ mod tests {
 
     #[test]
     fn added_callback_without_front_anm_leaves_reset_hud_state() {
-        let mut anm = AnmManager::new();
+        let mut anm = SpriteEngine::new();
         let mut rng = Rng::new(1);
-        let front = FrontSide::added_callback(1, false, &mut anm, &mut rng);
+        let front = GuiSide::added_callback(1, false, &mut anm, &mut rng);
         assert_eq!(front.side_index, 1);
         assert_eq!(front.update_timer, 0);
         assert_eq!(front.transition_state, 0);
@@ -682,7 +682,7 @@ mod tests {
 
     #[test]
     fn transition_helpers_and_negative_timing_digits_match_native_state() {
-        let mut front = FrontSide::new(0);
+        let mut front = GuiSide::new(0);
         front.aux_transition = 1;
         front.transition_timer = 12;
         front.update_timer = 34;
@@ -697,7 +697,7 @@ mod tests {
 
         front.timing_vms[0].flags = F_DRAW_ENABLED;
         front.timing_vms[3].scale.x = 2.0;
-        let mut anm = AnmManager::new();
+        let mut anm = SpriteEngine::new();
         assert!(!front.set_timing_digits(-1, &mut anm));
         assert!(front.timing_vms.iter().all(|vm| vm.flags == 0));
         assert_eq!(front.timing_vms[3].scale.x, 1.0);
@@ -705,7 +705,7 @@ mod tests {
 
     #[test]
     fn update_applies_live_ledger_gauges_and_side_marker_counts() {
-        let mut gm = GameManagerState::default();
+        let mut gm = GameManager::default();
         gm.initialize_coordinate_bounds();
         gm.sides[0].runtime.value00 = 3.5;
         gm.runtime_values[2] = 2;
@@ -717,10 +717,10 @@ mod tests {
         player.header.state80 = 37;
         player.scalar30384 = 250.0;
         player.scalar30388 = 320.0;
-        let mut front = FrontSide::new(0);
-        let mut anm = AnmManager::new();
+        let mut front = GuiSide::new(0);
+        let mut anm = SpriteEngine::new();
         let mut rng = Rng::new(3);
-        front.update(&gm, &player, &mut anm, &mut rng, 1.0);
+        front.on_update(&gm, &player, &mut anm, &mut rng, 1.0);
         assert_eq!(front.update_timer, 1);
         assert!(front.status_vms[2].flags & F_DRAW_ENABLED != 0);
         assert!(front.status_vms[3].flags & F_DRAW_ENABLED != 0);

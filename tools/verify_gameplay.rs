@@ -22,10 +22,10 @@ use std::env;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 
-use th09::core::spriteengine::AnmManager;
-use th09::core::sprite::AnmVm;
+use th09::core::spriteengine::SpriteEngine;
+use th09::core::sprite::Sprite;
 use th09::core::ending::{Ending, EndingEvent, EndingHost};
-use th09::core::gamemanager::GameManagerState;
+use th09::core::gamemanager::GameManager;
 use th09::core::gamemanager::gameplay::Gameplay;
 use th09::core::unsorted::input::{InputStates, ReplayInputState, SHOT};
 use th09::core::player::PlayerFrameInputs;
@@ -442,7 +442,7 @@ fn load_real_story(assets: &Path) -> Result<CoreSession> {
     let config = GameConfig::initialize();
     let mut rng = Rng::new(12345);
     let mut score = ScoreData::default();
-    let mut gm = GameManagerState {
+    let mut gm = GameManager {
         game_mode: 0,
         difficulty: 1,
         stage_number: 0,
@@ -551,7 +551,7 @@ fn case_live_hud_and_result_transition(assets: &Path, _binary: &Path) -> Result<
             .front_sides
             .iter()
             .all(|front| front.status_vms.iter().any(|vm| vm.script_index >= 0)),
-        "real FrontSide HUD scripts were not loaded",
+        "real GuiSide HUD scripts were not loaded",
     )?;
     check(
         session
@@ -560,7 +560,7 @@ fn case_live_hud_and_result_transition(assets: &Path, _binary: &Path) -> Result<
             .front_vms
             .iter()
             .any(|vm| vm.script_index >= 0),
-        "real FrontManager panel scripts were not loaded",
+        "real Gui panel scripts were not loaded",
     )?;
     let before = session.rec.draws.len();
     session.gameplay.draw(&mut session.rec);
@@ -581,7 +581,7 @@ fn case_live_hud_and_result_transition(assets: &Path, _binary: &Path) -> Result<
     )?;
 
     // Force the final life point and run the native Player death event into
-    // FrontManager's 0/30/60/160/190-frame transition until the game-over menu.
+    // Gui's 0/30/60/160/190-frame transition until the game-over menu.
     session.gameplay.gm.sides[0].runtime.value00 = 0.0;
     session.gameplay.players[0].header.state84 = 1;
     let frame_inputs = PlayerFrameInputs::default();
@@ -619,7 +619,7 @@ fn case_live_hud_and_result_transition(assets: &Path, _binary: &Path) -> Result<
     println!(
         "  HUD/result: transition={saw_transition} menu={reached_menu} frame={frames} values={result_values:?}"
     );
-    check(saw_transition, "FrontManager death transition never started")?;
+    check(saw_transition, "Gui death transition never started")?;
     check(reached_menu, "result transition never reached game-over menu state")?;
     check(
         session.gameplay.front_manager.transition_vm_count >= 2,
@@ -661,7 +661,7 @@ fn case_live_replay_playback(assets: &Path, _binary: &Path) -> Result<()> {
         })
         .ok_or_else(|| "demo replay has no complete stage stream".to_owned())?;
     let config = replay.payload.config.clone();
-    let mut selection = GameManagerState {
+    let mut selection = GameManager {
         game_mode: i32::from(replay.payload.game_mode),
         replay_mode: i32::from(replay.payload.replay_mode),
         difficulty: i32::from(replay.payload.difficulty),
@@ -756,7 +756,7 @@ fn case_live_replay_playback(assets: &Path, _binary: &Path) -> Result<()> {
 
 struct RealEndingHost<'a> {
     archive: &'a Archive,
-    anm: AnmManager,
+    anm: SpriteEngine,
     rec: Recorder,
     rng: Rng,
     loaded_anm: usize,
@@ -772,7 +772,7 @@ impl<'a> RealEndingHost<'a> {
     fn new(archive: &'a Archive) -> Self {
         Self {
             archive,
-            anm: AnmManager::new(),
+            anm: SpriteEngine::new(),
             rec: Recorder::new(),
             rng: Rng::new(77),
             loaded_anm: 0,
@@ -809,7 +809,7 @@ impl EndingHost for RealEndingHost<'_> {
         self.anm.release_anm(slot);
     }
 
-    fn execute_anm(&mut self, slot: usize, vm: &mut AnmVm, script: i32) {
+    fn execute_anm(&mut self, slot: usize, vm: &mut Sprite, script: i32) {
         if script >= 0 {
             self.anm.execute_anm_idx_array(
                 slot,
@@ -820,7 +820,7 @@ impl EndingHost for RealEndingHost<'_> {
         }
     }
 
-    fn set_anm_sprite(&mut self, slot: usize, vm: &mut AnmVm, sprite: i32) {
+    fn set_anm_sprite(&mut self, slot: usize, vm: &mut Sprite, sprite: i32) {
         self.anm.set_sprite(slot, vm, sprite);
     }
 
@@ -865,15 +865,15 @@ impl EndingHost for RealEndingHost<'_> {
         );
     }
 
-    fn draw_text(&mut self, _vm: &mut AnmVm, _color: u32, _text: &[u8]) {
+    fn draw_text(&mut self, _vm: &mut Sprite, _color: u32, _text: &[u8]) {
         self.texts += 1;
     }
 
-    fn execute_vm(&mut self, vm: &mut AnmVm) {
+    fn execute_vm(&mut self, vm: &mut Sprite) {
         self.anm.execute_script_with_timing(vm, &mut self.rng, 1.0, 0);
     }
 
-    fn draw_vm(&mut self, vm: &AnmVm) {
+    fn draw_vm(&mut self, vm: &Sprite) {
         self.drawn_vms += 1;
         self.anm.draw_no_rotation(vm, &mut self.rec);
     }

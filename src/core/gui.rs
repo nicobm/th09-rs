@@ -1,17 +1,17 @@
 //! Global gameplay front end (`FrontFactoryConstructView`): `front.anm`
 //! border VMs, per-side panel line strips, enemy direction markers, BGM/stage
 //! labels, result VMs and the `FrontMessage` dialogue presentation/input
-//! runtime. Layout and script indices follow `FrontManager.cpp` and
-//! `FrontSide.cpp` (`FrontMessageRuntimeView::Draw`).
+//! runtime. Layout and script indices follow `Gui.cpp` and
+//! `GuiSide.cpp` (`FrontMessageRuntimeView::Draw`).
 
-use crate::core::spriteengine::AnmManager;
-use crate::core::sprite::{AnmVm, A};
-use crate::core::ascii::{ASCII_ANM_SLOT, AsciiManager};
+use crate::core::spriteengine::SpriteEngine;
+use crate::core::sprite::{Sprite, A};
+use crate::core::ascii::{ASCII_ANM_SLOT, AsciiText};
 use crate::core::gui::message::{
-    FrontMessageEvent, FrontMessageHost, FrontMessageRuntime,
+    GuiMsgEvent, GuiMsgHost, GuiMsg,
 };
 use crate::core::gui::side::FRONT_ANM_SLOT;
-use crate::core::gamemanager::{opponent_parameter_at, GameManagerState};
+use crate::core::gamemanager::{opponent_parameter_at, GameManager};
 use crate::core::unsorted::input::ReplayInputState;
 use crate::core::player::PlayerState;
 use crate::core::unsorted::rng::Rng;
@@ -39,13 +39,13 @@ pub const FRONT_MESSAGE_BOX_TOP: f32 = 364.0;
 pub const FRONT_MESSAGE_BOX_HALF_WIDTH: f32 = 256.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct FrontPanelVertex {
+pub struct GuiVertex {
     pub pos: Float3,
     pub rhw: f32,
     pub diffuse: u32,
 }
 
-impl Default for FrontPanelVertex {
+impl Default for GuiVertex {
     fn default() -> Self {
         Self {
             pos: Float3::default(),
@@ -56,7 +56,7 @@ impl Default for FrontPanelVertex {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub enum FrontManagerEvent {
+pub enum GuiEvent {
     PlayMusic { music: i32 },
     StopMusic,
     FadeOutMusic { seconds: f32 },
@@ -90,39 +90,39 @@ struct PendingTextDraw {
 }
 
 #[derive(Clone, Debug)]
-pub struct FrontManager {
-    pub front_vms: [AnmVm; 7],
-    pub marker_vms: [AnmVm; 2],
-    pub panel_vertices: [[FrontPanelVertex; 5]; 2],
+pub struct Gui {
+    pub front_vms: [Sprite; 7],
+    pub marker_vms: [Sprite; 2],
+    pub panel_vertices: [[GuiVertex; 5]; 2],
     pub panel_colors: [u32; 2],
     pub panel_timers: [i32; 2],
-    pub message: FrontMessageRuntime,
-    pub message_vms: [AnmVm; 8],
-    pub text_vms: [AnmVm; 2],
-    pub intro_vm: AnmVm,
-    pub message_host: FrontMessageHost,
-    pub vm106b4: AnmVm,
+    pub message: GuiMsg,
+    pub message_vms: [Sprite; 8],
+    pub text_vms: [Sprite; 2],
+    pub intro_vm: Sprite,
+    pub message_host: GuiMsgHost,
+    pub vm106b4: Sprite,
     pub dynamic_sprite: i32,
     pub transition_vm_count: i32,
     pub transition_frame: i32,
     pub transition_side: i32,
-    pub result_vms: [AnmVm; 8],
+    pub result_vms: [Sprite; 8],
     pub result_values: [i32; 7],
     pub transition_started: bool,
     pub transition_state: i32,
-    pub result_vms_eac: [AnmVm; 2],
+    pub result_vms_eac: [Sprite; 2],
     pending_text_draws: Vec<PendingTextDraw>,
 }
 
-impl Default for FrontManager {
+impl Default for Gui {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl FrontManager {
+impl Gui {
     pub fn new() -> Self {
-        let mut panel_vertices = [[FrontPanelVertex::default(); 5]; 2];
+        let mut panel_vertices = [[GuiVertex::default(); 5]; 2];
         let geometry = [
             [(15.0, 15.0), (15.0, 464.0), (304.0, 464.0), (304.0, 15.0), (15.0, 15.0)],
             [(335.0, 15.0), (335.0, 464.0), (624.0, 464.0), (624.0, 15.0), (335.0, 15.0)],
@@ -135,26 +135,26 @@ impl FrontManager {
             }
         }
         Self {
-            front_vms: std::array::from_fn(|_| AnmVm::default()),
-            marker_vms: std::array::from_fn(|_| AnmVm::default()),
+            front_vms: std::array::from_fn(|_| Sprite::default()),
+            marker_vms: std::array::from_fn(|_| Sprite::default()),
             panel_vertices,
             panel_colors: [0; 2],
             panel_timers: [0; 2],
-            message: FrontMessageRuntime::default(),
-            message_vms: std::array::from_fn(|_| AnmVm::default()),
-            text_vms: std::array::from_fn(|_| AnmVm::default()),
-            intro_vm: AnmVm::default(),
-            message_host: FrontMessageHost::default(),
-            vm106b4: AnmVm::default(),
+            message: GuiMsg::default(),
+            message_vms: std::array::from_fn(|_| Sprite::default()),
+            text_vms: std::array::from_fn(|_| Sprite::default()),
+            intro_vm: Sprite::default(),
+            message_host: GuiMsgHost::default(),
+            vm106b4: Sprite::default(),
             dynamic_sprite: -1,
             transition_vm_count: 0,
             transition_frame: 0,
             transition_side: 0,
-            result_vms: std::array::from_fn(|_| AnmVm::default()),
+            result_vms: std::array::from_fn(|_| Sprite::default()),
             result_values: [0; 7],
             transition_started: false,
             transition_state: 0,
-            result_vms_eac: std::array::from_fn(|_| AnmVm::default()),
+            result_vms_eac: std::array::from_fn(|_| Sprite::default()),
             pending_text_draws: Vec::new(),
         }
     }
@@ -162,10 +162,10 @@ impl FrontManager {
     /// `FrontAddedCallback`: bind `front.anm`, initialize the seven border
     /// VMs, ASCII enemy markers, result labels and the message runtime.
     pub fn added_callback(
-        gm: &GameManagerState,
+        gm: &GameManager,
         primary_message: Option<MessageFile>,
         secondary_message: Option<MessageFile>,
-        anm: &mut AnmManager,
+        anm: &mut SpriteEngine,
         rng: &mut Rng,
     ) -> Self {
         let mut manager = Self::new();
@@ -226,7 +226,7 @@ impl FrontManager {
         self.transition_state != 0
     }
 
-    fn initialize_text_vms(&mut self, anm: &mut AnmManager, rng: &mut Rng) {
+    fn initialize_text_vms(&mut self, anm: &mut SpriteEngine, rng: &mut Rng) {
         let size = self.message.glyph_size.clamp(1, 255) as u8;
         for (index, vm) in self.text_vms.iter_mut().enumerate() {
             let _ = anm.set_and_execute_script_idx(FRONT_TEXT_ANM_SLOT, vm, index, rng);
@@ -239,8 +239,8 @@ impl FrontManager {
     /// `FrontFactoryConstructView::InitializeMessageRuntime`.
     pub fn initialize_message_runtime(
         &mut self,
-        gm: &GameManagerState,
-        anm: &mut AnmManager,
+        gm: &GameManager,
+        anm: &mut SpriteEngine,
         rng: &mut Rng,
     ) {
         let message_index = if gm.rank_min == 0 {
@@ -248,7 +248,7 @@ impl FrontManager {
         } else {
             201
         };
-        self.message.setup(message_index, 0);
+        self.message.start(message_index, 0);
         self.initialize_text_vms(anm, rng);
         let events = std::mem::take(&mut self.message.events);
         let _ = self.apply_message_events(events, anm, rng, None);
@@ -275,7 +275,7 @@ impl FrontManager {
         side: usize,
         enemy_position: Option<Float3>,
         player_x: f32,
-        gm: &GameManagerState,
+        gm: &GameManager,
         origin_x: u32,
     ) {
         let Some(marker) = self.marker_vms.get_mut(side) else {
@@ -310,17 +310,17 @@ impl FrontManager {
 
     fn apply_message_events(
         &mut self,
-        events: Vec<FrontMessageEvent>,
-        anm: &mut AnmManager,
+        events: Vec<GuiMsgEvent>,
+        anm: &mut SpriteEngine,
         rng: &mut Rng,
         players: Option<&mut [PlayerState; 2]>,
-    ) -> Vec<FrontManagerEvent> {
+    ) -> Vec<GuiEvent> {
         let mut players = players;
         let mut out = Vec::new();
         let glyph_size = self.message.glyph_size.clamp(1, 255) as u8;
         for event in events {
             match event {
-                FrontMessageEvent::DrawBlankTextLine {
+                GuiMsgEvent::DrawBlankTextLine {
                     vm_index,
                     color,
                     shadow,
@@ -337,7 +337,7 @@ impl FrontManager {
                         vm.font_height = glyph_size;
                     }
                 }
-                FrontMessageEvent::DrawTextLine {
+                GuiMsgEvent::DrawTextLine {
                     vm_index,
                     script,
                     color,
@@ -370,14 +370,14 @@ impl FrontManager {
                         shadow,
                     });
                 }
-                FrontMessageEvent::SetPortraitInterrupt { vm_index, interrupt } => {
+                GuiMsgEvent::SetPortraitInterrupt { vm_index, interrupt } => {
                     if let Ok(index) = usize::try_from(vm_index)
                         && let Some(vm) = self.message_vms.get_mut(index)
                     {
                         vm.pending_interrupt = interrupt;
                     }
                 }
-                FrontMessageEvent::SetPortraitSprite { vm_index, sprite } => {
+                GuiMsgEvent::SetPortraitSprite { vm_index, sprite } => {
                     if let Ok(index) = usize::try_from(vm_index)
                         && let Some(vm) = self.message_vms.get_mut(index)
                     {
@@ -385,7 +385,7 @@ impl FrontManager {
                         anm.set_sprite(slot, vm, sprite);
                     }
                 }
-                FrontMessageEvent::SetPortraitScript { vm_index, script } => {
+                GuiMsgEvent::SetPortraitScript { vm_index, script } => {
                     if let Ok(index) = usize::try_from(vm_index)
                         && let Some(vm) = self.message_vms.get_mut(index)
                     {
@@ -403,7 +403,7 @@ impl FrontManager {
                         }
                     }
                 }
-                FrontMessageEvent::ShowIntroGraphic { script } => {
+                GuiMsgEvent::ShowIntroGraphic { script } => {
                     if script >= 0 {
                         let _ = anm.set_and_execute_script_idx(
                             FRONT_PLAYER_ANM_SLOTS[1],
@@ -413,7 +413,7 @@ impl FrontManager {
                         );
                     }
                 }
-                FrontMessageEvent::SetPlayerUpdateState { side } => {
+                GuiMsgEvent::SetPlayerUpdateState { side } => {
                     if let Some(players) = players.as_deref_mut()
                         && let Ok(index) = usize::try_from(side)
                         && let Some(player) = players.get_mut(index)
@@ -422,34 +422,34 @@ impl FrontManager {
                         player.timer303c8.set_current(0);
                     }
                 }
-                FrontMessageEvent::PlayMusic { music } => {
-                    out.push(FrontManagerEvent::PlayMusic { music });
+                GuiMsgEvent::PlayMusic { music } => {
+                    out.push(GuiEvent::PlayMusic { music });
                 }
-                FrontMessageEvent::StopMusic => out.push(FrontManagerEvent::StopMusic),
-                FrontMessageEvent::FadeOutMusic { seconds } => {
-                    out.push(FrontManagerEvent::FadeOutMusic { seconds });
+                GuiMsgEvent::StopMusic => out.push(GuiEvent::StopMusic),
+                GuiMsgEvent::FadeOutMusic { seconds } => {
+                    out.push(GuiEvent::FadeOutMusic { seconds });
                 }
-                FrontMessageEvent::InitializeResultBonus => {
+                GuiMsgEvent::InitializeResultBonus => {
                     // Handled directly by the enclosing FrontCalcCallback
                     // so result VMs execute in the same frame.
                 }
-                FrontMessageEvent::StartScreenFade {
+                GuiMsgEvent::StartScreenFade {
                     duration,
                     color,
                     countdown,
-                } => out.push(FrontManagerEvent::StartScreenFade {
+                } => out.push(GuiEvent::StartScreenFade {
                     duration,
                     color,
                     countdown,
                 }),
-                FrontMessageEvent::LoadFrontSideScript67 => {
-                    out.push(FrontManagerEvent::LoadFrontSideScript67);
+                GuiMsgEvent::LoadFrontSideScript67 => {
+                    out.push(GuiEvent::LoadFrontSideScript67);
                 }
-                FrontMessageEvent::SetSupervisorState { state } => {
-                    out.push(FrontManagerEvent::SetSupervisorState { state });
+                GuiMsgEvent::SetSupervisorState { state } => {
+                    out.push(GuiEvent::SetSupervisorState { state });
                 }
-                FrontMessageEvent::SetPendingStageLabel { label } => {
-                    out.push(FrontManagerEvent::SetPendingStageLabel { label });
+                GuiMsgEvent::SetPendingStageLabel { label } => {
+                    out.push(GuiEvent::SetPendingStageLabel { label });
                 }
             }
         }
@@ -460,7 +460,7 @@ impl FrontManager {
         &mut self,
         index: usize,
         script: i32,
-        anm: &mut AnmManager,
+        anm: &mut SpriteEngine,
         rng: &mut Rng,
     ) {
         if let Some(vm) = self.result_vms.get_mut(index)
@@ -479,8 +479,8 @@ impl FrontManager {
     pub fn select_opponent_side(
         &mut self,
         side_index: i32,
-        gm: &mut GameManagerState,
-        anm: &mut AnmManager,
+        gm: &mut GameManager,
+        anm: &mut SpriteEngine,
         rng: &mut Rng,
     ) {
         self.transition_state = 1;
@@ -514,9 +514,9 @@ impl FrontManager {
     #[allow(clippy::too_many_arguments)]
     pub fn initialize_result_bonus(
         &mut self,
-        gm: &mut GameManagerState,
+        gm: &mut GameManager,
         players: &mut [PlayerState; 2],
-        anm: &mut AnmManager,
+        anm: &mut SpriteEngine,
         rng: &mut Rng,
         score: &mut ScoreData,
         config: &GameConfig,
@@ -595,18 +595,18 @@ impl FrontManager {
     /// `FrontCalcCallback`, `FrontMessageRuntimeView::Update` and the message
     /// VM script pass.
     #[allow(clippy::too_many_arguments)]
-    pub fn update(
+    pub fn on_update(
         &mut self,
         shared_input: &ReplayInputState,
-        gm: &mut GameManagerState,
+        gm: &mut GameManager,
         players: &mut [PlayerState; 2],
-        anm: &mut AnmManager,
+        anm: &mut SpriteEngine,
         rng: &mut Rng,
         speed: f32,
         bgm_id: i32,
         score: &mut ScoreData,
         config: &GameConfig,
-    ) -> Vec<FrontManagerEvent> {
+    ) -> Vec<GuiEvent> {
         for vm in &mut self.front_vms {
             if vm.script_index >= 0 {
                 anm.execute_script_with_timing(vm, rng, speed, 0);
@@ -670,11 +670,11 @@ impl FrontManager {
         self.message.events.clear();
         let result = self
             .message
-            .update(shared_input, gm, &self.message_host, speed);
+            .run(shared_input, gm, &self.message_host, speed);
         let events = std::mem::take(&mut self.message.events);
         let initialize_bonus = events
             .iter()
-            .any(|event| matches!(event, FrontMessageEvent::InitializeResultBonus));
+            .any(|event| matches!(event, GuiMsgEvent::InitializeResultBonus));
         let mut out = self.apply_message_events(events, anm, rng, Some(players));
         if initialize_bonus {
             self.initialize_result_bonus(gm, players, anm, rng, score, config);
@@ -721,9 +721,9 @@ impl FrontManager {
                         if self.transition_side == 0 {
                             if gm.stage_number >= 8 {
                                 let state = if gm.is_replay_neutral() { 1 } else { 9 };
-                                out.push(FrontManagerEvent::SetSupervisorState { state });
+                                out.push(GuiEvent::SetSupervisorState { state });
                             } else {
-                                out.push(FrontManagerEvent::SetSupervisorState { state: 3 });
+                                out.push(GuiEvent::SetSupervisorState { state: 3 });
                             }
                         } else {
                             gm.menu_state_97c8_active = 1;
@@ -739,7 +739,7 @@ impl FrontManager {
                     let target_bit = (1u32 << (1 - side)) << 11;
                     gm.flags ^= (gm.flags ^ target_bit) & 0x1800;
                     let opposite = if self.transition_side == 0 { 1 } else { 0 };
-                    out.push(FrontManagerEvent::ClearCardAttackTimer { side: opposite });
+                    out.push(GuiEvent::ClearCardAttackTimer { side: opposite });
                     let point = Float3::new(0.0, 224.0, 0.0);
                     for player in players.iter_mut() {
                         player.create_circle_type1(point, 500.0, 0.0, 30000, 0);
@@ -747,19 +747,19 @@ impl FrontManager {
                         player.reset_owner_state(gm);
                     }
                 } else if frame == 30 {
-                    out.push(FrontManagerEvent::PlaySound { id: 49, pan: 0 });
+                    out.push(GuiEvent::PlaySound { id: 49, pan: 0 });
                     let side = if self.transition_side == 1 { 1usize } else { 0 };
-                    out.push(FrontManagerEvent::SetBackgroundTransition {
+                    out.push(GuiEvent::SetBackgroundTransition {
                         side: 1 - side,
                         mode: 1,
                         frames: 30,
                     });
-                    out.push(FrontManagerEvent::StartShake {
+                    out.push(GuiEvent::StartShake {
                         duration: 60,
                         primary: 16,
                         context: (1 - side) as i32,
                     });
-                    out.push(FrontManagerEvent::StartShake {
+                    out.push(GuiEvent::StartShake {
                         duration: 60,
                         primary: 4,
                         context: side as i32,
@@ -774,17 +774,17 @@ impl FrontManager {
                             self.transition_started = true;
                         } else if self.transition_side == 0 {
                             let index = i32::from(gm.selected_entry.field08);
-                            self.message.setup(index, 0);
+                            self.message.start(index, 0);
                         } else {
                             let index = i32::from(gm.selected_entry.field0a);
-                            self.message.setup(index, 0);
+                            self.message.start(index, 0);
                         }
                     } else if gm.runtime_values[2] >= gm.runtime_values[1]
                         || gm.runtime_values[3] >= gm.runtime_values[1]
                     {
                         let other = if self.transition_side == 0 { 1 } else { 0 };
                         let opponent_character = gm.sides[other].character_id;
-                        self.message.setup_random_for_side(
+                        self.message.start_random(
                             self.transition_side,
                             opponent_character,
                             rng,
@@ -793,9 +793,9 @@ impl FrontManager {
                         self.transition_started = true;
                     }
                 } else if self.transition_started && frame == 160 {
-                    out.push(FrontManagerEvent::BeginAuxTransition);
+                    out.push(GuiEvent::BeginAuxTransition);
                 } else if self.transition_started && frame == 190 {
-                    out.push(FrontManagerEvent::CleanupGameplayState);
+                    out.push(GuiEvent::CleanupGameplayState);
                     if gm.is_game_mode0() || gm.is_game_mode1() {
                         let mode_value = gm.runtime_values[0];
                         if mode_value >= 4 && gm.flags & 0x4000 != 0 {
@@ -822,7 +822,7 @@ impl FrontManager {
         out
     }
 
-    fn draw_panel_strip(vertices: &[FrontPanelVertex; 5], rec: &mut Recorder) {
+    fn draw_panel_strip(vertices: &[GuiVertex; 5], rec: &mut Recorder) {
         for pair in vertices.windows(2) {
             let Some(a) = pair.first() else { continue };
             let Some(b) = pair.get(1) else { continue };
@@ -851,7 +851,7 @@ impl FrontManager {
         }
     }
 
-    fn draw_message(&mut self, anm: &AnmManager, rec: &mut Recorder) {
+    fn draw_message(&mut self, anm: &SpriteEngine, rec: &mut Recorder) {
         if self.message.current_index < 0 {
             return;
         }
@@ -905,12 +905,12 @@ impl FrontManager {
     /// `FrontDrawCallback`: top border VMs, enemy markers, panel strips,
     /// message runtime, transition/result VMs, timer/stage ASCII and BGM/stage
     /// labels. Expects the caller to have reset the ASCII queue for the frame.
-    pub fn draw(
+    pub fn on_draw(
         &mut self,
-        gm: &GameManagerState,
+        gm: &GameManager,
         _players: &[PlayerState; 2],
-        anm: &AnmManager,
-        ascii: &mut AsciiManager,
+        anm: &SpriteEngine,
+        ascii: &mut AsciiText,
         rec: &mut Recorder,
     ) {
         rec.set_viewport(FULLSCREEN);
@@ -1006,7 +1006,7 @@ impl FrontManager {
     }
 }
 
-impl FrontMessageRuntime {
+impl GuiMsg {
     pub fn set_message_files_opt(
         &mut self,
         primary: Option<MessageFile>,
@@ -1046,12 +1046,12 @@ mod tests {
 
     #[test]
     fn added_callback_binds_panel_markers_and_starts_message_runtime() {
-        let mut gm = GameManagerState::default();
+        let mut gm = GameManager::default();
         gm.stage_number = 2;
         gm.selected_entry.field06 = 5;
-        let mut anm = AnmManager::new();
+        let mut anm = SpriteEngine::new();
         let mut rng = Rng::new(3);
-        let manager = FrontManager::added_callback(
+        let manager = Gui::added_callback(
             &gm,
             Some(minimal_message_file(5)),
             None,
@@ -1068,29 +1068,29 @@ mod tests {
 
     #[test]
     fn empty_manager_adds_stage_label_and_formats_match_timer() {
-        let mut gm = GameManagerState::default();
+        let mut gm = GameManager::default();
         gm.active_frames = 60;
         let players = [PlayerState::new(0, 0, 0), PlayerState::new(1, 0, 0)];
-        let anm = AnmManager::new();
-        let mut ascii = AsciiManager::new();
+        let anm = SpriteEngine::new();
+        let mut ascii = AsciiText::new();
         let mut rec = Recorder::new();
-        let mut manager = FrontManager::new();
-        manager.draw(&gm, &players, &anm, &mut ascii, &mut rec);
+        let mut manager = Gui::new();
+        manager.on_draw(&gm, &players, &anm, &mut ascii, &mut rec);
         assert_eq!(ascii.strings.len(), 1);
         assert_eq!(ascii.strings[0].text, b"STAGE 1 00:01");
         ascii.reset_strings();
         gm.game_mode = 2;
         gm.active_frames = 7261;
-        manager.draw(&gm, &players, &anm, &mut ascii, &mut rec);
+        manager.on_draw(&gm, &players, &anm, &mut ascii, &mut rec);
         assert_eq!(ascii.strings.len(), 1);
         assert_eq!(ascii.strings[0].text, b"02:01");
     }
 
     #[test]
     fn panel_flash_and_enemy_indicator_match_native_rules() {
-        let mut gm = GameManagerState::default();
+        let mut gm = GameManager::default();
         gm.initialize_coordinate_bounds();
-        let mut manager = FrontManager::new();
+        let mut manager = Gui::new();
         manager.set_side_enemy_indicator_position(
             0,
             Some(Float3::new(24.0, 10.0, 0.0)),
@@ -1127,15 +1127,15 @@ mod tests {
         assert_eq!(manager.marker_vms[0].color1[A], 0);
 
         manager.set_panel_flash(1, 2, 0x80FF_0000);
-        let mut anm = AnmManager::new();
+        let mut anm = SpriteEngine::new();
         let mut rng = Rng::new(1);
-        let mut gm = GameManagerState::default();
+        let mut gm = GameManager::default();
         gm.initialize_coordinate_bounds();
         let mut players = [PlayerState::new(0, 0, 0), PlayerState::new(1, 0, 0)];
         let input = ReplayInputState::default();
         let mut score = ScoreData::default();
         let config = GameConfig::initialize();
-        manager.update(
+        manager.on_update(
             &input,
             &mut gm,
             &mut players,
@@ -1150,7 +1150,7 @@ mod tests {
             assert_eq!(vertex.diffuse, 0xFFFF_FFFF);
         }
         assert_eq!(manager.panel_timers[1], 1);
-        manager.update(
+        manager.on_update(
             &input,
             &mut gm,
             &mut players,
@@ -1164,7 +1164,7 @@ mod tests {
         for vertex in &manager.panel_vertices[1] {
             assert_eq!(vertex.diffuse, 0x80FF_0000);
         }
-        manager.update(
+        manager.on_update(
             &input,
             &mut gm,
             &mut players,
@@ -1209,13 +1209,13 @@ mod tests {
             }
         }
         data.extend_from_slice(&script);
-        let mut gm = GameManagerState::default();
+        let mut gm = GameManager::default();
         gm.initialize_coordinate_bounds();
         gm.selected_entry.field06 = 0;
-        let mut anm = AnmManager::new();
+        let mut anm = SpriteEngine::new();
         let mut rng = Rng::new(3);
         let manager_file = MessageFile::parse(data).expect("msg");
-        let mut manager = FrontManager::added_callback(
+        let mut manager = Gui::added_callback(
             &gm,
             Some(manager_file),
             None,
@@ -1230,7 +1230,7 @@ mod tests {
         let mut saw_script67 = false;
         let mut frames = 0;
         while manager.is_blocked() && frames < 10 {
-            let events = manager.update(
+            let events = manager.on_update(
                 &input,
                 &mut gm,
                 &mut players,
@@ -1243,7 +1243,7 @@ mod tests {
             );
             if events
                 .iter()
-                .any(|event| matches!(event, FrontManagerEvent::LoadFrontSideScript67))
+                .any(|event| matches!(event, GuiEvent::LoadFrontSideScript67))
             {
                 saw_script67 = true;
             }
@@ -1252,7 +1252,7 @@ mod tests {
                 assert_eq!(players[0].timer303c8.current, 0);
                 assert_eq!(manager.message.glyph_size, 24);
                 let mut rec = Recorder::new();
-                manager.draw(&gm, &players, &anm, &mut AsciiManager::new(), &mut rec);
+                manager.on_draw(&gm, &players, &anm, &mut AsciiText::new(), &mut rec);
             }
             frames += 1;
         }
@@ -1262,10 +1262,10 @@ mod tests {
 
     #[test]
     fn select_opponent_side_advances_match_wins_and_initializes_result_vms() {
-        let mut manager = FrontManager::new();
-        let mut gm = GameManagerState::default();
+        let mut manager = Gui::new();
+        let mut gm = GameManager::default();
         gm.runtime_values = [1, 2, 0, 0];
-        let mut anm = AnmManager::new();
+        let mut anm = SpriteEngine::new();
         let mut rng = Rng::new(4);
         manager.select_opponent_side(1, &mut gm, &mut anm, &mut rng);
         assert_eq!(gm.runtime_values[0], 2);
@@ -1288,9 +1288,9 @@ mod tests {
 
     #[test]
     fn initialize_result_bonus_computes_values_unlocks_and_adds_score() {
-        let mut manager = FrontManager::new();
+        let mut manager = Gui::new();
         manager.transition_side = 0;
-        let mut gm = GameManagerState::default();
+        let mut gm = GameManager::default();
         gm.game_mode = 0;
         gm.difficulty = 1;
         gm.stage_number = 8;
@@ -1302,7 +1302,7 @@ mod tests {
         players[0].header.state8c = 2;
         players[0].header.state90 = 1;
         players[0].header.state94 = 2;
-        let mut anm = AnmManager::new();
+        let mut anm = SpriteEngine::new();
         let mut rng = Rng::new(5);
         let mut score = ScoreData::default();
         let mut config = GameConfig::initialize();
@@ -1333,9 +1333,9 @@ mod tests {
         assert_eq!(gm.sides[0].runtime.phase, 9999);
         assert_eq!(gm.sides[0].runtime.score, 3_154_000);
 
-        let mut no_bonus = FrontManager::new();
+        let mut no_bonus = Gui::new();
         no_bonus.transition_side = 0;
-        let mut gm2 = GameManagerState::default();
+        let mut gm2 = GameManager::default();
         gm2.game_mode = 0;
         gm2.difficulty = 1;
         gm2.stage_number = 8;
@@ -1357,10 +1357,10 @@ mod tests {
 
     #[test]
     fn transition_frames_emit_shakes_aux_cleanup_and_parameter() {
-        let mut manager = FrontManager::new();
+        let mut manager = Gui::new();
         manager.transition_vm_count = 1;
         manager.transition_side = 1;
-        let mut gm = GameManagerState::default();
+        let mut gm = GameManager::default();
         gm.game_mode = 0;
         gm.difficulty = 1;
         gm.stage_number = 0;
@@ -1368,7 +1368,7 @@ mod tests {
         gm.sides[0].runtime.value00 = 1.5;
         gm.sides[1].runtime.result_transition = 0.0;
         let mut players = [PlayerState::new(0, 0, 0), PlayerState::new(1, 0, 0)];
-        let mut anm = AnmManager::new();
+        let mut anm = SpriteEngine::new();
         let mut rng = Rng::new(6);
         for player in &mut players {
             player.initialize_added_state(&mut gm, &mut rng);
@@ -1385,7 +1385,7 @@ mod tests {
         let mut saw_frame160 = false;
         let mut saw_frame190 = false;
         for _ in 0..191 {
-            let events = manager.update(
+            let events = manager.on_update(
                 &input,
                 &mut gm,
                 &mut players,
@@ -1398,7 +1398,7 @@ mod tests {
             );
             match manager.transition_frame.wrapping_sub(1) {
                 0 => {
-                    assert!(events.contains(&FrontManagerEvent::ClearCardAttackTimer {
+                    assert!(events.contains(&GuiEvent::ClearCardAttackTimer {
                         side: 0
                     }));
                     assert_eq!(gm.flags & 0x1800, 0x800);
@@ -1407,21 +1407,21 @@ mod tests {
                     saw_frame0 = true;
                 }
                 30 => {
-                    assert!(events.contains(&FrontManagerEvent::PlaySound {
+                    assert!(events.contains(&GuiEvent::PlaySound {
                         id: 49,
                         pan: 0
                     }));
-                    assert!(events.contains(&FrontManagerEvent::SetBackgroundTransition {
+                    assert!(events.contains(&GuiEvent::SetBackgroundTransition {
                         side: 0,
                         mode: 1,
                         frames: 30
                     }));
-                    assert!(events.contains(&FrontManagerEvent::StartShake {
+                    assert!(events.contains(&GuiEvent::StartShake {
                         duration: 60,
                         primary: 16,
                         context: 0
                     }));
-                    assert!(events.contains(&FrontManagerEvent::StartShake {
+                    assert!(events.contains(&GuiEvent::StartShake {
                         duration: 60,
                         primary: 4,
                         context: 1
@@ -1434,11 +1434,11 @@ mod tests {
                     assert!(manager.transition_started);
                 }
                 160 => {
-                    assert!(events.contains(&FrontManagerEvent::BeginAuxTransition));
+                    assert!(events.contains(&GuiEvent::BeginAuxTransition));
                     saw_frame160 = true;
                 }
                 190 => {
-                    assert!(events.contains(&FrontManagerEvent::CleanupGameplayState));
+                    assert!(events.contains(&GuiEvent::CleanupGameplayState));
                     assert_eq!(
                         gm.sides[1].selected_parameter,
                         opponent_parameter_at(46)

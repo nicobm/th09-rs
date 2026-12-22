@@ -1,14 +1,14 @@
-//! TH09 TitleScreen state machine (start menu and options subscreen).
+//! TH09 MainMenu state machine (start menu and options subscreen).
 //!
-//! Faithful translation of the N0zoM1z0/th09 `TitleScreen.cpp`,
+//! Faithful translation of the N0zoM1z0/th09 `MainMenu.cpp`,
 //! `TitleScreenOptions.cpp` and `TitleCalcCallback.cpp`/`TitleDrawCallback.cpp`
 //! paths exercised by the main menu. Additional title subscreens are added
 //! incrementally on top of this owner.
 
-use crate::core::spriteengine::AnmManager;
-use crate::core::sprite::{AnmVm, B, F_DRAW_ENABLED, G, R, SLOT_POS, SLOT_RGB1};
-use crate::core::ascii::AsciiManager;
-use crate::core::gamemanager::GameManagerState;
+use crate::core::spriteengine::SpriteEngine;
+use crate::core::sprite::{Sprite, B, F_DRAW_ENABLED, G, R, SLOT_POS, SLOT_RGB1};
+use crate::core::ascii::AsciiText;
+use crate::core::gamemanager::GameManager;
 use crate::core::unsorted::input::{DOWN, FOCUS, LEFT, RIGHT, UP};
 use crate::core::unsorted::rng::Rng;
 use crate::core::unsorted::types::Float3;
@@ -158,7 +158,7 @@ const TITLE_REPLAY_MATCH_NAMES: [&str; 4] = [
 /// One `sprt/musiccmt.txt` descriptor.  `path`/`title` keep vanilla Shift-JIS
 /// bytes so formatting into the 512×512 text strips matches the original.
 #[derive(Clone, Debug, Default)]
-pub struct MusicRoomTrack {
+pub struct MusicTune {
     pub path: Vec<u8>,
     pub title: Vec<u8>,
     pub descriptions: Vec<Vec<u8>>,
@@ -166,7 +166,7 @@ pub struct MusicRoomTrack {
 
 /// Side effects emitted by the title state machine to the app/audio layer.
 #[derive(Clone, Debug, PartialEq)]
-pub enum TitleEvent {
+pub enum MainMenuEvent {
     PlaySe { id: usize, pan: i32 },
     PlayMusic(i32),
     StopMusic,
@@ -180,11 +180,11 @@ pub enum TitleEvent {
     SaveReplay { path: String, name: [u8; 9] },
     ReloadReplays,
     PrepareNetwork,
-    StartGame(Box<GameManagerState>),
+    StartGame(Box<GameManager>),
     Quit,
 }
 
-pub struct TitleScreen {
+pub struct MainMenu {
     pub keyboard_selection: i32,
     pub previous_cursor: i32,
     pub current_screen_state: i32,
@@ -204,12 +204,12 @@ pub struct TitleScreen {
     pub options_ui_ready: i32,
     pub option_reset_counter: i32,
     pub config_snapshot: GameConfig,
-    pub vms: Vec<AnmVm>,
-    pub embedded_vms: Vec<AnmVm>,
+    pub vms: Vec<Sprite>,
+    pub embedded_vms: Vec<Sprite>,
     pub current_help_text_vm: Option<usize>,
     pub surface_name: &'static str,
     pub loaded_surface: Option<&'static str>,
-    pub gm: GameManagerState,
+    pub gm: GameManager,
     pub side0_character_cursor: i32,
     pub side1_character_cursor: i32,
     pub side0_character_confirmed: i32,
@@ -223,11 +223,11 @@ pub struct TitleScreen {
     pub key_config_ui_ready: i32,
     pub key_config_mapping: [ControllerBinding; 6],
     pub last_controller_button: i16,
-    pub music_tracks: Vec<MusicRoomTrack>,
+    pub music_tracks: Vec<MusicTune>,
     pub music_selected_song_index: i32,
     pub music_listing_offset: i32,
     pub music_paused: i32,
-    pub ascii: AsciiManager,
+    pub ascii: AsciiText,
     pub replay_slots: Vec<Option<Replay>>,
     pub replay_paths: Vec<Option<String>>,
     pub selected_replay: i32,
@@ -240,7 +240,7 @@ pub struct TitleScreen {
     pub replay_name: [u8; 9],
 }
 
-impl TitleScreen {
+impl MainMenu {
     pub fn new() -> Self {
         let mut title = Self {
             keyboard_selection: 0,
@@ -263,11 +263,11 @@ impl TitleScreen {
             option_reset_counter: 0,
             config_snapshot: GameConfig::initialize(),
             vms: Vec::new(),
-            embedded_vms: vec![AnmVm::default(); 57],
+            embedded_vms: vec![Sprite::default(); 57],
             current_help_text_vm: None,
             surface_name: "title/title00.png",
             loaded_surface: None,
-            gm: GameManagerState::default(),
+            gm: GameManager::default(),
             side0_character_cursor: 0,
             side1_character_cursor: 0,
             side0_character_confirmed: 0,
@@ -285,7 +285,7 @@ impl TitleScreen {
             music_selected_song_index: 0,
             music_listing_offset: 0,
             music_paused: 0,
-            ascii: AsciiManager::new(),
+            ascii: AsciiText::new(),
             replay_slots: vec![None; 50],
             replay_paths: vec![None; 50],
             selected_replay: 0,
@@ -303,10 +303,10 @@ impl TitleScreen {
         title
     }
 
-    /// `TitleScreen::TitleSetupThread`: load the 14 help/card text VMs, the
+    /// `MainMenu::TitleSetupThread`: load the 14 help/card text VMs, the
     /// result-text sprites, and the initial title surface. Resources
     /// (`text.anm`, `title01.anm`, `resulttext.anm`) are loaded by the app.
-    pub fn setup_after_anm(&mut self, manager: &mut AnmManager, rng: &mut Rng) {
+    pub fn setup_after_anm(&mut self, manager: &mut SpriteEngine, rng: &mut Rng) {
         for i in 0..14 {
             let _ = manager.set_and_execute_script_idx(
                 TEXT_ANM_SLOT,
@@ -392,7 +392,7 @@ impl TitleScreen {
             while descriptions.len() < 8 {
                 descriptions.push(Vec::new());
             }
-            tracks.push(MusicRoomTrack {
+            tracks.push(MusicTune {
                 path,
                 title,
                 descriptions,
@@ -402,8 +402,8 @@ impl TitleScreen {
         self.music_tracks.len()
     }
 
-    fn play_se(&self, events: &mut Vec<TitleEvent>, id: usize, pan: i32) {
-        events.push(TitleEvent::PlaySe { id, pan });
+    fn play_se(&self, events: &mut Vec<MainMenuEvent>, id: usize, pan: i32) {
+        events.push(MainMenuEvent::PlaySe { id, pan });
     }
 
     fn score_extra_unlocked(score: &ScoreData) -> bool {
@@ -419,7 +419,7 @@ impl TitleScreen {
         &mut self,
         input: &crate::core::unsorted::input::ReplayInputState,
         count: i32,
-        events: &mut Vec<TitleEvent>,
+        events: &mut Vec<MainMenuEvent>,
     ) -> i32 {
         if count == 0 {
             return 0;
@@ -448,7 +448,7 @@ impl TitleScreen {
         0
     }
 
-    fn set_menu_selection_sprites(&mut self, manager: &mut AnmManager, selected: i32, start: i32, count: i32) {
+    fn set_menu_selection_sprites(&mut self, manager: &mut SpriteEngine, selected: i32, start: i32, count: i32) {
         for index in start..start + count {
             if let Some(vm) = self.vms.get_mut(index as usize) {
                 let base = i32::from(vm.base_sprite_index);
@@ -464,14 +464,14 @@ impl TitleScreen {
         }
     }
 
-    fn update_menu_selection(&mut self, manager: &mut AnmManager) {
+    fn update_menu_selection(&mut self, manager: &mut SpriteEngine) {
         let (selected, start, count) = (self.keyboard_selection, self.menu_vm_start, self.menu_item_count);
         self.set_menu_selection_sprites(manager, selected, start, count);
     }
 
     fn draw_help_text(
-        manager: &AnmManager,
-        vm: &mut AnmVm,
+        manager: &SpriteEngine,
+        vm: &mut Sprite,
         text: &str,
         rec: &mut Recorder,
     ) {
@@ -482,16 +482,16 @@ impl TitleScreen {
     /// `TitleCalcCallback`: run the active screen update, then all VM scripts
     /// and the current help VM script every logic frame.
     #[allow(clippy::too_many_arguments)]
-    pub fn update(
+    pub fn on_update(
         &mut self,
-        manager: &mut AnmManager,
+        manager: &mut SpriteEngine,
         inputs: &crate::core::unsorted::input::InputStates,
         config: &mut GameConfig,
         score: &mut ScoreData,
         rng: &mut Rng,
         rec: &mut Recorder,
         pad_buttons: [u32; 2],
-        events: &mut Vec<TitleEvent>,
+        events: &mut Vec<MainMenuEvent>,
     ) -> i32 {
         if self.chain_state != 0 {
             return if self.chain_state == 2 { 4 } else { 1 };
@@ -622,24 +622,24 @@ impl TitleScreen {
         result
     }
 
-    fn ensure_surface(&mut self, name: &'static str, events: &mut Vec<TitleEvent>) {
+    fn ensure_surface(&mut self, name: &'static str, events: &mut Vec<MainMenuEvent>) {
         self.surface_name = name;
         if self.loaded_surface != Some(name) {
             self.loaded_surface = Some(name);
-            events.push(TitleEvent::LoadSurface(name));
+            events.push(MainMenuEvent::LoadSurface(name));
         }
     }
 
     #[allow(clippy::too_many_arguments)]
     fn on_update_start_menu(
         &mut self,
-        manager: &mut AnmManager,
+        manager: &mut SpriteEngine,
         input: &crate::core::unsorted::input::ReplayInputState,
         config: &mut GameConfig,
         score: &ScoreData,
         rng: &mut Rng,
         rec: &mut Recorder,
-        events: &mut Vec<TitleEvent>,
+        events: &mut Vec<MainMenuEvent>,
     ) -> i32 {
         switch_start_menu(
             self,
@@ -656,11 +656,11 @@ impl TitleScreen {
     #[allow(clippy::too_many_arguments)]
     fn on_update_replay_save(
         &mut self,
-        manager: &mut AnmManager,
+        manager: &mut SpriteEngine,
         input: &crate::core::unsorted::input::ReplayInputState,
         score: &mut ScoreData,
         rng: &mut Rng,
-        events: &mut Vec<TitleEvent>,
+        events: &mut Vec<MainMenuEvent>,
     ) -> i32 {
         switch_replay_save(self, manager, input, score, rng, events)
     }
@@ -668,11 +668,11 @@ impl TitleScreen {
     #[allow(clippy::too_many_arguments)]
     fn on_update_result(
         &mut self,
-        manager: &mut AnmManager,
+        manager: &mut SpriteEngine,
         input: &crate::core::unsorted::input::ReplayInputState,
         score: &mut ScoreData,
         rng: &mut Rng,
-        events: &mut Vec<TitleEvent>,
+        events: &mut Vec<MainMenuEvent>,
     ) -> i32 {
         switch_result_view(self, manager, input, score, rng, events)
     }
@@ -680,21 +680,21 @@ impl TitleScreen {
     #[allow(clippy::too_many_arguments)]
     fn on_update_result_name_entry(
         &mut self,
-        manager: &mut AnmManager,
+        manager: &mut SpriteEngine,
         input: &crate::core::unsorted::input::ReplayInputState,
         score: &mut ScoreData,
         rng: &mut Rng,
-        events: &mut Vec<TitleEvent>,
+        events: &mut Vec<MainMenuEvent>,
     ) -> i32 {
         switch_result_name_entry(self, manager, input, score, rng, events)
     }
 
     fn on_update_replay_menu(
         &mut self,
-        manager: &mut AnmManager,
+        manager: &mut SpriteEngine,
         input: &crate::core::unsorted::input::ReplayInputState,
         config: &GameConfig,
-        events: &mut Vec<TitleEvent>,
+        events: &mut Vec<MainMenuEvent>,
     ) -> i32 {
         switch_replay_menu(self, manager, input, config, events)
     }
@@ -702,12 +702,12 @@ impl TitleScreen {
     #[allow(clippy::too_many_arguments)]
     fn on_update_music_room(
         &mut self,
-        manager: &mut AnmManager,
+        manager: &mut SpriteEngine,
         input: &crate::core::unsorted::input::ReplayInputState,
         score: &ScoreData,
         rng: &mut Rng,
         rec: &mut Recorder,
-        events: &mut Vec<TitleEvent>,
+        events: &mut Vec<MainMenuEvent>,
     ) -> i32 {
         switch_music_room(self, manager, input, score, rng, rec, events)
     }
@@ -715,14 +715,14 @@ impl TitleScreen {
     #[allow(clippy::too_many_arguments)]
     fn on_update_key_config(
         &mut self,
-        manager: &mut AnmManager,
+        manager: &mut SpriteEngine,
         input: &crate::core::unsorted::input::ReplayInputState,
         config: &mut GameConfig,
         score: &ScoreData,
         rng: &mut Rng,
         rec: &mut Recorder,
         pad_buttons: [u32; 2],
-        events: &mut Vec<TitleEvent>,
+        events: &mut Vec<MainMenuEvent>,
     ) -> i32 {
         switch_key_config(
             self,
@@ -740,19 +740,19 @@ impl TitleScreen {
     #[allow(clippy::too_many_arguments)]
     fn on_update_options(
         &mut self,
-        manager: &mut AnmManager,
+        manager: &mut SpriteEngine,
         input: &crate::core::unsorted::input::ReplayInputState,
         config: &mut GameConfig,
         score: &ScoreData,
         rng: &mut Rng,
         rec: &mut Recorder,
-        events: &mut Vec<TitleEvent>,
+        events: &mut Vec<MainMenuEvent>,
     ) -> i32 {
         switch_options_menu(self, manager, input, config, score, rng, rec, events)
     }
 
     /// `TitleDrawCallback` for the start menu and options screens.
-    pub fn draw(&mut self, manager: &AnmManager, score: &ScoreData, rec: &mut Recorder) {
+    pub fn on_draw(&mut self, manager: &SpriteEngine, score: &ScoreData, rec: &mut Recorder) {
         if self.chain_state != 0 {
             return;
         }
@@ -803,7 +803,7 @@ impl TitleScreen {
     }
 }
 
-impl Default for TitleScreen {
+impl Default for MainMenu {
     fn default() -> Self {
         Self::new()
     }
@@ -811,16 +811,16 @@ impl Default for TitleScreen {
 
 #[allow(clippy::too_many_arguments)]
 fn switch_start_menu(
-    title: &mut TitleScreen,
-    manager: &mut AnmManager,
+    title: &mut MainMenu,
+    manager: &mut SpriteEngine,
     input: &crate::core::unsorted::input::ReplayInputState,
     config: &mut GameConfig,
     score: &ScoreData,
     rng: &mut Rng,
     rec: &mut Recorder,
-    events: &mut Vec<TitleEvent>,
+    events: &mut Vec<MainMenuEvent>,
 ) -> i32 {
-    let extra_unlocked = TitleScreen::score_extra_unlocked(score);
+    let extra_unlocked = MainMenu::score_extra_unlocked(score);
     match title.current_screen_state {
         TITLE_SUBSCREEN_STATE_INIT => {
             if title.state_timer2 == 0 {
@@ -828,7 +828,7 @@ fn switch_start_menu(
                     title.previous_screen,
                     0 | 14 | 12 | 15
                 ) {
-                    events.push(TitleEvent::PlayMusic(0));
+                    events.push(MainMenuEvent::PlayMusic(0));
                 }
                 if matches!(
                     title.previous_screen,
@@ -837,7 +837,7 @@ fn switch_start_menu(
                     title.ensure_surface("title/title00.png", events);
                 }
                 if title.vms.is_empty() {
-                    title.vms = vec![AnmVm::default(); 223];
+                    title.vms = vec![Sprite::default(); 223];
                     manager.execute_anm_idx_array(TITLE_ANM_SLOT, &mut title.vms, 0, rng);
                 }
                 manager.set_interrupt_array(&mut title.vms, 2);
@@ -860,7 +860,7 @@ fn switch_start_menu(
             if title.state_timer2 < 8 {
                 let index = title.state_timer2 as usize;
                 if let Some(vm) = title.embedded_vms.get_mut(index) {
-                    TitleScreen::draw_help_text(manager, vm, TITLE_HELP[index], rec);
+                    MainMenu::draw_help_text(manager, vm, TITLE_HELP[index], rec);
                 }
                 title.state_timer2 += 1;
                 return 1;
@@ -904,7 +904,7 @@ fn switch_start_menu(
             if title.state_timer >= 60 {
                 title.vms.clear();
                 title.state_timer2 = 0;
-                events.push(TitleEvent::Quit);
+                events.push(MainMenuEvent::Quit);
                 return 0;
             }
         }
@@ -924,15 +924,15 @@ fn switch_start_menu(
 
 #[allow(clippy::too_many_arguments)]
 fn switch_start_menu_active(
-    title: &mut TitleScreen,
-    manager: &mut AnmManager,
+    title: &mut MainMenu,
+    manager: &mut SpriteEngine,
     input: &crate::core::unsorted::input::ReplayInputState,
     config: &mut GameConfig,
     score: &ScoreData,
     extra_unlocked: bool,
     rng: &mut Rng,
     rec: &mut Recorder,
-    events: &mut Vec<TitleEvent>,
+    events: &mut Vec<MainMenuEvent>,
 ) -> Option<i32> {
     let moved = title.move_cursor_vertical(input, 8, events);
     if moved != 0 {
@@ -1077,14 +1077,14 @@ fn switch_start_menu_active(
 
 #[allow(clippy::too_many_arguments)]
 fn switch_options_menu(
-    title: &mut TitleScreen,
-    manager: &mut AnmManager,
+    title: &mut MainMenu,
+    manager: &mut SpriteEngine,
     input: &crate::core::unsorted::input::ReplayInputState,
     config: &mut GameConfig,
     score: &ScoreData,
     rng: &mut Rng,
     rec: &mut Recorder,
-    events: &mut Vec<TitleEvent>,
+    events: &mut Vec<MainMenuEvent>,
 ) -> i32 {
     if title.current_screen_state == TITLE_SUBSCREEN_STATE_INIT {
         if title.state_timer2 == 0 {
@@ -1101,7 +1101,7 @@ fn switch_options_menu(
         title.current_screen_state = TITLE_SUBSCREEN_STATE_ACTIVE;
         for (i, text) in TITLE_OPTIONS_HELP.iter().enumerate() {
             if let Some(vm) = title.embedded_vms.get_mut(i) {
-                TitleScreen::draw_help_text(manager, vm, text, rec);
+                MainMenu::draw_help_text(manager, vm, text, rec);
             }
         }
     }
@@ -1143,9 +1143,9 @@ fn switch_options_menu(
             }
             TITLE_OPTIONS_ITEM_BGM_MODE => {
                 title.play_se(events, SOUND_MOVE_MENU, 0);
-                events.push(TitleEvent::StopMusic);
+                events.push(MainMenuEvent::StopMusic);
                 config.music_mode = if config.music_mode == 0 { 1 } else { config.music_mode - 1 };
-                events.push(TitleEvent::PlayMusic(0));
+                events.push(MainMenuEvent::PlayMusic(0));
                 title.set_menu_selection_sprites(manager, i32::from(config.music_mode), 23, 3);
             }
             TITLE_OPTIONS_ITEM_WINDOW_MODE => {
@@ -1176,9 +1176,9 @@ fn switch_options_menu(
             }
             TITLE_OPTIONS_ITEM_BGM_MODE => {
                 title.play_se(events, SOUND_MOVE_MENU, 0);
-                events.push(TitleEvent::StopMusic);
+                events.push(MainMenuEvent::StopMusic);
                 config.music_mode = if config.music_mode >= 1 { 0 } else { config.music_mode + 1 };
-                events.push(TitleEvent::PlayMusic(0));
+                events.push(MainMenuEvent::PlayMusic(0));
                 title.set_menu_selection_sprites(manager, i32::from(config.music_mode), 23, 3);
             }
             TITLE_OPTIONS_ITEM_WINDOW_MODE => {
@@ -1194,7 +1194,7 @@ fn switch_options_menu(
     }
 
     adjust_option_volumes(title, input, config, events, 1);
-    events.push(TitleEvent::VolumesChanged {
+    events.push(MainMenuEvent::VolumesChanged {
         bgm: config.music_volume,
         sfx: config.sfx_volume,
     });
@@ -1255,14 +1255,14 @@ fn switch_options_menu(
 
 #[allow(clippy::too_many_arguments)]
 fn options_leave(
-    title: &mut TitleScreen,
-    manager: &mut AnmManager,
+    title: &mut MainMenu,
+    manager: &mut SpriteEngine,
     input: &crate::core::unsorted::input::ReplayInputState,
     config: &mut GameConfig,
     score: &ScoreData,
     rng: &mut Rng,
     rec: &mut Recorder,
-    events: &mut Vec<TitleEvent>,
+    events: &mut Vec<MainMenuEvent>,
 ) -> i32 {
     title.keyboard_selection = TITLE_START_MENU_OPTIONS;
     title.change_current_screen(TITLE_SCREEN_START_MENU);
@@ -1271,17 +1271,17 @@ fn options_leave(
     if title.config_snapshot.value_ad != config.value_ad
         || title.config_snapshot.windowed != config.windowed
     {
-        events.push(TitleEvent::FullscreenChanged(config.windowed == 0));
+        events.push(MainMenuEvent::FullscreenChanged(config.windowed == 0));
         return 5;
     }
     1
 }
 
 fn set_window_mode_option(
-    title: &mut TitleScreen,
-    manager: &mut AnmManager,
+    title: &mut MainMenu,
+    manager: &mut SpriteEngine,
     config: &mut GameConfig,
-    events: &mut Vec<TitleEvent>,
+    events: &mut Vec<MainMenuEvent>,
     windowed: u8,
 ) {
     if config.windowed == windowed {
@@ -1290,10 +1290,10 @@ fn set_window_mode_option(
     config.windowed = windowed;
     title.config_snapshot.windowed = windowed;
     title.set_menu_selection_sprites(manager, i32::from(windowed), 34, 2);
-    events.push(TitleEvent::FullscreenChanged(windowed == 0));
+    events.push(MainMenuEvent::FullscreenChanged(windowed == 0));
 }
 
-fn update_option_volume_sprites(title: &mut TitleScreen, manager: &mut AnmManager, config: &GameConfig) {
+fn update_option_volume_sprites(title: &mut MainMenu, manager: &mut SpriteEngine, config: &GameConfig) {
     let bgm = config.music_volume as i8;
     let sfx = config.sfx_volume as i8;
     set_option_digits(title, manager, bgm, [26, 27, 28], 29);
@@ -1301,13 +1301,13 @@ fn update_option_volume_sprites(title: &mut TitleScreen, manager: &mut AnmManage
 }
 
 fn set_option_digits(
-    title: &mut TitleScreen,
-    manager: &mut AnmManager,
+    title: &mut MainMenu,
+    manager: &mut SpriteEngine,
     value: i8,
     digits: [usize; 3],
     colon: usize,
 ) {
-    let set_alpha = |vm: &mut AnmVm, on: bool| {
+    let set_alpha = |vm: &mut Sprite, on: bool| {
         if on {
             vm.color1[crate::core::sprite::A] = 0xFF;
             vm.flags |= F_DRAW_ENABLED;
@@ -1347,10 +1347,10 @@ fn set_option_digits(
 }
 
 fn adjust_option_volumes(
-    title: &mut TitleScreen,
+    title: &mut MainMenu,
     input: &crate::core::unsorted::input::ReplayInputState,
     config: &mut GameConfig,
-    events: &mut Vec<TitleEvent>,
+    events: &mut Vec<MainMenuEvent>,
     step: u8,
 ) {
     if input.word_06 & LEFT != 0 {
@@ -1369,7 +1369,7 @@ fn adjust_option_volumes(
             }
             _ => return,
         }
-        events.push(TitleEvent::VolumesChanged {
+        events.push(MainMenuEvent::VolumesChanged {
             bgm: config.music_volume,
             sfx: config.sfx_volume,
         });
@@ -1388,7 +1388,7 @@ fn adjust_option_volumes(
             }
             _ => return,
         }
-        events.push(TitleEvent::VolumesChanged {
+        events.push(MainMenuEvent::VolumesChanged {
             bgm: config.music_volume,
             sfx: config.sfx_volume,
         });
@@ -1413,17 +1413,17 @@ const NAME_KEY_CONFIRM: i32 = 95;
 const NAME_KEY_SPACE_COLUMN: i32 = 14;
 const NAME_KEY_CONFIRM_COLUMN: i32 = 15;
 
-impl TitleScreen {
+impl MainMenu {
     #[allow(clippy::too_many_arguments)]
     fn on_update_difficulty_select(
         &mut self,
-        manager: &mut AnmManager,
+        manager: &mut SpriteEngine,
         inputs: &crate::core::unsorted::input::InputStates,
         config: &mut GameConfig,
         score: &ScoreData,
         rng: &mut Rng,
         rec: &mut Recorder,
-        events: &mut Vec<TitleEvent>,
+        events: &mut Vec<MainMenuEvent>,
     ) -> i32 {
         let shared = inputs.shared();
         switch_difficulty_select(self, manager, inputs, shared, config, score, rng, rec, events)
@@ -1432,13 +1432,13 @@ impl TitleScreen {
     #[allow(clippy::too_many_arguments)]
     fn on_update_mode_select(
         &mut self,
-        manager: &mut AnmManager,
+        manager: &mut SpriteEngine,
         input: &crate::core::unsorted::input::ReplayInputState,
         config: &mut GameConfig,
         score: &ScoreData,
         rng: &mut Rng,
         rec: &mut Recorder,
-        events: &mut Vec<TitleEvent>,
+        events: &mut Vec<MainMenuEvent>,
     ) -> i32 {
         switch_mode_select(self, manager, input, config, score, rng, rec, events)
     }
@@ -1446,13 +1446,13 @@ impl TitleScreen {
     #[allow(clippy::too_many_arguments)]
     fn on_update_character_select(
         &mut self,
-        manager: &mut AnmManager,
+        manager: &mut SpriteEngine,
         input: &crate::core::unsorted::input::ReplayInputState,
         config: &mut GameConfig,
         score: &ScoreData,
         rng: &mut Rng,
         rec: &mut Recorder,
-        events: &mut Vec<TitleEvent>,
+        events: &mut Vec<MainMenuEvent>,
     ) -> i32 {
         switch_character_select(self, manager, input, config, score, rng, rec, events)
     }
@@ -1460,12 +1460,12 @@ impl TitleScreen {
     #[allow(clippy::too_many_arguments)]
     fn update_screen8_mode0(
         &mut self,
-        manager: &mut AnmManager,
+        manager: &mut SpriteEngine,
         inputs: &crate::core::unsorted::input::InputStates,
         config: &mut GameConfig,
         score: &ScoreData,
         rng: &mut Rng,
-        events: &mut Vec<TitleEvent>,
+        events: &mut Vec<MainMenuEvent>,
     ) -> i32 {
         switch_screen8_mode0(self, manager, inputs, config, score, rng, events)
     }
@@ -1473,12 +1473,12 @@ impl TitleScreen {
     #[allow(clippy::too_many_arguments)]
     fn update_screen8_mode123(
         &mut self,
-        manager: &mut AnmManager,
+        manager: &mut SpriteEngine,
         inputs: &crate::core::unsorted::input::InputStates,
         config: &mut GameConfig,
         score: &ScoreData,
         rng: &mut Rng,
-        events: &mut Vec<TitleEvent>,
+        events: &mut Vec<MainMenuEvent>,
     ) -> i32 {
         switch_screen8_mode123(self, manager, inputs, config, score, rng, events)
     }
@@ -1486,12 +1486,12 @@ impl TitleScreen {
     #[allow(clippy::too_many_arguments)]
     fn update_screen16(
         &mut self,
-        manager: &mut AnmManager,
+        manager: &mut SpriteEngine,
         inputs: &crate::core::unsorted::input::InputStates,
         config: &mut GameConfig,
         score: &ScoreData,
         rng: &mut Rng,
-        events: &mut Vec<TitleEvent>,
+        events: &mut Vec<MainMenuEvent>,
     ) -> i32 {
         switch_screen16(self, manager, inputs, config, score, rng, events)
     }
@@ -1544,11 +1544,11 @@ fn character_at(order: &[i32; 16], cursor: i32) -> i32 {
 }
 
 fn move_cursor_horizontal_shared(
-    title: &mut TitleScreen,
+    title: &mut MainMenu,
     input: &crate::core::unsorted::input::ReplayInputState,
     cursor_side: i32,
     count: i32,
-    events: &mut Vec<TitleEvent>,
+    events: &mut Vec<MainMenuEvent>,
 ) -> i32 {
     if count == 0 {
         return 0;
@@ -1580,7 +1580,7 @@ fn assign_timer(timer: &mut crate::core::timer::ZunTimer, current: i32) {
     timer.previous = -999_999;
 }
 
-fn configure_pos_interp(vm: &mut AnmVm, duration: i32, mode: u8, start: Float3, end: Float3) {
+fn configure_pos_interp(vm: &mut Sprite, duration: i32, mode: u8, start: Float3, end: Float3) {
     assign_timer(&mut vm.interp_current[SLOT_POS], 0);
     assign_timer(&mut vm.interp_end[SLOT_POS], duration);
     vm.interp_mode[SLOT_POS] = mode;
@@ -1588,7 +1588,7 @@ fn configure_pos_interp(vm: &mut AnmVm, duration: i32, mode: u8, start: Float3, 
     vm.pos_final = end;
 }
 
-fn configure_color_interp(vm: &mut AnmVm, duration: i32, mode: u8, start: u32, end: u32) {
+fn configure_color_interp(vm: &mut Sprite, duration: i32, mode: u8, start: u32, end: u32) {
     assign_timer(&mut vm.interp_current[SLOT_RGB1], 0);
     assign_timer(&mut vm.interp_end[SLOT_RGB1], duration);
     vm.interp_mode[SLOT_RGB1] = mode;
@@ -1601,15 +1601,15 @@ fn configure_color_interp(vm: &mut AnmVm, duration: i32, mode: u8, start: u32, e
     vm.color1_final[B] = get(end, 0);
 }
 
-fn set_vm_rgb(vm: &mut AnmVm, v: u8) {
+fn set_vm_rgb(vm: &mut Sprite, v: u8) {
     vm.color1[R] = v;
     vm.color1[G] = v;
     vm.color1[B] = v;
 }
 
 fn set_character_cursor_active(
-    title: &mut TitleScreen,
-    manager: &mut AnmManager,
+    title: &mut MainMenu,
+    manager: &mut SpriteEngine,
     rng: &mut Rng,
     selected: i32,
     start: i32,
@@ -1637,8 +1637,8 @@ fn set_character_cursor_active(
 }
 
 fn set_character_cursor_reverse(
-    title: &mut TitleScreen,
-    manager: &mut AnmManager,
+    title: &mut MainMenu,
+    manager: &mut SpriteEngine,
     selected: i32,
     start: i32,
     count: i32,
@@ -1683,8 +1683,8 @@ fn setting_choice_sprite(value: i32, first: bool) -> i32 {
 }
 
 fn set_character_setting_sprites(
-    title: &mut TitleScreen,
-    manager: &mut AnmManager,
+    title: &mut MainMenu,
+    manager: &mut SpriteEngine,
     side0_setting: i32,
     side1_setting: i32,
 ) {
@@ -1713,8 +1713,8 @@ fn set_character_setting_sprites(
 }
 
 fn update_character_settings(
-    title: &mut TitleScreen,
-    manager: &mut AnmManager,
+    title: &mut MainMenu,
+    manager: &mut SpriteEngine,
     side0_setting: i32,
     side1_setting: i32,
 ) {
@@ -1731,7 +1731,7 @@ fn update_character_settings(
     set_character_setting_sprites(title, manager, side0_setting, side1_setting);
 }
 
-fn set_character_setting_indicator(title: &mut TitleScreen, side: usize, value: i32) -> i32 {
+fn set_character_setting_indicator(title: &mut MainMenu, side: usize, value: i32) -> i32 {
     let id: i16 = if value != 0 { 9 } else { 10 };
     if let Some(vm) = title.vms.get_mut(153 + side) {
         vm.pending_interrupt = id;
@@ -1740,7 +1740,7 @@ fn set_character_setting_indicator(title: &mut TitleScreen, side: usize, value: 
 }
 
 fn update_character_selection_visuals(
-    title: &mut TitleScreen,
+    title: &mut MainMenu,
     score: &ScoreData,
     side: usize,
     selected_character: i32,
@@ -1794,7 +1794,7 @@ fn update_character_selection_visuals(
 }
 
 fn update_screen16_selection_visuals(
-    title: &mut TitleScreen,
+    title: &mut MainMenu,
     score: &ScoreData,
     selected_character: i32,
     order: &[i32; 16],
@@ -1847,23 +1847,23 @@ fn setting_indicator_value(score: &ScoreData, character: i32, difficulty: u8) ->
         .unwrap_or(0)
 }
 
-fn start_game(title: &mut TitleScreen, events: &mut Vec<TitleEvent>, extra: bool) {
+fn start_game(title: &mut MainMenu, events: &mut Vec<MainMenuEvent>, extra: bool) {
     title.gm.difficulty = title.gm.difficulty.max(0);
     let _ = extra;
-    events.push(TitleEvent::StartGame(Box::new(title.gm.clone())));
+    events.push(MainMenuEvent::StartGame(Box::new(title.gm.clone())));
 }
 
 #[allow(clippy::too_many_arguments)]
 fn switch_difficulty_select(
-    title: &mut TitleScreen,
-    manager: &mut AnmManager,
+    title: &mut MainMenu,
+    manager: &mut SpriteEngine,
     inputs: &crate::core::unsorted::input::InputStates,
     input: &crate::core::unsorted::input::ReplayInputState,
     config: &mut GameConfig,
     score: &ScoreData,
     rng: &mut Rng,
     rec: &mut Recorder,
-    events: &mut Vec<TitleEvent>,
+    events: &mut Vec<MainMenuEvent>,
 ) -> i32 {
     match title.current_screen_state {
         TITLE_SUBSCREEN_STATE_INIT => {
@@ -2018,14 +2018,14 @@ fn switch_difficulty_select(
 
 #[allow(clippy::too_many_arguments)]
 fn switch_mode_select(
-    title: &mut TitleScreen,
-    manager: &mut AnmManager,
+    title: &mut MainMenu,
+    manager: &mut SpriteEngine,
     input: &crate::core::unsorted::input::ReplayInputState,
     config: &mut GameConfig,
     score: &ScoreData,
     rng: &mut Rng,
     rec: &mut Recorder,
-    events: &mut Vec<TitleEvent>,
+    events: &mut Vec<MainMenuEvent>,
 ) -> i32 {
     match title.current_screen_state {
         TITLE_SUBSCREEN_STATE_INIT => {
@@ -2071,7 +2071,7 @@ fn switch_mode_select(
             if input.word_06 & 0x1001 != 0 {
                 title.gm.replay_mode = title.keyboard_selection;
                 if title.gm.replay_mode == 4 {
-                    events.push(TitleEvent::PrepareNetwork);
+                    events.push(MainMenuEvent::PrepareNetwork);
                     config.difficulty = 1;
                     title.gm.sides[0].character_id = 0;
                     title.gm.sides[1].character_id = 1;
@@ -2116,14 +2116,14 @@ fn switch_mode_select(
 
 #[allow(clippy::too_many_arguments)]
 fn switch_character_select(
-    title: &mut TitleScreen,
-    manager: &mut AnmManager,
+    title: &mut MainMenu,
+    manager: &mut SpriteEngine,
     input: &crate::core::unsorted::input::ReplayInputState,
     config: &mut GameConfig,
     score: &ScoreData,
     rng: &mut Rng,
     rec: &mut Recorder,
-    events: &mut Vec<TitleEvent>,
+    events: &mut Vec<MainMenuEvent>,
 ) -> i32 {
     let _ = rec;
     match title.current_screen_state {
@@ -2310,7 +2310,7 @@ fn switch_character_select(
                 title.gm.sides[0].aux_path_index = i32::from((input.current_input >> 2) & 1);
             }
             if title.side0_character_confirmed != 0 && title.side1_character_confirmed != 0 {
-                events.push(TitleEvent::StopMusic);
+                events.push(MainMenuEvent::StopMusic);
                 title.gm.sides[0].character_id = character;
                 title.gm.sides[1].character_id = 0;
                 title.gm.sides[1].aux_path_index = i32::from((input.current_input >> 14) & 1);
@@ -2356,10 +2356,10 @@ fn switch_character_select(
 }
 
 fn move_cursor_four_way(
-    title: &mut TitleScreen,
+    title: &mut MainMenu,
     input: &crate::core::unsorted::input::ReplayInputState,
     count: i32,
-    events: &mut Vec<TitleEvent>,
+    events: &mut Vec<MainMenuEvent>,
 ) -> i32 {
     if count == 0 {
         return 0;
@@ -2401,13 +2401,13 @@ fn move_cursor_four_way(
 
 #[allow(clippy::too_many_arguments)]
 fn switch_screen8_mode0(
-    title: &mut TitleScreen,
-    manager: &mut AnmManager,
+    title: &mut MainMenu,
+    manager: &mut SpriteEngine,
     inputs: &crate::core::unsorted::input::InputStates,
     config: &mut GameConfig,
     score: &ScoreData,
     rng: &mut Rng,
-    events: &mut Vec<TitleEvent>,
+    events: &mut Vec<MainMenuEvent>,
 ) -> i32 {
     let _ = config;
     let p0 = &inputs.states[0];
@@ -2902,13 +2902,13 @@ fn switch_screen8_mode0(
 
 #[allow(clippy::too_many_arguments)]
 fn switch_screen8_mode123(
-    title: &mut TitleScreen,
-    manager: &mut AnmManager,
+    title: &mut MainMenu,
+    manager: &mut SpriteEngine,
     inputs: &crate::core::unsorted::input::InputStates,
     config: &mut GameConfig,
     score: &ScoreData,
     rng: &mut Rng,
-    events: &mut Vec<TitleEvent>,
+    events: &mut Vec<MainMenuEvent>,
 ) -> i32 {
     let input = inputs.shared();
     match title.current_screen_state {
@@ -3343,13 +3343,13 @@ fn switch_screen8_mode123(
 
 #[allow(clippy::too_many_arguments)]
 fn switch_screen16(
-    title: &mut TitleScreen,
-    manager: &mut AnmManager,
+    title: &mut MainMenu,
+    manager: &mut SpriteEngine,
     inputs: &crate::core::unsorted::input::InputStates,
     config: &mut GameConfig,
     score: &ScoreData,
     rng: &mut Rng,
-    events: &mut Vec<TitleEvent>,
+    events: &mut Vec<MainMenuEvent>,
 ) -> i32 {
     let input = inputs.shared();
     match title.current_screen_state {
@@ -3435,7 +3435,7 @@ fn switch_screen16(
             }
             if input.word_06 & 0x1001 != 0 {
                 title.play_se(events, SOUND_SELECT, 0);
-                events.push(TitleEvent::StopMusic);
+                events.push(MainMenuEvent::StopMusic);
                 title.gm.stage_number = 0;
                 if title.current_screen == TITLE_SCREEN_CHARACTER_STORY {
                     title.gm.sides[1].selector = 1;
@@ -3499,8 +3499,8 @@ fn switch_screen16(
 }
 
 fn set_indexed_sprite_choice(
-    title: &mut TitleScreen,
-    manager: &mut AnmManager,
+    title: &mut MainMenu,
+    manager: &mut SpriteEngine,
     choice: i32,
     vm_index: i32,
 ) {
@@ -3513,8 +3513,8 @@ fn set_indexed_sprite_choice(
 }
 
 fn set_two_digit_vm_value(
-    title: &mut TitleScreen,
-    manager: &mut AnmManager,
+    title: &mut MainMenu,
+    manager: &mut SpriteEngine,
     first_index: usize,
     value: i16,
 ) {
@@ -3572,7 +3572,7 @@ fn key_device_conflict(other: u8, candidate: u8) -> bool {
         || (other == 4 && matches!(candidate, 2 | 4))
 }
 
-fn set_key_config_colors(title: &mut TitleScreen, device: u8) {
+fn set_key_config_colors(title: &mut MainMenu, device: u8) {
     let color = if device >= 2 {
         [0x60, 0x60, 0x60, 0xFF]
     } else {
@@ -3585,7 +3585,7 @@ fn set_key_config_colors(title: &mut TitleScreen, device: u8) {
     }
 }
 
-fn update_key_config_digits(title: &mut TitleScreen, manager: &mut AnmManager) {
+fn update_key_config_digits(title: &mut MainMenu, manager: &mut SpriteEngine) {
     let binding = if title.key_config_side == 0 { 0 } else { 3 };
     let words = title.key_config_mapping[binding].words;
     for (pair, slot) in [(50usize, 0usize), (52, 1), (54, 2), (56, 8), (58, 3)] {
@@ -3594,8 +3594,8 @@ fn update_key_config_digits(title: &mut TitleScreen, manager: &mut AnmManager) {
 }
 
 fn update_key_config_choices(
-    title: &mut TitleScreen,
-    manager: &mut AnmManager,
+    title: &mut MainMenu,
+    manager: &mut SpriteEngine,
     config: &GameConfig,
 ) {
     let side = title.key_config_side.clamp(0, 1);
@@ -3618,15 +3618,15 @@ fn swap_duplicate_mapping_word(words: &mut [u16; 9], incoming: u16, replacement:
 
 #[allow(clippy::too_many_arguments)]
 fn switch_key_config(
-    title: &mut TitleScreen,
-    manager: &mut AnmManager,
+    title: &mut MainMenu,
+    manager: &mut SpriteEngine,
     input: &crate::core::unsorted::input::ReplayInputState,
     config: &mut GameConfig,
     score: &ScoreData,
     rng: &mut Rng,
     rec: &mut Recorder,
     pad_buttons: [u32; 2],
-    events: &mut Vec<TitleEvent>,
+    events: &mut Vec<MainMenuEvent>,
 ) -> i32 {
     let _ = score;
     if title.current_screen_state == TITLE_SUBSCREEN_STATE_INIT {
@@ -3647,7 +3647,7 @@ fn switch_key_config(
         title.current_screen_state = TITLE_SUBSCREEN_STATE_ACTIVE;
         for (help_index, text) in TITLE_KEY_CONFIG_HELP.iter().enumerate() {
             if let Some(vm) = title.embedded_vms.get_mut(help_index) {
-                TitleScreen::draw_help_text(manager, vm, text, rec);
+                MainMenu::draw_help_text(manager, vm, text, rec);
             }
         }
     }
@@ -3851,7 +3851,7 @@ fn music_locked_title(title: &[u8]) -> Vec<u8> {
     out
 }
 
-fn set_music_range_interrupts(title: &mut TitleScreen, selected: i32, start: i32, count: i32) {
+fn set_music_range_interrupts(title: &mut MainMenu, selected: i32, start: i32, count: i32) {
     for index in start..start + count {
         if let Some(vm) = title.vms.get_mut(index as usize) {
             vm.pending_interrupt = 8;
@@ -3862,7 +3862,7 @@ fn set_music_range_interrupts(title: &mut TitleScreen, selected: i32, start: i32
     }
 }
 
-fn apply_music_listing(title: &mut TitleScreen, track_count: i32) {
+fn apply_music_listing(title: &mut MainMenu, track_count: i32) {
     let offset = title.music_listing_offset;
     for i in 0..offset.min(30) {
         if let Some(vm) = title.vms.get_mut(159 + i as usize) {
@@ -3883,23 +3883,23 @@ fn apply_music_listing(title: &mut TitleScreen, track_count: i32) {
     }
 }
 
-fn play_selected_music(title: &TitleScreen, events: &mut Vec<TitleEvent>) {
+fn play_selected_music(title: &MainMenu, events: &mut Vec<MainMenuEvent>) {
     let selected = title.music_selected_song_index.clamp(0, 31) as usize;
     if let Some(track) = title.music_tracks.get(selected) {
         let path = String::from_utf8_lossy(&track.path).into_owned();
-        events.push(TitleEvent::PlayAudio(path));
+        events.push(MainMenuEvent::PlayAudio(path));
     }
 }
 
 #[allow(clippy::too_many_arguments)]
 fn switch_music_room(
-    title: &mut TitleScreen,
-    manager: &mut AnmManager,
+    title: &mut MainMenu,
+    manager: &mut SpriteEngine,
     input: &crate::core::unsorted::input::ReplayInputState,
     score: &ScoreData,
     rng: &mut Rng,
     rec: &mut Recorder,
-    events: &mut Vec<TitleEvent>,
+    events: &mut Vec<MainMenuEvent>,
 ) -> i32 {
     if title.current_screen_state == TITLE_SUBSCREEN_STATE_INIT {
         if title.state_timer2 == 0 {
@@ -4018,23 +4018,23 @@ fn switch_music_room(
             apply_music_listing(title, track_count);
         }
         if input.word_06 & 0x0004 != 0 {
-            events.push(TitleEvent::FadeOutMusic);
+            events.push(MainMenuEvent::FadeOutMusic);
         }
         if input.word_06 & 0x0200 != 0 {
             let will_pause = title.music_paused == 0;
-            events.push(TitleEvent::PauseMusic(will_pause));
+            events.push(MainMenuEvent::PauseMusic(will_pause));
             title.music_paused = 1 - title.music_paused;
         }
         if input.word_06 & 0x4000 != 0 {
             if title.music_paused != 0 {
-                events.push(TitleEvent::PauseMusic(false));
+                events.push(MainMenuEvent::PauseMusic(false));
             }
             title.music_paused = 0;
             play_selected_music(title, events);
         }
         if input.word_06 & 0x1001 != 0 {
             if title.music_paused != 0 {
-                events.push(TitleEvent::PauseMusic(false));
+                events.push(MainMenuEvent::PauseMusic(false));
             }
             title.music_selected_song_index = title.keyboard_selection;
             title.music_paused = 0;
@@ -4095,7 +4095,7 @@ fn replay_field8(bytes: &[u8]) -> Vec<u8> {
     out
 }
 
-fn replay_slot_line(title: &TitleScreen, index: usize) -> Vec<u8> {
+fn replay_slot_line(title: &MainMenu, index: usize) -> Vec<u8> {
     let mut out = Vec::new();
     let slot = title.replay_slots.get(index).and_then(|s| s.as_ref());
     if index < 25 {
@@ -4129,7 +4129,7 @@ fn replay_slot_line(title: &TitleScreen, index: usize) -> Vec<u8> {
     out
 }
 
-fn draw_replay_menu(title: &mut TitleScreen) {
+fn draw_replay_menu(title: &mut MainMenu) {
     match title.current_screen_state {
         1 => {
             let mut pos = Float3::new(32.0, 90.0, 0.0);
@@ -4236,7 +4236,7 @@ fn draw_replay_menu(title: &mut TitleScreen) {
     title.ascii.is_selected = 0;
 }
 
-fn stage_available(title: &TitleScreen, replay_index: i32, stage: i32) -> bool {
+fn stage_available(title: &MainMenu, replay_index: i32, stage: i32) -> bool {
     let replay_index = wrapped_cursor(replay_index, 50) as usize;
     let stage = wrapped_cursor(stage, 10) as usize;
     title
@@ -4248,11 +4248,11 @@ fn stage_available(title: &TitleScreen, replay_index: i32, stage: i32) -> bool {
 }
 
 fn switch_replay_menu(
-    title: &mut TitleScreen,
-    manager: &mut AnmManager,
+    title: &mut MainMenu,
+    manager: &mut SpriteEngine,
     input: &crate::core::unsorted::input::ReplayInputState,
     config: &GameConfig,
-    events: &mut Vec<TitleEvent>,
+    events: &mut Vec<MainMenuEvent>,
 ) -> i32 {
     match title.current_screen_state {
         TITLE_SUBSCREEN_STATE_INIT => {
@@ -4419,10 +4419,10 @@ fn switch_replay_menu(
 }
 
 fn move_cursor_horizontal_keys(
-    title: &mut TitleScreen,
+    title: &mut MainMenu,
     input: &crate::core::unsorted::input::ReplayInputState,
     count: i32,
-    events: &mut Vec<TitleEvent>,
+    events: &mut Vec<MainMenuEvent>,
 ) -> i32 {
     if count == 0 {
         return 0;
@@ -4447,12 +4447,12 @@ fn move_cursor_horizontal_keys(
 }
 
 fn switch_result_view(
-    title: &mut TitleScreen,
-    manager: &mut AnmManager,
+    title: &mut MainMenu,
+    manager: &mut SpriteEngine,
     input: &crate::core::unsorted::input::ReplayInputState,
     score: &mut ScoreData,
     rng: &mut Rng,
-    events: &mut Vec<TitleEvent>,
+    events: &mut Vec<MainMenuEvent>,
 ) -> i32 {
     match title.current_screen_state {
         TITLE_SUBSCREEN_STATE_INIT => {
@@ -4559,20 +4559,20 @@ fn switch_result_view(
 }
 
 fn switch_result_name_entry(
-    title: &mut TitleScreen,
-    manager: &mut AnmManager,
+    title: &mut MainMenu,
+    manager: &mut SpriteEngine,
     input: &crate::core::unsorted::input::ReplayInputState,
     score: &mut ScoreData,
     rng: &mut Rng,
-    events: &mut Vec<TitleEvent>,
+    events: &mut Vec<MainMenuEvent>,
 ) -> i32 {
     match title.current_screen_state {
         TITLE_SUBSCREEN_STATE_INIT => {
             if title.state_timer2 == 0 {
-                events.push(TitleEvent::StopMusic);
+                events.push(MainMenuEvent::StopMusic);
                 title.ensure_surface("title/result00.png", events);
                 if title.vms.is_empty() {
-                    title.vms = vec![AnmVm::default(); 223];
+                    title.vms = vec![Sprite::default(); 223];
                     manager.execute_anm_idx_array(TITLE_ANM_SLOT, &mut title.vms, 0, rng);
                 }
                 manager.set_interrupt_array(&mut title.vms, 16);
@@ -4659,7 +4659,7 @@ fn switch_result_name_entry(
             if input.word_06 & 0x1001 != 0 {
                 if title.keyboard_selection == NAME_KEY_CONFIRM {
                     let encoded = score.encode(rng);
-                    events.push(TitleEvent::SaveScore(encoded));
+                    events.push(MainMenuEvent::SaveScore(encoded));
                     title.play_se(events, SOUND_BACK, 0);
                     title.state_timer = 0;
                     title.change_current_screen(TITLE_SCREEN_REPLAY_SAVE);
@@ -4726,7 +4726,7 @@ fn switch_result_name_entry(
     1
 }
 
-fn draw_result(title: &mut TitleScreen, score: &ScoreData) {
+fn draw_result(title: &mut MainMenu, score: &ScoreData) {
     let (mask, highlight): (u32, i32) = if title.current_screen == TITLE_SCREEN_RESULT_VIEW {
         (0xFF, 99)
     } else if title.current_screen == TITLE_SCREEN_RESULT_NAME_ENTRY {
@@ -4800,9 +4800,9 @@ fn draw_result(title: &mut TitleScreen, score: &ScoreData) {
 }
 
 fn name_keyboard_move(
-    title: &mut TitleScreen,
+    title: &mut MainMenu,
     input: &crate::core::unsorted::input::ReplayInputState,
-    events: &mut Vec<TitleEvent>,
+    events: &mut Vec<MainMenuEvent>,
 ) {
     let mut sel = title.keyboard_selection;
     if input.is_pressed_scrolling(UP) {
@@ -4854,7 +4854,7 @@ fn name_keyboard_move(
     title.keyboard_selection = sel;
 }
 
-fn replay_save_slot_line(title: &TitleScreen, index: usize) -> Vec<u8> {
+fn replay_save_slot_line(title: &MainMenu, index: usize) -> Vec<u8> {
     let mut out = Vec::new();
     out.extend_from_slice(format!("No.{:02} ", index + 1).as_bytes());
     let slot = title.replay_slots.get(index).and_then(|s| s.as_ref());
@@ -4875,7 +4875,7 @@ fn replay_save_slot_line(title: &TitleScreen, index: usize) -> Vec<u8> {
     out
 }
 
-fn draw_name_keyboard(title: &mut TitleScreen, base_x: f32, base_y: f32) {
+fn draw_name_keyboard(title: &mut MainMenu, base_x: f32, base_y: f32) {
     let mut pos_y = base_y;
     for row in 0..NAME_KEY_ROWS {
         let mut pos_x = base_x;
@@ -4918,12 +4918,12 @@ fn draw_name_keyboard(title: &mut TitleScreen, base_x: f32, base_y: f32) {
 }
 
 fn switch_replay_save(
-    title: &mut TitleScreen,
-    manager: &mut AnmManager,
+    title: &mut MainMenu,
+    manager: &mut SpriteEngine,
     input: &crate::core::unsorted::input::ReplayInputState,
     score: &mut ScoreData,
     rng: &mut Rng,
-    events: &mut Vec<TitleEvent>,
+    events: &mut Vec<MainMenuEvent>,
 ) -> i32 {
     let mut early = false;
     match title.current_screen_state {
@@ -4946,7 +4946,7 @@ fn switch_replay_save(
                     title.current_screen_state = 2;
                     title.state_timer2 = 0;
                     title.keyboard_selection = 0;
-                    events.push(TitleEvent::ReloadReplays);
+                    events.push(MainMenuEvent::ReloadReplays);
                     manager.set_interrupt_array(&mut title.vms, 22);
                     manager.execute_script_array(&mut title.vms, rng);
                 } else {
@@ -5004,7 +5004,7 @@ fn switch_replay_save(
                 title.current_screen_state = 2;
                 title.state_timer2 = 0;
                 title.keyboard_selection = 0;
-                events.push(TitleEvent::ReloadReplays);
+                events.push(MainMenuEvent::ReloadReplays);
                 manager.set_interrupt_array(&mut title.vms, 22);
                 manager.execute_script_array(&mut title.vms, rng);
             }
@@ -5081,7 +5081,7 @@ fn switch_replay_save(
                         "replay/th9_{:02}.rpy",
                         title.selected_replay.clamp(0, 49) + 1
                     );
-                    events.push(TitleEvent::SaveReplay {
+                    events.push(MainMenuEvent::SaveReplay {
                         path,
                         name: title.replay_name,
                     });
@@ -5136,7 +5136,7 @@ fn switch_replay_save(
     1
 }
 
-fn draw_replay_save(title: &mut TitleScreen) {
+fn draw_replay_save(title: &mut MainMenu) {
     let state = title.current_screen_state;
     if state == 2 {
         let mut pos = Float3::new(32.0, 90.0, 0.0);
@@ -5187,22 +5187,22 @@ mod tests {
     use crate::core::unsorted::input::{DOWN, ENTER, PAUSE, RIGHT};
 
     struct Harness {
-        mgr: AnmManager,
-        title: TitleScreen,
+        mgr: SpriteEngine,
+        title: MainMenu,
         config: GameConfig,
         score: ScoreData,
         rng: Rng,
         rec: Recorder,
         inputs: crate::core::unsorted::input::InputStates,
         pad_buttons: [u32; 2],
-        events: Vec<TitleEvent>,
+        events: Vec<MainMenuEvent>,
     }
 
     impl Harness {
         fn new() -> Self {
             Self {
-                mgr: AnmManager::new(),
-                title: TitleScreen::new(),
+                mgr: SpriteEngine::new(),
+                title: MainMenu::new(),
                 config: GameConfig::initialize(),
                 score: ScoreData::default(),
                 rng: Rng::new(1),
@@ -5217,7 +5217,7 @@ mod tests {
             for state in &mut self.inputs.states {
                 state.update_live(keys);
             }
-            self.title.update(
+            self.title.on_update(
                 &mut self.mgr,
                 &self.inputs,
                 &mut self.config,
@@ -5272,8 +5272,8 @@ mod tests {
         h.tap(PAUSE);
         assert_eq!(h.title.current_screen, TITLE_SCREEN_START_MENU);
         assert_eq!(h.title.keyboard_selection, TITLE_START_MENU_OPTIONS);
-        assert!(h.events.contains(&TitleEvent::FullscreenChanged(true)));
-        h.title.draw(&h.mgr, &h.score, &mut h.rec);
+        assert!(h.events.contains(&MainMenuEvent::FullscreenChanged(true)));
+        h.title.on_draw(&h.mgr, &h.score, &mut h.rec);
     }
 
     #[test]
@@ -5281,7 +5281,7 @@ mod tests {
         let mut h = Harness::new();
         h.title.current_screen = TITLE_SCREEN_OPTIONS;
         h.title.previous_screen = TITLE_SCREEN_START_MENU;
-        h.title.vms = vec![AnmVm::default(); 223];
+        h.title.vms = vec![Sprite::default(); 223];
         h.title.menu_vm_start = 9;
         h.title.menu_item_count = 9;
         h.run(5);
@@ -5291,11 +5291,11 @@ mod tests {
         assert_eq!(h.title.keyboard_selection, TITLE_OPTIONS_ITEM_WINDOW_MODE);
         h.tap(RIGHT);
         assert_eq!(h.config.windowed, 1);
-        assert!(h.events.contains(&TitleEvent::FullscreenChanged(false)));
+        assert!(h.events.contains(&MainMenuEvent::FullscreenChanged(false)));
         h.events.clear();
         h.tap(LEFT);
         assert_eq!(h.config.windowed, 0);
-        assert!(h.events.contains(&TitleEvent::FullscreenChanged(true)));
+        assert!(h.events.contains(&MainMenuEvent::FullscreenChanged(true)));
     }
 
     #[test]
@@ -5303,7 +5303,7 @@ mod tests {
         let mut h = Harness::new();
         h.title.current_screen = TITLE_SCREEN_OPTIONS;
         h.title.previous_screen = TITLE_SCREEN_START_MENU;
-        h.title.vms = vec![AnmVm::default(); 223];
+        h.title.vms = vec![Sprite::default(); 223];
         h.title.menu_vm_start = 9;
         h.title.menu_item_count = 9;
         h.run(5);
@@ -5339,7 +5339,7 @@ mod tests {
             .events
             .iter()
             .find_map(|e| match e {
-                TitleEvent::StartGame(info) => Some(info),
+                MainMenuEvent::StartGame(info) => Some(info),
                 _ => None,
             })
             .expect("start game event");
@@ -5375,7 +5375,7 @@ mod tests {
             .iter()
             .rev()
             .find_map(|e| match e {
-                TitleEvent::StartGame(info) => Some(info),
+                MainMenuEvent::StartGame(info) => Some(info),
                 _ => None,
             })
             .expect("start game event");
@@ -5396,7 +5396,7 @@ mod tests {
         h.tap(UP);
         assert_eq!(h.title.keyboard_selection, 4);
         h.tap(ENTER);
-        assert!(h.events.contains(&TitleEvent::PrepareNetwork));
+        assert!(h.events.contains(&MainMenuEvent::PrepareNetwork));
         assert_eq!(h.config.difficulty, 1);
         assert_eq!(h.title.gm.sides[0].character_id, 0);
         assert_eq!(h.title.gm.sides[1].character_id, 1);
@@ -5407,7 +5407,7 @@ mod tests {
         let mut h = Harness::new();
         h.title.current_screen = TITLE_SCREEN_KEY_CONFIG;
         h.title.previous_screen = TITLE_SCREEN_OPTIONS;
-        h.title.vms = vec![AnmVm::default(); 223];
+        h.title.vms = vec![Sprite::default(); 223];
         h.run(5);
         h.tap(DOWN);
         assert_eq!(h.title.keyboard_selection, 1);
@@ -5460,7 +5460,7 @@ mod tests {
         h.tap(ENTER);
         assert!(h
             .events
-            .contains(&TitleEvent::PlayAudio("bgm/th09_01.mid".into())));
+            .contains(&MainMenuEvent::PlayAudio("bgm/th09_01.mid".into())));
     }
 
     #[test]
@@ -5469,7 +5469,7 @@ mod tests {
         let mut h = Harness::new();
         assert_eq!(h.title.load_music_comments(comments), 4);
         h.title.current_screen = TITLE_SCREEN_MUSIC_ROOM;
-        h.title.vms = vec![AnmVm::default(); 223];
+        h.title.vms = vec![Sprite::default(); 223];
         h.run(14);
         assert_eq!(h.title.current_screen_state, TITLE_SUBSCREEN_STATE_ACTIVE);
         // Edge on the first held frame, then the 26-frame hold repeat.
@@ -5489,14 +5489,14 @@ mod tests {
         assert_eq!(h.title.music_tracks[0].descriptions[0], b"line0");
         h.title.current_screen = TITLE_SCREEN_MUSIC_ROOM;
         h.title.previous_screen = TITLE_SCREEN_START_MENU;
-        h.title.vms = vec![AnmVm::default(); 223];
+        h.title.vms = vec![Sprite::default(); 223];
         h.run(14);
         h.tap(DOWN);
         assert_eq!(h.title.keyboard_selection, 1);
         h.tap(ENTER);
-        assert!(h.events.contains(&TitleEvent::PlayAudio("bgm/th09_01.mid".into())));
+        assert!(h.events.contains(&MainMenuEvent::PlayAudio("bgm/th09_01.mid".into())));
         h.tap(0x0200);
-        assert!(h.events.contains(&TitleEvent::PauseMusic(true)));
+        assert!(h.events.contains(&MainMenuEvent::PauseMusic(true)));
         h.tap(PAUSE);
         assert_eq!(h.title.current_screen, TITLE_SCREEN_START_MENU);
         assert_eq!(h.title.keyboard_selection, 5);
@@ -5537,10 +5537,10 @@ mod tests {
             .set_replay_slots(vec![(0, "./replay/th9_01.rpy".into(), replay)]);
         h.title.current_screen = TITLE_SCREEN_REPLAY_MENU;
         h.title.previous_screen = TITLE_SCREEN_START_MENU;
-        h.title.vms = vec![AnmVm::default(); 223];
+        h.title.vms = vec![Sprite::default(); 223];
         h.run(12);
         assert_eq!(h.title.current_screen_state, 1);
-        h.title.draw(&h.mgr, &h.score, &mut h.rec);
+        h.title.on_draw(&h.mgr, &h.score, &mut h.rec);
         assert_eq!(h.title.ascii.strings.len(), 50);
         assert!(h.title.ascii.strings[0].text.starts_with(b"No.01"));
         assert!(h.title.ascii.strings[0].text.windows(6).any(|w| w == b"TESTER"));
@@ -5553,7 +5553,7 @@ mod tests {
         assert_eq!(h.title.current_screen_state, 2);
         assert_eq!(h.title.keyboard_selection, 0);
         h.run(12);
-        h.title.draw(&h.mgr, &h.score, &mut h.rec);
+        h.title.on_draw(&h.mgr, &h.score, &mut h.rec);
         assert!(h.title.ascii.strings.iter().any(|s| {
             String::from_utf8_lossy(&s.text).contains("Story Mode  -Hard   -")
         }));
@@ -5563,7 +5563,7 @@ mod tests {
             .iter()
             .rev()
             .find_map(|e| match e {
-                TitleEvent::StartGame(info) => Some(info),
+                MainMenuEvent::StartGame(info) => Some(info),
                 _ => None,
             })
             .expect("start replay");
@@ -5583,10 +5583,10 @@ mod tests {
         }
         h.title.current_screen = TITLE_SCREEN_RESULT_VIEW;
         h.title.previous_screen = TITLE_SCREEN_START_MENU;
-        h.title.vms = vec![AnmVm::default(); 223];
+        h.title.vms = vec![Sprite::default(); 223];
         h.run(12);
         assert_eq!(h.title.current_screen_state, TITLE_SUBSCREEN_STATE_ACTIVE);
-        h.title.draw(&h.mgr, &h.score, &mut h.rec);
+        h.title.on_draw(&h.mgr, &h.score, &mut h.rec);
         assert!(h.title.ascii.strings.iter().any(|s| s.text == b"Easy Ranking"));
         assert!(h.title.ascii.strings.iter().any(|s| {
             String::from_utf8_lossy(&s.text).contains("1st ABCDEFG 0001234567")
@@ -5610,11 +5610,11 @@ mod tests {
         h.title.set_result_score_record(record);
         h.title.current_screen = TITLE_SCREEN_RESULT_NAME_ENTRY;
         h.title.previous_screen = TITLE_SCREEN_RESULT_VIEW;
-        h.title.vms = vec![AnmVm::default(); 223];
+        h.title.vms = vec![Sprite::default(); 223];
         h.run(12);
         assert_eq!(h.title.current_screen_state, TITLE_SUBSCREEN_STATE_ACTIVE);
         assert_eq!(h.title.name_slot_index, 0);
-        h.title.draw(&h.mgr, &h.score, &mut h.rec);
+        h.title.on_draw(&h.mgr, &h.score, &mut h.rec);
         assert!(h.title.ascii.strings.len() > 100);
         assert!(h.title.ascii.strings.iter().any(|s| s.text == [0x80]));
         h.title.keyboard_selection = 0;
@@ -5629,7 +5629,7 @@ mod tests {
         h.tap(ENTER);
         assert_eq!(h.title.current_screen, TITLE_SCREEN_REPLAY_SAVE);
         assert_eq!(h.score.last_name.name[0], b'A');
-        assert!(h.events.iter().any(|e| matches!(e, TitleEvent::SaveScore(bytes) if !bytes.is_empty())));
+        assert!(h.events.iter().any(|e| matches!(e, MainMenuEvent::SaveScore(bytes) if !bytes.is_empty())));
     }
 
     #[test]
@@ -5644,7 +5644,7 @@ mod tests {
             .set_replay_slots(vec![(0, "./replay/th9_01.rpy".into(), replay)]);
         h.title.current_screen = TITLE_SCREEN_REPLAY_SAVE;
         h.title.previous_screen = TITLE_SCREEN_RESULT_NAME_ENTRY;
-        h.title.vms = vec![AnmVm::default(); 223];
+        h.title.vms = vec![Sprite::default(); 223];
         h.title.selected_replay = 0;
         h.title.name_bank_index = 0;
         h.title.name_slot_index = 0;
@@ -5656,9 +5656,9 @@ mod tests {
         assert_eq!(h.title.keyboard_selection, 0);
         h.tap(ENTER);
         assert_eq!(h.title.current_screen_state, 2);
-        assert!(h.events.contains(&TitleEvent::ReloadReplays));
+        assert!(h.events.contains(&MainMenuEvent::ReloadReplays));
         h.run(8);
-        h.title.draw(&h.mgr, &h.score, &mut h.rec);
+        h.title.on_draw(&h.mgr, &h.score, &mut h.rec);
         assert_eq!(h.title.ascii.strings.len(), 25);
         assert!(h.title.ascii.strings[0].text.starts_with(b"No.01 TESTER"));
         assert!(h.title.ascii.strings[0].text.windows(8).any(|w| w == b"07/04/12"));
@@ -5666,7 +5666,7 @@ mod tests {
         h.tap(ENTER);
         assert_eq!(h.title.current_screen_state, 3);
         h.run(12);
-        h.title.draw(&h.mgr, &h.score, &mut h.rec);
+        h.title.on_draw(&h.mgr, &h.score, &mut h.rec);
         assert!(h.title.ascii.strings[0].text.starts_with(b"No.01 "));
         h.tap(PAUSE);
         assert_eq!(h.title.current_screen_state, 2);
@@ -5682,7 +5682,7 @@ mod tests {
         h.tap(ENTER);
         assert_eq!(h.title.replay_name[0], b'A');
         assert_eq!(h.title.replay_name_cursor, 1);
-        h.title.draw(&h.mgr, &h.score, &mut h.rec);
+        h.title.on_draw(&h.mgr, &h.score, &mut h.rec);
         assert!(h.title.ascii.strings.iter().any(|s| s.text == [0x80]));
         h.title.keyboard_selection = NAME_KEY_CONFIRM;
         h.tap(ENTER);
@@ -5691,7 +5691,7 @@ mod tests {
         assert_eq!(h.score.last_name.name[0], b'A');
         assert!(h.events.iter().any(|e| matches!(
             e,
-            TitleEvent::SaveReplay { path, .. } if path == "replay/th9_02.rpy"
+            MainMenuEvent::SaveReplay { path, .. } if path == "replay/th9_02.rpy"
         )));
     }
 

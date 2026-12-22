@@ -4,8 +4,8 @@
 //! `endXX.end`/`data/endstaff.end`; control parameters are ASCII integers in
 //! NUL-terminated fields. Platform effects are routed through [`EndingHost`].
 
-use crate::core::spriteengine::AnmManager;
-use crate::core::sprite::AnmVm;
+use crate::core::spriteengine::SpriteEngine;
+use crate::core::sprite::Sprite;
 use crate::core::unsorted::input::ReplayInputState;
 use crate::core::unsorted::rng::Rng;
 use crate::core::screeneffect::{ScreenEffectRect, draw_square};
@@ -59,8 +59,8 @@ pub trait EndingHost {
     fn read_file(&mut self, path: &str) -> Option<Vec<u8>>;
     fn load_anm(&mut self, slot: usize, path: &str) -> bool;
     fn release_anm(&mut self, slot: usize);
-    fn execute_anm(&mut self, slot: usize, vm: &mut AnmVm, script: i32);
-    fn set_anm_sprite(&mut self, slot: usize, vm: &mut AnmVm, sprite: i32);
+    fn execute_anm(&mut self, slot: usize, vm: &mut Sprite, script: i32);
+    fn set_anm_sprite(&mut self, slot: usize, vm: &mut Sprite, sprite: i32);
     fn load_surface(&mut self, slot: usize, path: &str) -> bool;
     fn release_surface(&mut self, slot: usize);
     #[allow(clippy::too_many_arguments)]
@@ -74,16 +74,16 @@ pub trait EndingHost {
         width: i32,
         height: i32,
     );
-    fn draw_text(&mut self, vm: &mut AnmVm, color: u32, text: &[u8]);
-    fn execute_vm(&mut self, vm: &mut AnmVm);
-    fn draw_vm(&mut self, vm: &AnmVm);
+    fn draw_text(&mut self, vm: &mut Sprite, color: u32, text: &[u8]);
+    fn execute_vm(&mut self, vm: &mut Sprite);
+    fn draw_vm(&mut self, vm: &Sprite);
     fn draw_square(&mut self, rect: ScreenEffectRect, color: u32);
     fn clear_screen(&mut self, color: u32);
 }
 
 /// Real host backed by the game's ANM manager, archive and draw recorder.
 pub struct EndingAnmHost<'a> {
-    pub anm: &'a mut AnmManager,
+    pub anm: &'a mut SpriteEngine,
     pub archive: &'a Archive,
     pub rec: &'a mut Recorder,
     pub rng: &'a mut Rng,
@@ -107,7 +107,7 @@ impl EndingHost for EndingAnmHost<'_> {
         self.anm.release_anm(slot);
     }
 
-    fn execute_anm(&mut self, slot: usize, vm: &mut AnmVm, script: i32) {
+    fn execute_anm(&mut self, slot: usize, vm: &mut Sprite, script: i32) {
         if script < 0 {
             return;
         }
@@ -119,7 +119,7 @@ impl EndingHost for EndingAnmHost<'_> {
         );
     }
 
-    fn set_anm_sprite(&mut self, slot: usize, vm: &mut AnmVm, sprite: i32) {
+    fn set_anm_sprite(&mut self, slot: usize, vm: &mut Sprite, sprite: i32) {
         self.anm.set_sprite(slot, vm, sprite);
     }
 
@@ -150,17 +150,17 @@ impl EndingHost for EndingAnmHost<'_> {
         );
     }
 
-    fn draw_text(&mut self, vm: &mut AnmVm, color: u32, text: &[u8]) {
+    fn draw_text(&mut self, vm: &mut Sprite, color: u32, text: &[u8]) {
         self.anm.draw_text_left(vm, color, 0, text, self.rec);
     }
 
-    fn execute_vm(&mut self, vm: &mut AnmVm) {
+    fn execute_vm(&mut self, vm: &mut Sprite) {
         if vm.script_index >= 0 {
             self.anm.execute_script(vm, self.rng);
         }
     }
 
-    fn draw_vm(&mut self, vm: &AnmVm) {
+    fn draw_vm(&mut self, vm: &Sprite) {
         self.anm.draw_2d(vm, self.rec);
         self.anm.flush_vertex_buffer(self.rec);
     }
@@ -183,7 +183,7 @@ pub struct Ending {
     pub background_pos_x: f32,
     pub background_pos_y: f32,
     pub background_scroll_speed: f32,
-    pub ending_vms: [AnmVm; ENDING_VM_COUNT],
+    pub ending_vms: [Sprite; ENDING_VM_COUNT],
     pub script_data: Vec<u8>,
     pub script_cursor: usize,
     pub has_seen_ending: i32,
@@ -218,7 +218,7 @@ impl Ending {
             background_pos_x: 0.0,
             background_pos_y: 0.0,
             background_scroll_speed: 0.0,
-            ending_vms: std::array::from_fn(|_| AnmVm::default()),
+            ending_vms: std::array::from_fn(|_| Sprite::default()),
             script_data: Vec::new(),
             script_cursor: 0,
             has_seen_ending: 0,
@@ -814,10 +814,10 @@ mod tests {
         fn release_anm(&mut self, slot: usize) {
             self.calls.push(format!("release_anm {slot}"));
         }
-        fn execute_anm(&mut self, slot: usize, _vm: &mut AnmVm, script: i32) {
+        fn execute_anm(&mut self, slot: usize, _vm: &mut Sprite, script: i32) {
             self.calls.push(format!("execute_anm {slot} {script}"));
         }
-        fn set_anm_sprite(&mut self, slot: usize, _vm: &mut AnmVm, sprite: i32) {
+        fn set_anm_sprite(&mut self, slot: usize, _vm: &mut Sprite, sprite: i32) {
             self.calls.push(format!("set_sprite {slot} {sprite}"));
         }
         fn load_surface(&mut self, slot: usize, path: &str) -> bool {
@@ -841,13 +841,13 @@ mod tests {
                 "draw_surface {slot} {rect_x} {rect_y} {rect_left} {rect_top} {width} {height}"
             ));
         }
-        fn draw_text(&mut self, _vm: &mut AnmVm, color: u32, text: &[u8]) {
+        fn draw_text(&mut self, _vm: &mut Sprite, color: u32, text: &[u8]) {
             self.drawn_text.push((color as usize, 0, text.to_vec()));
         }
-        fn execute_vm(&mut self, vm: &mut AnmVm) {
+        fn execute_vm(&mut self, vm: &mut Sprite) {
             self.calls.push(format!("execute_vm {}", vm.script_index));
         }
-        fn draw_vm(&mut self, vm: &AnmVm) {
+        fn draw_vm(&mut self, vm: &Sprite) {
             self.calls.push(format!("draw_vm {}", vm.script_index));
         }
         fn draw_square(&mut self, rect: ScreenEffectRect, color: u32) {

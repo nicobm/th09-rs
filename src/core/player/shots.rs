@@ -4,8 +4,8 @@ use super::{
     EffectPool, PlayerEvent, PlayerState, PlayerVmTarget, PLAYER_SHOT_COUNT,
     PLAYER_SHOT_SPAWN_EFFECT,
 };
-use crate::core::sprite::AnmVm;
-use crate::core::gamemanager::GameManagerState;
+use crate::core::sprite::Sprite;
+use crate::core::gamemanager::GameManager;
 use crate::core::timer::ZunTimer;
 use crate::core::unsorted::types::{Float3, wrap_add};
 use crate::formats::sht::ShtDescriptor;
@@ -14,7 +14,7 @@ pub const SHOT_TRAIL_COUNT: usize = 32;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PlayerShot {
-    pub vm: AnmVm,
+    pub vm: Sprite,
     pub position: Float3,
     pub trail_vectors: [Float3; SHOT_TRAIL_COUNT],
     pub hitbox: Float3,
@@ -422,7 +422,7 @@ impl PlayerState {
     /// `Player::UpdateShots`.
     pub fn update_shots(
         &mut self,
-        game_manager: &GameManagerState,
+        game_manager: &GameManager,
         framerate_multiplier: f32,
         volatile_flags: u32,
     ) {
@@ -477,7 +477,7 @@ impl PlayerState {
     /// Prepare shot VM draw transforms/colors for active shot state 1 or 2.
     pub fn prepare_active_shot_draw(
         &mut self,
-        game_manager: &GameManagerState,
+        game_manager: &GameManager,
         render_origin: super::PlayerRenderOrigin,
         hit_layer: bool,
     ) {
