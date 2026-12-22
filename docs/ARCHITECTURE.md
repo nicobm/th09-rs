@@ -201,12 +201,6 @@ viewport scissor, texture copy/readback, software text rasterization uploaded
 via `ResCmd::Text`, and full rebuild of pipelines/textures after device loss.
 The window blits the 640×480 frame scaled and centered (4:3 letterboxed in fullscreen; windowed mode fills its 1024×768 window) with linear filtering and ClampToEdge, matching the original smooth fullscreen scaling. Sprite textures use linear Repeat for tiling; batches whose UVs all lie inside [0,1] use the linear ClampToEdge sampler instead, preventing neighbour-texel bleed without shrinking UVs.
 
-`winit` 0.30.13 is vendored under `vendor/winit` with the upstream Wayland
-`request_inner_size` patch for compositors such as COSMIC that mark floating
-windows with tiled states (`rust-windowing/winit#4847`,
-`pop-os/cosmic-comp#3029`); windowed mode is fixed-size from map and also
-re-applies the 1024×768 constraints across CSD configure rounds.
-
 ## ANM manager and title runtime
 
 `core::anm_manager::AnmManager` owns 256 ANM file slots and 32 image surfaces.

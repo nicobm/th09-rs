@@ -78,8 +78,3 @@ opt-level = 2
 [profile.release]
 lto = "thin"
 codegen-units = 1
-
-# Patch vendored winit 0.30.13: allow request_inner_size on non-resizable
-# Wayland windows that COSMIC reports with tiled states (cosmic-comp #3029).
-[patch.crates-io]
-winit = { path = "vendor/winit" }
