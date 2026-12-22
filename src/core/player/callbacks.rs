@@ -4,9 +4,9 @@
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_3, PI};
 
 use super::PlayerState;
-use crate::core::rng::Rng;
+use crate::core::unsorted::rng::Rng;
 use crate::core::timer::ZunTimer;
-use crate::core::types::{Float3, wrap_add};
+use crate::core::unsorted::types::{Float3, wrap_add};
 
 /// Fields of the native range-source object read by `PlayerPositionCallback*`
 /// at +0x7C/+0x80/+0x84. The +0x84 word is `scale84` in type 1 and `width84`
@@ -39,7 +39,7 @@ fn orientation_sign(a: Float3, b: Float3, c: Float3) -> i32 {
 }
 
 fn polar_xy(angle: f32, magnitude: f32) -> Float3 {
-    let v = crate::core::fmath::polar(angle, magnitude);
+    let v = crate::core::unsorted::fmath::polar(angle, magnitude);
     Float3::new(v[0], v[1], 0.0)
 }
 
@@ -70,9 +70,9 @@ impl PlayerState {
                     let mut angle = self.angle_from_player_to_point(other) - source.angle;
                     if angle.abs() > PI {
                         if angle > 0.0 {
-                            angle -= crate::core::types::TWO_PI;
+                            angle -= crate::core::unsorted::types::TWO_PI;
                         } else {
-                            angle += crate::core::types::TWO_PI;
+                            angle += crate::core::unsorted::types::TWO_PI;
                         }
                     }
                     angle.abs() <= source.width_or_scale * 0.5

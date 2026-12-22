@@ -1,40 +1,51 @@
-//! TH09 game logic core (platform-free): input/replay state, RNG, timers,
-//! priority chain, vectors/angles and background camera script.
+//! TH09 game logic core (platform-free), organized in the same module order
+//! and layout as `Cirno-Labs/th09/src`: app/system -> main menu -> game
+//! manager -> sprite engine -> stage -> player -> pl00..pl15 -> enemy scripts
+//! and ECL -> bullets -> spell cards -> effects -> extra attacks -> GUI ->
+//! ASCII -> screen effects -> endings -> replay -> network -> score data ->
+//! sound/MIDI -> chain/timer/unsorted support.
 
 #![forbid(unsafe_code)]
 
-pub mod anm_manager;
-pub mod ascii;
-pub mod anmvm;
-pub mod background;
-pub mod bullet;
-pub mod card_attack;
-pub mod chain;
-pub mod config;
-pub mod ecl_runtime;
-pub mod ecl_vm;
-pub mod effect;
-pub mod enemy_manager;
-pub mod enemy_timeline;
-pub mod ending;
-pub mod etama;
-pub mod ex_attack;
-pub mod fmath;
-pub mod front_manager;
-pub mod front_message;
-pub mod front_side;
-pub mod game;
-pub mod game_manager;
-pub mod gameplay;
-pub mod input;
-pub mod matrix;
+pub mod app;
+pub mod mainmenu;
+pub mod gamemanager;
+pub mod spriteengine;
+pub mod sprite;
+pub mod stage;
 pub mod player;
-pub mod replay_runtime;
-pub mod rng;
-pub mod screen_effect;
-pub mod stage_background;
-pub mod supervisor;
-pub mod supervisor_network;
+pub mod pl00;
+pub mod pl01;
+pub mod pl02;
+pub mod pl03;
+pub mod pl04;
+pub mod pl05;
+pub mod pl06;
+pub mod pl07;
+pub mod pl08;
+pub mod pl09;
+pub mod pl10;
+pub mod pl11;
+pub mod pl12;
+pub mod pl13;
+pub mod pl14;
+pub mod pl15;
+pub mod enemy;
+pub mod enemyscript;
+pub mod ecl;
+pub mod bullet;
+pub mod spellcard;
+pub mod effect;
+pub mod exattack;
+pub mod gui;
+pub mod ascii;
+pub mod screeneffect;
+pub mod ending;
+pub mod replay;
+pub mod network;
+pub mod scoredat;
+pub mod sound;
+pub mod midi;
+pub mod chain;
 pub mod timer;
-pub mod title;
-pub mod types;
+pub mod unsorted;

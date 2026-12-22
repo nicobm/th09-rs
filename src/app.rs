@@ -5,13 +5,13 @@
 //! audio events to the pure-Rust `oxisound-pulse` mixer.
 
 use crate::audio::audio::{Audio, AudioConfig};
-use crate::core::anm_manager::AnmManager;
+use crate::core::spriteengine::AnmManager;
 use crate::core::ascii::ASCII_ANM_SLOT;
-use crate::core::game::Session;
-use crate::core::game_manager::GameManagerState;
-use crate::core::gameplay::Gameplay;
-use crate::core::screen_effect::{ScreenEffectKind, ScreenEffectManager};
-use crate::core::title::{
+use crate::core::gamemanager::session::Session;
+use crate::core::gamemanager::GameManagerState;
+use crate::core::gamemanager::gameplay::Gameplay;
+use crate::core::screeneffect::{ScreenEffectKind, ScreenEffectManager};
+use crate::core::mainmenu::{
     RESULT_TEXT_ANM_SLOT, TEXT_ANM_SLOT, TITLE_ANM_SLOT, TitleEvent, TitleScreen,
 };
 use crate::formats::cfg::GameConfig;
@@ -60,8 +60,8 @@ struct Running {
     title: TitleScreen,
     input_script: Option<InputScript>,
     title_effects: ScreenEffectManager,
-    network: crate::core::supervisor_network::SupervisorNetworkState,
-    network_host: crate::core::supervisor_network::NetworkHost,
+    network: crate::core::network::SupervisorNetworkState,
+    network_host: crate::core::network::NetworkHost,
     window_state: GameWindow,
     window_flags: u32,
     window_cursor: CursorState,
@@ -215,8 +215,8 @@ async fn load(
         title,
         input_script,
         title_effects,
-        network: crate::core::supervisor_network::SupervisorNetworkState::new(),
-        network_host: crate::core::supervisor_network::NetworkHost::default(),
+        network: crate::core::network::SupervisorNetworkState::new(),
+        network_host: crate::core::network::NetworkHost::default(),
         window_state,
         window_flags: 0,
         window_cursor: CursorState {
@@ -570,7 +570,7 @@ fn frame(r: &mut Running) -> Frame {
                     r.title.set_replay_slots(load_replay_slots(&r.data.dir));
                 }
                 TitleEvent::PrepareNetwork => {
-                    crate::core::supervisor_network::prepare_title_mode_4_network(
+                    crate::core::network::prepare_title_mode_4_network(
                         &mut r.network,
                     );
                     let now_ms = std::time::SystemTime::now()

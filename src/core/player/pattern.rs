@@ -173,15 +173,15 @@ impl super::PlayerState {
     /// `PlayerUpdateSelectorState`: synthetic CPU/auto-play input selection.
     pub fn update_selector_state(
         &mut self,
-        input: &mut crate::core::input::ReplayInputState,
-        game_manager: &mut crate::core::game_manager::GameManagerState,
-        rng: &mut crate::core::rng::Rng,
+        input: &mut crate::core::unsorted::input::ReplayInputState,
+        game_manager: &mut crate::core::gamemanager::GameManagerState,
+        rng: &mut crate::core::unsorted::rng::Rng,
         inputs: &super::PlayerFrameInputs,
     ) {
         input.clear_gameplay_fields();
         let half_sizes = [
-            crate::core::types::Float3::new(28.0, 28.0, 0.0),
-            crate::core::types::Float3::new(10.0, 10.0, 0.0),
+            crate::core::unsorted::types::Float3::new(28.0, 28.0, 0.0),
+            crate::core::unsorted::types::Float3::new(10.0, 10.0, 0.0),
             self.hurtbox_half_size,
         ];
         let radii = [48.0f32, 16.0f32, 0.0f32];
@@ -289,7 +289,7 @@ impl super::PlayerState {
 
         let mut selected_pattern = 0i32;
         let mut selected = false;
-        let clamp_candidate = |player: &Self, pattern: i32, alternate: bool| -> crate::core::types::Float3 {
+        let clamp_candidate = |player: &Self, pattern: i32, alternate: bool| -> crate::core::unsorted::types::Float3 {
             let (ox, oy) = player.resolve_pattern_offset(pattern, alternate);
             let mut candidate = player.position;
             candidate.x += ox;
@@ -421,7 +421,7 @@ impl super::PlayerState {
             }
             self.pattern.recent_pattern_flags[0] = pattern_flag;
         } else {
-            let mut target = crate::core::types::Float3::new(-1000.0, 0.0, 0.0);
+            let mut target = crate::core::unsorted::types::Float3::new(-1000.0, 0.0, 0.0);
             if self.target_override.x > -999.0 {
                 target = self.target_override;
             } else if let Some(position) = inputs.priority_enemy_position {

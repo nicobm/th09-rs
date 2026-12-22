@@ -6,11 +6,11 @@ use super::{
     PlayerVmTarget, SOUND_BULLET_ERASE, SOUND_PICHUN, PLAYER_DEATH_RING_EFFECT,
     PLAYER_PATTERN_CONFIGS,
 };
-use crate::core::config::GameConfig;
-use crate::core::game_manager::GameManagerState;
-use crate::core::input::{BOMB, ReplayInputState};
-use crate::core::rng::Rng;
-use crate::core::types::{D3dColor, Float3, PI};
+use crate::core::unsorted::config::GameConfig;
+use crate::core::gamemanager::GameManagerState;
+use crate::core::unsorted::input::{BOMB, ReplayInputState};
+use crate::core::unsorted::rng::Rng;
+use crate::core::unsorted::types::{D3dColor, Float3, PI};
 use crate::formats::sjis::SjisString;
 
 /// `PlayerCheckState2` 0x44AB20: shared three-byte zero-return leaf used by

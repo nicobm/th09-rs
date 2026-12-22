@@ -4,13 +4,13 @@
 //! `endXX.end`/`data/endstaff.end`; control parameters are ASCII integers in
 //! NUL-terminated fields. Platform effects are routed through [`EndingHost`].
 
-use crate::core::anm_manager::AnmManager;
-use crate::core::anmvm::AnmVm;
-use crate::core::input::ReplayInputState;
-use crate::core::rng::Rng;
-use crate::core::screen_effect::{ScreenEffectRect, draw_square};
+use crate::core::spriteengine::AnmManager;
+use crate::core::sprite::AnmVm;
+use crate::core::unsorted::input::ReplayInputState;
+use crate::core::unsorted::rng::Rng;
+use crate::core::screeneffect::{ScreenEffectRect, draw_square};
 use crate::core::timer::ZunTimer;
-use crate::core::types::Float3;
+use crate::core::unsorted::types::Float3;
 use crate::formats::archive::Archive;
 use crate::formats::score::{ScoreData, PlayStatsRecord};
 use crate::out::drawlist::Recorder;
@@ -172,7 +172,7 @@ impl EndingHost for EndingAnmHost<'_> {
 
     fn clear_screen(&mut self, color: u32) {
         self.anm.flush_vertex_buffer(self.rec);
-        let color = crate::core::screen_effect::d3d_to_rgba(color);
+        let color = crate::core::screeneffect::d3d_to_rgba(color);
         self.rec.set_viewport(crate::out::drawlist::FULLSCREEN);
         self.rec.clear_viewport(color);
     }

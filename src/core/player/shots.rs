@@ -4,10 +4,10 @@ use super::{
     EffectPool, PlayerEvent, PlayerState, PlayerVmTarget, PLAYER_SHOT_COUNT,
     PLAYER_SHOT_SPAWN_EFFECT,
 };
-use crate::core::anmvm::AnmVm;
-use crate::core::game_manager::GameManagerState;
+use crate::core::sprite::AnmVm;
+use crate::core::gamemanager::GameManagerState;
 use crate::core::timer::ZunTimer;
-use crate::core::types::{Float3, wrap_add};
+use crate::core::unsorted::types::{Float3, wrap_add};
 use crate::formats::sht::ShtDescriptor;
 
 pub const SHOT_TRAIL_COUNT: usize = 32;
@@ -567,5 +567,5 @@ impl PlayerState {
 }
 
 fn vector_angle(y: f32, x: f32) -> f32 {
-    crate::core::fmath::atan2_f(y, x)
+    crate::core::unsorted::fmath::atan2_f(y, x)
 }

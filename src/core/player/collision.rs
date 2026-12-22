@@ -4,7 +4,7 @@ use super::{
     EffectPool, PlayerEvent, PlayerState, PlayerVmTarget, PLAYER_DAMAGE_RING_EFFECT,
     SOUND_LASER_0,
 };
-use crate::core::types::{Float3, PI};
+use crate::core::unsorted::types::{Float3, PI};
 
 pub const PLAYER_COLLISION_REGION_COUNT: usize = 512;
 pub const PLAYER_COLLISION_QUERY_CAPACITY: usize = 128;
@@ -747,7 +747,7 @@ impl PlayerState {
         if y_delta == 0.0 && x_delta == 0.0 {
             return PI / 2.0;
         }
-        crate::core::fmath::atan2_f(y_delta, x_delta)
+        crate::core::unsorted::fmath::atan2_f(y_delta, x_delta)
     }
 
     pub fn angle_to_point(&self, point: Float3) -> f32 {
@@ -756,6 +756,6 @@ impl PlayerState {
         if y_delta == 0.0 && x_delta == 0.0 {
             return PI / 2.0;
         }
-        crate::core::fmath::atan2_f(y_delta, x_delta)
+        crate::core::unsorted::fmath::atan2_f(y_delta, x_delta)
     }
 }

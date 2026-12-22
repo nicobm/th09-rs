@@ -1,7 +1,7 @@
 //! Fixed Wayland keyboard mapping over TH09's input word. Port ergonomics:
 //! WASD + JKLI and classic arrows / Z / X / Shift / Ctrl are active together.
 
-use crate::core::input::*;
+use crate::core::unsorted::input::*;
 use winit::keyboard::KeyCode;
 
 pub fn table() -> &'static [(KeyCode, u16)] {

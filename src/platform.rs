@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 use winit::keyboard::KeyCode;
 
-use crate::core::input::PadState;
+use crate::core::unsorted::input::PadState;
 
 #[cfg(test)]
 pub fn map_key(k: KeyCode) -> u16 {
@@ -246,7 +246,7 @@ impl AppHost {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::input::*;
+    use crate::core::unsorted::input::*;
 
     #[test]
     fn key_table() {

@@ -1,40 +1,40 @@
 scenario	kind	evidence	notes
-title_start_and_options	headless	test:src/core/title.rs::start_menu_skips_locked_extra_and_opens_options	Start menu gating, cursor movement and Options screen entry
-title_story_character_select	headless	test:src/core/title.rs::story_flow_reaches_character_select_and_requests_start	Story difficulty/character select to StartGame handoff
-title_match_stage_select	headless	test:src/core/title.rs::match_flow_reaches_stage_select_and_requests_start	Match mode select and stage/character select flow
-title_key_config	headless	test:src/core/title.rs::key_config_changes_device_captures_pad_and_commits	Key config side/device/focus/pad capture and cfg commit
-title_music_room	headless	test:src/core/title.rs::music_room_parses_comments_and_plays_selected_track	Music room comment parsing and track playback events
-title_replay_browser	headless	test:src/core/title.rs::replay_menu_lists_file_and_starts_replay	Replay list parsing/selection and StartGame with replay path
-title_result_view	headless	test:src/core/title.rs::result_view_draws_scores_switches_character_bank_and_cancels	Result score table draw and unlock/cancel input
-title_result_name_entry	headless	test:src/core/title.rs::result_name_entry_edits_score_name_saves_and_opens_replay_save	Name entry editing, score save and replay-save transition
-title_replay_save	headless	test:src/core/title.rs::replay_save_selects_slots_overwrites_and_emits_save_request	Replay save slot selection, overwrite confirmation and save event
-gameplay_stage_clock	headless	test:src/core/gameplay.rs::gameplay_update_moves_player_and_advances_stage_clock	Gameplay update movement, stage clock and HUD draw
-gameplay_charge_modes	headless	test:src/core/gameplay.rs::charge_config_mode_holds_shot_for_autofire_while_slow_mode_charges	Slow tap-charge vs Charge hold-autofire configuration
-player_movement_options	headless	test:src/core/player/mod.rs::movement_focus_diagonals_clamp_scripts_options_and_history	Movement, focus, diagonal clamp, option scripts and history
-player_shot_callbacks	headless	test:src/core/player/mod.rs::spawn_and_update_shot_callbacks_cover_type1_transition_and_cleanup	Shot pool spawn/update callbacks and cleanup
-player_collision_queries	headless	test:src/core/player/mod.rs::collision_regions_grow_expire_recycle_and_queries_find_hits	Collision region growth/expiry/recycle and hit queries
-player_owner_rewards	headless	test:src/core/player/mod.rs::owner_reward_updates_ledger_emits_popup_callbacks_and_spawn_effects	Owner reward ledger, popup callbacks and effects
-player_death_respawn	headless	test:src/core/player/mod.rs::death_state_regular_and_character8_bonus_paths	Regular and character-8 death/respawn state paths
-player_bomb_stage_c	headless	test:src/core/player/mod.rs::bomb_state_and_stage_c_query_trigger_death	Bomb state and Stage C query/death trigger
-player_pattern_selector	headless	test:src/core/player/mod.rs::selector_clears_input_updates_opening_timers_and_tracks_target_enemy	CPU selector AI input clear, timers and target tracking
-enemy_schedule_timeline	headless	test:src/core/enemy_manager.rs::schedule_update_runs_timeline_and_consumes_spawn_into_pool	Schedule timeline spawn consumption into enemy pool
-enemy_manager_update	headless	test:src/core/enemy_manager.rs::manager_update_runs_ecl_motion_counts_draw_groups_and_trails	Enemy ECL/motion/counts/draw groups and trails
-etama_bullet_update	headless	test:src/core/etama.rs::update_spawn_animation_states_move_and_activate	Etama spawn states, movement and activation
-etama_laser_lifecycle	headless	test:src/core/etama.rs::laser_spawn_aim_update_states_records_and_alpha_fade	Laser spawn/aim/update/collision records/alpha fade
-ex_attack_types	headless	test:src/core/ex_attack.rs::type14_fan_attack_progresses_clamps_and_draws_vertices	ExAttack template update/draw coverage
+title_start_and_options	headless	test:src/core/mainmenu.rs::start_menu_skips_locked_extra_and_opens_options	Start menu gating, cursor movement and Options screen entry
+title_story_character_select	headless	test:src/core/mainmenu.rs::story_flow_reaches_character_select_and_requests_start	Story difficulty/character select to StartGame handoff
+title_match_stage_select	headless	test:src/core/mainmenu.rs::match_flow_reaches_stage_select_and_requests_start	Match mode select and stage/character select flow
+title_key_config	headless	test:src/core/mainmenu.rs::key_config_changes_device_captures_pad_and_commits	Key config side/device/focus/pad capture and cfg commit
+title_music_room	headless	test:src/core/mainmenu.rs::music_room_parses_comments_and_plays_selected_track	Music room comment parsing and track playback events
+title_replay_browser	headless	test:src/core/mainmenu.rs::replay_menu_lists_file_and_starts_replay	Replay list parsing/selection and StartGame with replay path
+title_result_view	headless	test:src/core/mainmenu.rs::result_view_draws_scores_switches_character_bank_and_cancels	Result score table draw and unlock/cancel input
+title_result_name_entry	headless	test:src/core/mainmenu.rs::result_name_entry_edits_score_name_saves_and_opens_replay_save	Name entry editing, score save and replay-save transition
+title_replay_save	headless	test:src/core/mainmenu.rs::replay_save_selects_slots_overwrites_and_emits_save_request	Replay save slot selection, overwrite confirmation and save event
+gameplay_stage_clock	headless	test:src/core/gamemanager/gameplay.rs::gameplay_update_moves_player_and_advances_stage_clock	Gameplay update movement, stage clock and HUD draw
+gameplay_charge_modes	headless	test:src/core/gamemanager/gameplay.rs::charge_config_mode_holds_shot_for_autofire_while_slow_mode_charges	Slow tap-charge vs Charge hold-autofire configuration
+player_movement_options	headless	test:src/core/player.rs::movement_focus_diagonals_clamp_scripts_options_and_history	Movement, focus, diagonal clamp, option scripts and history
+player_shot_callbacks	headless	test:src/core/player.rs::spawn_and_update_shot_callbacks_cover_type1_transition_and_cleanup	Shot pool spawn/update callbacks and cleanup
+player_collision_queries	headless	test:src/core/player.rs::collision_regions_grow_expire_recycle_and_queries_find_hits	Collision region growth/expiry/recycle and hit queries
+player_owner_rewards	headless	test:src/core/player.rs::owner_reward_updates_ledger_emits_popup_callbacks_and_spawn_effects	Owner reward ledger, popup callbacks and effects
+player_death_respawn	headless	test:src/core/player.rs::death_state_regular_and_character8_bonus_paths	Regular and character-8 death/respawn state paths
+player_bomb_stage_c	headless	test:src/core/player.rs::bomb_state_and_stage_c_query_trigger_death	Bomb state and Stage C query/death trigger
+player_pattern_selector	headless	test:src/core/player.rs::selector_clears_input_updates_opening_timers_and_tracks_target_enemy	CPU selector AI input clear, timers and target tracking
+enemy_schedule_timeline	headless	test:src/core/enemy.rs::schedule_update_runs_timeline_and_consumes_spawn_into_pool	Schedule timeline spawn consumption into enemy pool
+enemy_manager_update	headless	test:src/core/enemy.rs::manager_update_runs_ecl_motion_counts_draw_groups_and_trails	Enemy ECL/motion/counts/draw groups and trails
+etama_bullet_update	headless	test:src/core/bullet/manager.rs::update_spawn_animation_states_move_and_activate	Etama spawn states, movement and activation
+etama_laser_lifecycle	headless	test:src/core/bullet/manager.rs::laser_spawn_aim_update_states_records_and_alpha_fade	Laser spawn/aim/update/collision records/alpha fade
+ex_attack_types	headless	test:src/core/exattack.rs::type14_fan_attack_progresses_clamps_and_draws_vertices	ExAttack template update/draw coverage
 effect_manager_callbacks	headless	test:src/core/effect.rs::ring_type16_26_28_31_32_34_draw_callbacks_and_rng	EffectManager template callbacks and draw variants
-card_attack_lifecycle	headless	test:src/core/card_attack.rs::primary_attack_starts_spawns_enemy_presentation_and_expires_after_192	CardAttack spawn/presentation/duration callbacks
-front_side_hud	headless	test:src/core/front_side.rs::update_applies_live_ledger_gauges_and_side_marker_counts	FrontSide HUD gauges, markers and live ledger values
-front_dialogue_runtime	headless	test:src/core/front_manager.rs::intro_message_blocks_and_emits_text_and_player_events	Intro FrontMessage blocking, text/player events and script67
-front_result_transition	headless	test:src/core/front_manager.rs::transition_frames_emit_shakes_aux_cleanup_and_parameter	Death transition frames, shakes, aux transition, cleanup and parameter
-front_pause_menu	headless	test:src/core/gameplay.rs::gameplay_pause_menu_opens_blocks_and_resumes	Native pause open gate, sprite script init, resume/quit and BGM events
+card_attack_lifecycle	headless	test:src/core/spellcard.rs::primary_attack_starts_spawns_enemy_presentation_and_expires_after_192	CardAttack spawn/presentation/duration callbacks
+front_side_hud	headless	test:src/core/gui/side.rs::update_applies_live_ledger_gauges_and_side_marker_counts	FrontSide HUD gauges, markers and live ledger values
+front_dialogue_runtime	headless	test:src/core/gui.rs::intro_message_blocks_and_emits_text_and_player_events	Intro FrontMessage blocking, text/player events and script67
+front_result_transition	headless	test:src/core/gui.rs::transition_frames_emit_shakes_aux_cleanup_and_parameter	Death transition frames, shakes, aux transition, cleanup and parameter
+front_pause_menu	headless	test:src/core/gamemanager/gameplay.rs::gameplay_pause_menu_opens_blocks_and_resumes	Native pause open gate, sprite script init, resume/quit and BGM events
 gameover_retry_menus	headless	test:src/core/ascii.rs::gameover_and_retry_menus_drive_transitions_and_cleanup_events	Game-over continue/quit and retry/title/save-replay menu transitions
-score_popup_boss_markers	headless	test:src/core/gameplay.rs::gameplay_routes_score_popups_boss_markers_and_menu_cleanup	Score popup creation, boss marker events and game-over cleanup routing
-game_manager_timed_state	headless	test:src/core/gameplay.rs::timed_state_and_result_record_handoff_work	Timed phase advance, SOUND_EXTEND and result record publication
-game_manager_ex_gauge_reward	headless	test:src/core/gameplay.rs::ex_gauge_threshold_spawns_reward_lane_and_warning	Ex-gauge threshold lane reward spawns, warning sound and score clamp
+score_popup_boss_markers	headless	test:src/core/gamemanager/gameplay.rs::gameplay_routes_score_popups_boss_markers_and_menu_cleanup	Score popup creation, boss marker events and game-over cleanup routing
+game_manager_timed_state	headless	test:src/core/gamemanager/gameplay.rs::timed_state_and_result_record_handoff_work	Timed phase advance, SOUND_EXTEND and result record publication
+game_manager_ex_gauge_reward	headless	test:src/core/gamemanager/gameplay.rs::ex_gauge_threshold_spawns_reward_lane_and_warning	Ex-gauge threshold lane reward spawns, warning sound and score clamp
 ending_runtime	headless	test:src/core/ending.rs::update_handles_text_wait_skip_and_staff_switch	Ending script text wait, skip and staff ANM switch
-replay_runtime_playback	headless	test:src/core/replay_runtime.rs::playback_restores_header_side_state_rng_and_input_streams	Replay runtime playback input/FPS restoration
-screen_effect_chain	headless	test:src/core/screen_effect.rs::fade_hold_release_and_arcade_pulse	Screen effect hold release and arcade pulse progression
+replay_runtime_playback	headless	test:src/core/replay.rs::playback_restores_header_side_state_rng_and_input_streams	Replay runtime playback input/FPS restoration
+screen_effect_chain	headless	test:src/core/screeneffect.rs::fade_hold_release_and_arcade_pulse	Screen effect hold release and arcade pulse progression
 audio_mixer_render	headless	test:src/audio/audio.rs::wav_parse_and_mixer_render	WAV parse and pure-Rust mixer render
 cli_verify_install	headless	test:tools/cli.rs::verify_reports_checksums_and_never_writes_to_the_install_destination	Headless verify/install contract and destination safety
 cli_reinstall_overwrite	headless	test:tools/cli.rs::reinstall_overwrites_stale_installed_binary	Reinstall replaces an existing installed binary with the current build

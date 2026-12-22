@@ -5,9 +5,9 @@ use super::{
     EffectPool, PlayerEvent, PlayerFrameInputs, PlayerRenderOrigin, PlayerState,
     PlayerVmTarget, SOUND_POWERUP,
 };
-use crate::core::game_manager::GameManagerState;
-use crate::core::rng::Rng;
-use crate::core::types::Float3;
+use crate::core::gamemanager::GameManagerState;
+use crate::core::unsorted::rng::Rng;
+use crate::core::unsorted::types::Float3;
 
 pub const TAIL_RESPAWN_RESOURCE: i32 = 0;
 pub const TAIL_OPPONENT_BURST: i32 = 1;

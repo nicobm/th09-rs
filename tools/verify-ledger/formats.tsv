@@ -7,7 +7,7 @@ th09.cfg configuration	config	test:src/formats/cfg.rs::default_layout_round_trip
 score.dat container	score	test:src/formats/score.rs::round_trip_default_and_edited	TH9K/HSCR/LSNM/PLST/VRSM parse/encode round-trip and checksum
 T9RP replay format	replay	test:src/formats/replay.rs::encode_parse_round_trip	Header, payload, frame streams, FPS section, obfuscation and user data
 T9RP validation	replay	test:src/formats/replay.rs::rejects_bad_magic_and_corruption	Bad magic, truncation and corruption rejection
-Replay runtime streams	replay	test:src/core/replay_runtime.rs::playback_restores_header_side_state_rng_and_input_streams	Playback input/FPS/FPS-warning, stage state, config and RNG restoration
+Replay runtime streams	replay	test:src/core/replay.rs::playback_restores_header_side_state_rng_and_input_streams	Playback input/FPS/FPS-warning, stage state, config and RNG restoration
 thbgm.fmt / ZWAV header	audio	test:src/formats/thbgm.rs::parses_records_and_validates_header	0x34-byte track records and header validation
 WAV parser + mixer	audio	test:src/audio/audio.rs::wav_parse_and_mixer_render	RIFF/WAVE PCM parsing and SE mixer rendering
 BGM PCM ring	audio	test:src/audio/bgm.rs::pcm_writer_blocks_cut_and_pad	Streaming PCM block publication and padding
@@ -16,19 +16,19 @@ SMF header and track parsing	midi	test:src/formats/midi.rs::parse_header_and_tra
 MIDI sequencer events and timing	midi	test:src/audio/midi.rs::parse_events_tempo_running_status_channels_and_sysex	Tempo fold, channel messages, control state, SysEx pending headers and end-of-track
 MIDI loop markers and fades	midi	test:src/audio/midi.rs::loop_markers_restore_all_track_cursors_and_timing	CC2/CC4 loop checkpoint timing and cursor restoration
 MIDI fade and volume controllers	midi	test:src/audio/midi.rs::fade_out_and_channel_volume_scaling	SetFadeOut 1 ms progression and CC7 channel volume scaling
-ANM projection absolute helper	anm	test:src/core/fmath.rs::anm_projection_abs_handles_signs_and_nan	AnmProjectionAbs sign/NaN behavior used by projected anchor offsets
-ANM VM execution	anm	test:src/core/anmvm.rs::anim_format_ins_api_is_exercised	ANM opcode/interpolation execution API
-ANM 3D projection and draws	anm	test:src/core/anm_manager.rs::draw_3d_uses_matrix2_texture_matrix_mix_and_camera_state	D3DXVec3Project derivatives, VM matrix cache, texture transform, mix color and camera-mode projection state
-ANM camera-facing projection	anm	test:src/core/anm_manager.rs::camera_facing_projection_uses_camera_right_and_depth_rejection	Camera-right screen scale, rotation/anchor placement and depth-range rejection
-ANM sprite batching and captures	anm	test:src/core/anm_manager.rs::captures_queue_service_texture_and_surface_rectangles	Queue/surface capture requests, texture capture rectangles and pending-batch flush
+ANM projection absolute helper	anm	test:src/core/unsorted/fmath.rs::anm_projection_abs_handles_signs_and_nan	AnmProjectionAbs sign/NaN behavior used by projected anchor offsets
+ANM VM execution	anm	test:src/core/sprite.rs::anim_format_ins_api_is_exercised	ANM opcode/interpolation execution API
+ANM 3D projection and draws	anm	test:src/core/spriteengine.rs::draw_3d_uses_matrix2_texture_matrix_mix_and_camera_state	D3DXVec3Project derivatives, VM matrix cache, texture transform, mix color and camera-mode projection state
+ANM camera-facing projection	anm	test:src/core/spriteengine.rs::camera_facing_projection_uses_camera_right_and_depth_rejection	Camera-right screen scale, rotation/anchor placement and depth-range rejection
+ANM sprite batching and captures	anm	test:src/core/spriteengine.rs::captures_queue_service_texture_and_surface_rectangles	Queue/surface capture requests, texture capture rectangles and pending-batch flush
 D3D8 half-pixel screen vertices	anm	test:src/out/drawlist.rs::screen_vertices_apply_d3d8_to_wgpu_half_pixel_shift	Screen-space vertices shift D3D8 pixel centres onto wgpu half-pixel centres
 Windowed fill vs fullscreen letterbox	ui	test:src/render/gfx.rs::frame_rect_fills_windowed_and_letterboxes_fullscreen	Unmaximized windowed mode fills its window; maximized windowed and fullscreen keep centred 4:3 pillarboxing
 Final presentation linear ClampToEdge	ui	test:src/render/gfx.rs::final_present_sampler_is_linear_clamp_to_edge	Final 640x480 frame blit uses linear filtering and ClampToEdge, no point/sharp-bilinear filters
-ANM sub-sprite exact UV rectangle	anm	test:src/core/anmvm.rs::loaded_sprite_uvs_use_exact_source_rect_without_inset	Loaded sprite UVs use the exact normalized source rectangle with no half-texel inset
+ANM sub-sprite exact UV rectangle	anm	test:src/core/sprite.rs::loaded_sprite_uvs_use_exact_source_rect_without_inset	Loaded sprite UVs use the exact normalized source rectangle with no half-texel inset
 In-range sprite UV clamp sampler	ui	test:src/render/gfx.rs::in_range_uvs_select_clamp_and_out_of_range_keep_repeat	Sprite batches with UVs inside [0,1] select linear ClampToEdge; out-of-range tiling keeps Repeat
-ANM primitives and texture strips	anm	test:src/core/anm_manager.rs::primitives_draw_vertices_sprite_quad_strip_fan_and_textured_fan	DrawVertices/QueueSpriteQuad/strip/fan primitives and horizontal/vertical texture strips
+ANM primitives and texture strips	anm	test:src/core/spriteengine.rs::primitives_draw_vertices_sprite_quad_strip_fan_and_textured_fan	DrawVertices/QueueSpriteQuad/strip/fan primitives and horizontal/vertical texture strips
 ECL container parser	ecl	test:src/formats/ecl.rs::parse_header_and_instructions	ECL header, subroutine/timeline tables and instruction offsets
-ECL VM execution	ecl	test:src/core/ecl_vm.rs::timing_runs_matching_time_and_advances_clock	RunEcl timing gate, instruction dispatch and clock advance
+ECL VM execution	ecl	test:src/core/ecl/vm.rs::timing_runs_matching_time_and_advances_clock	RunEcl timing gate, instruction dispatch and clock advance
 STD stage layout	stage	test:src/formats/std.rs::parses_minimal_stage	STD header, object/instance/quad and script parsing
 SHT player shot format	player	test:src/formats/sht.rs::parses_header_paths_and_power_levels	SHT header paths, power levels and shot descriptors
 FrontMessage table/script	ui	test:src/formats/frontmsg.rs::table_and_instruction_parse	Message table, instruction header and XOR string decode
@@ -36,10 +36,10 @@ Shift-JIS text codec	ui	test:src/formats/sjis.rs::decode_round	Shift-JIS/CP932 d
 PNG header/image decode	image	test:src/formats/img.rs::png_header	PNG dimensions/header handling
 JPEG header/image decode	image	test:src/formats/img.rs::jpeg_header	JPEG dimensions/header handling
 Ending fade curve	ui	test:src/core/ending.rs::fade_modes_follow_native_alpha_curves	Ending black/white fade-in/out alpha progression
-Screen effect draw passes	ui	test:src/core/screen_effect.rs::draw_callbacks_fill_expected_rects_and_colors	Fade/hold/split/pulse rectangle colors and priorities
-Background camera/fog script	stage	test:src/core/background.rs::camera_position_interpolation_and_fov	35-opcode stage script camera interpolation and fog state
-Input state history quirks	input	test:src/core/input.rs::history_update_matches_target	ReplayInputState live/history repeat and pressed/released rules
-TH09 RNG sequence	rng	test:src/core/rng.rs::sequence_matches_known_values	Deterministic RNG next/range draws
+Screen effect draw passes	ui	test:src/core/screeneffect.rs::draw_callbacks_fill_expected_rects_and_colors	Fade/hold/split/pulse rectangle colors and priorities
+Background camera/fog script	stage	test:src/core/stage.rs::camera_position_interpolation_and_fov	35-opcode stage script camera interpolation and fog state
+Input state history quirks	input	test:src/core/unsorted/input.rs::history_update_matches_target	ReplayInputState live/history repeat and pressed/released rules
+TH09 RNG sequence	rng	test:src/core/unsorted/rng.rs::sequence_matches_known_values	Deterministic RNG next/range draws
 ZunTimer clocks	timer	test:src/core/timer.rs::tick_and_increment	Tick/increment/decrement and frame clocks
 GameErrorContext message buffer	ui	test:src/logging.rs::game_error_context_log_fatal_limit_reset_and_flush	Bounded log/fatal accumulation, reset, limit and file flush
 ZunMemory allocation handles	engine	test:src/zun_memory.rs::alloc_free_reuses_slots_and_tracks_registry_flags	Safe allocation slots, free reuse and AddToRegistry handle behavior
@@ -48,35 +48,35 @@ Audio output graceful shutdown	audio	test:src/audio/audio.rs::audio_shutdown_sto
 Installer binary overwrite	cli	test:tools/cli.rs::reinstall_overwrites_stale_installed_binary	Reinstall replaces a stale installed th09 binary with the freshly built executable
 CLI version identity	cli	test:tools/cli.rs::version_reports_package_and_commit_without_assets	--version/-V/version report SemVer + v prefix and embedded git commit without assets
 Wave/PCM streaming ring	audio	test:src/audio/bgm.rs::pcm_writer_stops_on_callback_and_reports_underrun	PCM block publication, callback stop and underrun reporting
-SampleNetworkInput polling	input	test:src/core/game.rs::sample_network_input_gates_keyboard_and_polls_controllers	Window-active keyboard gating, per-side controller polling and live edges
-SupervisorNetwork IP.txt configuration	engine	test:src/core/supervisor_network.rs::config_parser_handles_keys_values_whitespace_and_comments	IPAddress/Port/Sync/Side keys, whitespace, comments and defaults
-SupervisorNetwork packet wire layouts	engine	test:src/core/supervisor_network.rs::packet_wire_layouts_match_12_bytes	12-byte handshake/frame packet offsets and packed input
-SupervisorNetwork frame queues	engine	test:src/core/supervisor_network.rs::frame_queues_insert_shift_predict_pop_and_sync	Received/predicted frame insertion, queue shift, pop and sync predicate
-SupervisorNetwork session and messages	engine	test:src/core/supervisor_network.rs::session_state_send_message_and_prefill_flow	Peer/session state, send gating, callback events, handshake prefill and reset
-SupervisorNetwork title mode-4 switch	ui	test:src/core/title.rs::mode_select_network_option_emits_prepare_network	Network mode selection emits PrepareNetwork and sets fixed difficulty/characters
+SampleNetworkInput polling	input	test:src/core/gamemanager/session.rs::sample_network_input_gates_keyboard_and_polls_controllers	Window-active keyboard gating, per-side controller polling and live edges
+SupervisorNetwork IP.txt configuration	engine	test:src/core/network.rs::config_parser_handles_keys_values_whitespace_and_comments	IPAddress/Port/Sync/Side keys, whitespace, comments and defaults
+SupervisorNetwork packet wire layouts	engine	test:src/core/network.rs::packet_wire_layouts_match_12_bytes	12-byte handshake/frame packet offsets and packed input
+SupervisorNetwork frame queues	engine	test:src/core/network.rs::frame_queues_insert_shift_predict_pop_and_sync	Received/predicted frame insertion, queue shift, pop and sync predicate
+SupervisorNetwork session and messages	engine	test:src/core/network.rs::session_state_send_message_and_prefill_flow	Peer/session state, send gating, callback events, handshake prefill and reset
+SupervisorNetwork title mode-4 switch	ui	test:src/core/mainmenu.rs::mode_select_network_option_emits_prepare_network	Network mode selection emits PrepareNetwork and sets fixed difficulty/characters
 TextHelper buffer and alpha inversion	ui	test:src/render/text.rs::text_helper_invert_alpha_formats_and_gentle_falloff	Format masks, buffer allocation/fallback/copy and alpha inversion variants
 TextHelper texture render and destructor	ui	test:src/render/text.rs::text_helper_destructor_and_texture_render_paths	Destructor release, RenderTextToTexture(Bold) dest-rect copy, clipping and invalid extents
 CJK/Latin font fallback stack	ui	test:src/render/text.rs::system_font_stack_covers_japanese_and_latin_fallbacks	Japanese font plus Latin fallback covers ASCII and Japanese glyphs across minimal font sets
-Live input repeat ordering	input	test:src/core/game.rs::live_repeat_survives_begin_frame_and_is_cleared_by_capture_history	Live repeat bits remain visible to title/menu updates and clear at history capture
-Music Room navigation and playback	ui	test:src/core/title.rs::music_room_opened_from_start_menu_navigates_and_plays	Start-menu entry, Up/Down wrap and confirm PlayAudio event
-Music Room hold repeat	ui	test:src/core/title.rs::music_room_held_down_repeats_selection	26-frame held-down repeat advances the track selection
+Live input repeat ordering	input	test:src/core/gamemanager/session.rs::live_repeat_survives_begin_frame_and_is_cleared_by_capture_history	Live repeat bits remain visible to title/menu updates and clear at history capture
+Music Room navigation and playback	ui	test:src/core/mainmenu.rs::music_room_opened_from_start_menu_navigates_and_plays	Start-menu entry, Up/Down wrap and confirm PlayAudio event
+Music Room hold repeat	ui	test:src/core/mainmenu.rs::music_room_held_down_repeats_selection	26-frame held-down repeat advances the track selection
 GameWindow timing frameskip and present	engine	test:src/platform/game_window.rs::render_timing_frameskip_present_and_calc_exit_paths	Timestamp branch, frame-time advance, calc exit codes, wrapping redraw counter and chain ordering
 GameWindow present snapshot and countdown	engine	test:src/platform/game_window.rs::present_snapshot_countdown_and_failed_device_reset	Failed-present reset effects, snapshot slot search, volatile gating and countdown decrement
 GameWindow messages and state	engine	test:src/platform/game_window.rs::window_messages_cursor_and_close_state	WM_SETCURSOR cursor state, activation flags, MIDI header done and close flag
 GameWindow startup and shortcuts	engine	test:src/platform/game_window.rs::instance_lock_and_startup_resolution	Abstract-socket instance lock, startup flag bit and .lnk resolution
 GameWindow Shell Link parser	engine	test:src/platform/game_window.rs::shell_link_parser_and_shortcut_resolution	ANSI/Unicode LinkInfo, StringData relative path and destination buffer limit
 GameWindow render-state table	engine	test:src/platform/game_window.rs::create_window_and_reset_render_state_tables	CreateGameWindow sizes/result and fixed TH09 D3D state-table defaults
-Supervisor config and option queries	engine	test:src/core/supervisor.rs::constructor_config_queries_effects_and_critical_sections	Option-bit getters, speedhack/recording-FPS flags, critical sections and fog/render-state calls
-Supervisor config load and BGM probe	engine	test:src/core/supervisor.rs::config_load_branches_bgm_probe_and_writeback	Config validation/defaults, thbgm version probe, enabled-option logs and writeback failure
-Supervisor timers play stats and version	engine	test:src/core/supervisor.rs::timers_play_stats_and_version_checksum	Play/game time accumulation, TickTimer branches, .ver matching and executable checksum
-Supervisor D3D capabilities and init	engine	test:src/core/supervisor.rs::d3d_capability_formatting_and_initialization	Capability line/report formatting and D3D interface failure/success
-Supervisor audio and music routing	engine	test:src/core/supervisor.rs::audio_music_table_command_routing_and_unlocks	WAV/MIDI music table commands, fades, unlock flags and mode edge cases
-Supervisor viewports and loading VMs	engine	test:src/core/supervisor.rs::viewports_camera_modes_and_shake_state	Camera/viewport math, side selection, loading VM setup/finish/hide, effect start and loading draw
-Supervisor snapshot and BMP encoding	engine	test:src/core/supervisor.rs::snapshot_bmp_encoding_and_format_switch	X8R8G8B8 bottom-up BGR BMP encoding, pitch handling and 16-bit/unknown formats
-Supervisor DirectInput setup	engine	test:src/core/supervisor.rs::dinput_setup_enumeration_and_error_paths	DirectInput keyboard/controller setup, enumeration callbacks, axis ranges and error paths
-Supervisor startup/added callbacks	engine	test:src/core/supervisor.rs::startup_and_added_callbacks_loading_and_error_flows	Startup thread assets/audio/MIDI/volume/score, AddedCallback loading and error returns
-Supervisor FPS sampling	engine	test:src/core/supervisor.rs::fps_calculation_and_check_fps_paths	Wall/QPC FPS averages, lag accumulation, display suppression and refresh probe thresholds
-Supervisor network service	engine	test:src/core/supervisor.rs::network_service_update_flow_handshake_frames_sync_and_stop	Host/join phases, handshake/frame packets, prediction/prefill, queue sync waits and stop/reset
-Supervisor OnUpdate state machine	engine	test:src/core/supervisor.rs::on_update_state_machine_transitions_and_failures	Title/game/ending transition table, loading gates, effect counter, version cadence and failure codes
-Supervisor lifecycle draw and deletion	engine	test:src/core/supervisor.rs::startup_deleted_threads_draw_main_and_loading_fps_helpers	Threads start/close, DrawMain fading, DrawFps VM, startup errors, deletion cleanup and chain registration
-Supervisor network thunk and mapping	engine	test:src/core/supervisor.rs::network_message_thunk_and_controller_mapping_conversion	Message thunk dispatch and config-to-replay-input binding copy
+Supervisor config and option queries	engine	test:src/core/app.rs::constructor_config_queries_effects_and_critical_sections	Option-bit getters, speedhack/recording-FPS flags, critical sections and fog/render-state calls
+Supervisor config load and BGM probe	engine	test:src/core/app.rs::config_load_branches_bgm_probe_and_writeback	Config validation/defaults, thbgm version probe, enabled-option logs and writeback failure
+Supervisor timers play stats and version	engine	test:src/core/app.rs::timers_play_stats_and_version_checksum	Play/game time accumulation, TickTimer branches, .ver matching and executable checksum
+Supervisor D3D capabilities and init	engine	test:src/core/app.rs::d3d_capability_formatting_and_initialization	Capability line/report formatting and D3D interface failure/success
+Supervisor audio and music routing	engine	test:src/core/app.rs::audio_music_table_command_routing_and_unlocks	WAV/MIDI music table commands, fades, unlock flags and mode edge cases
+Supervisor viewports and loading VMs	engine	test:src/core/app.rs::viewports_camera_modes_and_shake_state	Camera/viewport math, side selection, loading VM setup/finish/hide, effect start and loading draw
+Supervisor snapshot and BMP encoding	engine	test:src/core/app.rs::snapshot_bmp_encoding_and_format_switch	X8R8G8B8 bottom-up BGR BMP encoding, pitch handling and 16-bit/unknown formats
+Supervisor DirectInput setup	engine	test:src/core/app.rs::dinput_setup_enumeration_and_error_paths	DirectInput keyboard/controller setup, enumeration callbacks, axis ranges and error paths
+Supervisor startup/added callbacks	engine	test:src/core/app.rs::startup_and_added_callbacks_loading_and_error_flows	Startup thread assets/audio/MIDI/volume/score, AddedCallback loading and error returns
+Supervisor FPS sampling	engine	test:src/core/app.rs::fps_calculation_and_check_fps_paths	Wall/QPC FPS averages, lag accumulation, display suppression and refresh probe thresholds
+Supervisor network service	engine	test:src/core/app.rs::network_service_update_flow_handshake_frames_sync_and_stop	Host/join phases, handshake/frame packets, prediction/prefill, queue sync waits and stop/reset
+Supervisor OnUpdate state machine	engine	test:src/core/app.rs::on_update_state_machine_transitions_and_failures	Title/game/ending transition table, loading gates, effect counter, version cadence and failure codes
+Supervisor lifecycle draw and deletion	engine	test:src/core/app.rs::startup_deleted_threads_draw_main_and_loading_fps_helpers	Threads start/close, DrawMain fading, DrawFps VM, startup errors, deletion cleanup and chain registration
+Supervisor network thunk and mapping	engine	test:src/core/app.rs::network_message_thunk_and_controller_mapping_conversion	Message thunk dispatch and config-to-replay-input binding copy

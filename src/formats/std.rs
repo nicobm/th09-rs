@@ -8,7 +8,7 @@
 //! - 0x10-byte object instances.
 //! - 0x14-byte script instructions (`frame` i32, `opcode` i16, `size` i16, args[3]).
 //!
-//! The interpreter state lives in `core::background`, while this module only
+//! The interpreter state lives in `core::stage`, while this module only
 //! parses bytes into typed records.
 
 use crate::formats::reader::{Reader, Truncated};

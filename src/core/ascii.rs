@@ -8,13 +8,13 @@
 //! `OnDrawHighPrio`. Menu updates advance their real sprite scripts through
 //! `AnmManager::ExecuteScript`.
 
-use crate::core::anm_manager::AnmManager;
-use crate::core::anmvm::{AnmVm, F_ANCHOR_MASK};
-use crate::core::game_manager::GameManagerState;
-use crate::core::input::ReplayInputState;
-use crate::core::rng::Rng;
+use crate::core::spriteengine::AnmManager;
+use crate::core::sprite::{AnmVm, F_ANCHOR_MASK};
+use crate::core::gamemanager::GameManagerState;
+use crate::core::unsorted::input::ReplayInputState;
+use crate::core::unsorted::rng::Rng;
 use crate::core::timer::ZunTimer;
-use crate::core::types::{D3dColor, Float2, Float3};
+use crate::core::unsorted::types::{D3dColor, Float2, Float3};
 use crate::formats::cfg::GameConfig;
 use crate::out::drawlist::{FULLSCREEN, Recorder, Rect};
 
@@ -1240,8 +1240,8 @@ impl AsciiManager {
             rec.set_viewport(Rect::new(
                 origin.x as f32,
                 origin.y as f32,
-                crate::core::gameplay::PLAYFIELD_W,
-                crate::core::gameplay::PLAYFIELD_H,
+                crate::core::gamemanager::gameplay::PLAYFIELD_W,
+                crate::core::gamemanager::gameplay::PLAYFIELD_H,
             ));
             let player_position = players[player_index];
             for popup_index in 0..ASCII_POPUP_COUNT {
@@ -1317,12 +1317,12 @@ impl AsciiManager {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::anm_manager::AnmManager;
-    use crate::core::anmvm::AnmSprite;
-    use crate::core::game_manager::GameManagerState;
-    use crate::core::input::ReplayInputState;
+    use crate::core::spriteengine::AnmManager;
+    use crate::core::sprite::AnmSprite;
+    use crate::core::gamemanager::GameManagerState;
+    use crate::core::unsorted::input::ReplayInputState;
     use crate::core::player::PlayerRenderOrigin;
-    use crate::core::rng::Rng;
+    use crate::core::unsorted::rng::Rng;
     use crate::core::timer::ZunTimer;
     use crate::formats::anm::Script;
     use std::sync::Arc;
@@ -1337,7 +1337,7 @@ mod tests {
         data
     }
 
-    fn test_file() -> crate::core::anmvm::AnmRuntimeFile {
+    fn test_file() -> crate::core::sprite::AnmRuntimeFile {
         let sprite = AnmSprite {
             tex_entry: 0,
             uv: [0.0, 0.0, 1.0, 1.0],
@@ -1351,7 +1351,7 @@ mod tests {
             scale_y: 1.0,
         };
         let script_data = test_script();
-        crate::core::anmvm::AnmRuntimeFile {
+        crate::core::sprite::AnmRuntimeFile {
             name: "ascii.anm".into(),
             sprites: vec![sprite; 160],
             scripts: (0..24)

@@ -10,20 +10,20 @@
 
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_3, FRAC_PI_6, FRAC_PI_8, PI};
 
-use crate::core::anm_manager::AnmManager;
-use crate::core::anmvm::{AnmVm, F_DISABLE_ZWRITE};
+use crate::core::spriteengine::AnmManager;
+use crate::core::sprite::{AnmVm, F_DISABLE_ZWRITE};
 use crate::core::bullet::BulletSpawnDescriptor;
-use crate::core::ecl_runtime::angle_to_player;
-use crate::core::etama::{ETAMA_ANM_SLOT, EtamaController};
-use crate::core::fmath::polar;
-use crate::core::game_manager::GameManagerState;
+use crate::core::ecl::angle_to_player;
+use crate::core::bullet::manager::{ETAMA_ANM_SLOT, EtamaController};
+use crate::core::unsorted::fmath::polar;
+use crate::core::gamemanager::GameManagerState;
 use crate::core::player::{
     PlayerFrameInputs, PlayerRenderOrigin, PlayerState, SOUND_BULLET_ERASE,
     rotate_player_collision_vector,
 };
-use crate::core::rng::Rng;
+use crate::core::unsorted::rng::Rng;
 use crate::core::timer::ZunTimer;
-use crate::core::types::{Float3, TWO_PI, wrap_add};
+use crate::core::unsorted::types::{Float3, TWO_PI, wrap_add};
 use crate::out::drawlist::Recorder;
 
 pub const EFFECT_TEMPLATE_COUNT: usize = 38;
@@ -2506,7 +2506,7 @@ fn draw_type34(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::anmvm::AnmRuntimeFile;
+    use crate::core::sprite::AnmRuntimeFile;
     use crate::formats::anm::{Chunk, Script, Sprite};
     use crate::out::drawlist::Recorder;
 
@@ -3033,7 +3033,7 @@ mod tests {
         let bullet = etamas[1].bullet(0).expect("spawned bullet");
         assert_eq!(bullet.bullet_type, 2);
         assert_eq!(bullet.extra_attribute, 1);
-        assert_eq!(bullet.state, crate::core::etama::BULLET_STATE_SPAWNING_NORMAL);
+        assert_eq!(bullet.state, crate::core::bullet::manager::BULLET_STATE_SPAWNING_NORMAL);
         assert!((0.8..=3.2).contains(&bullet.speed));
         assert!(bullet.color == 5 || bullet.color == 3);
 

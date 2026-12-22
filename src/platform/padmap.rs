@@ -4,7 +4,7 @@
 //! indexes stored in `th09.cfg`'s controller mappings, so Key Config and
 //! pad polling behave like the original.
 
-use crate::core::input::PadState;
+use crate::core::unsorted::input::PadState;
 
 pub const DPAD_UP: usize = 12;
 pub const DPAD_DOWN: usize = 13;
@@ -43,7 +43,7 @@ pub fn map(phys: u32, axis: [i32; 2], semantic: bool) -> PadState {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::input::*;
+    use crate::core::unsorted::input::*;
     use crate::formats::cfg::GameConfig;
 
     #[test]
