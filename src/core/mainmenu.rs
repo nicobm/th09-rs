@@ -476,7 +476,7 @@ impl MainMenu {
         rec: &mut Recorder,
     ) {
         let encoded = sjis::encode(text);
-        manager.draw_text_centered(vm, 0x00FF_F0E0, 0x0030_0000, encoded.as_bytes(), rec);
+        manager.render_text_centered(vm, 0x00FF_F0E0, 0x0030_0000, encoded.as_bytes(), rec);
     }
 
     /// `TitleCalcCallback`: run the active screen update, then all VM scripts
@@ -766,7 +766,7 @@ impl MainMenu {
         if let Some(index) = self.current_help_text_vm
             && let Some(vm) = self.embedded_vms.get_mut(index)
         {
-            manager.draw_no_rotation(vm, rec);
+            manager.draw_unrotated(vm, rec);
         }
         if self.current_screen == TITLE_SCREEN_MUSIC_ROOM && self.current_screen_state == 1 {
             let song_index = (self.music_selected_song_index.clamp(0, 29) + 159) as usize;
@@ -775,13 +775,13 @@ impl MainMenu {
                 let saved_color = vm.color1;
                 vm.color1 = [0xFF; 4];
                 vm.pos = Float3::new(208.0, 293.0, 0.0);
-                manager.draw_no_rotation(vm, rec);
+                manager.draw_unrotated(vm, rec);
                 vm.pos = saved_pos;
                 vm.color1 = saved_color;
             }
             for index in 49..57 {
                 if let Some(vm) = self.embedded_vms.get_mut(index) {
-                    manager.draw_no_rotation(vm, rec);
+                    manager.draw_unrotated(vm, rec);
                 }
             }
         }
@@ -3940,7 +3940,7 @@ fn switch_music_room(
                             script_index,
                             rng,
                         );
-                        manager.draw_text_left(vm, color, shadow, &text, rec);
+                        manager.render_text(vm, color, shadow, &text, rec);
                         vm.pos = Float3::new(93.0, (row_y + 104 - 20) as f32, 0.0);
                         vm.flags = (vm.flags & !0x1800) | 0x1800;
                     }
@@ -4000,7 +4000,7 @@ fn switch_music_room(
                 };
                 if let Some(vm) = title.embedded_vms.get_mut(49 + desc_index) {
                     vm.pending_interrupt = 1;
-                    manager.draw_text_left(vm, 0x00E0_E0FF, 0x0030_2080, &text, rec);
+                    manager.render_text(vm, 0x00E0_E0FF, 0x0030_2080, &text, rec);
                 }
             }
         }

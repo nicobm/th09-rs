@@ -145,13 +145,13 @@ impl EndingHost for EndingAnmHost<'_> {
         height: i32,
     ) {
         self.anm.flush_vertex_buffer(self.rec);
-        self.anm.copy_surface_to_backbuffer2(
+        self.anm.copy_surface_rect_to_backbuffer(
             slot, rect_x, rect_y, rect_left, rect_top, width, height, self.rec,
         );
     }
 
     fn draw_text(&mut self, vm: &mut Sprite, color: u32, text: &[u8]) {
-        self.anm.draw_text_left(vm, color, 0, text, self.rec);
+        self.anm.render_text(vm, color, 0, text, self.rec);
     }
 
     fn execute_vm(&mut self, vm: &mut Sprite) {
@@ -161,7 +161,7 @@ impl EndingHost for EndingAnmHost<'_> {
     }
 
     fn draw_vm(&mut self, vm: &Sprite) {
-        self.anm.draw_2d(vm, self.rec);
+        self.anm.draw_sprite(vm, self.rec);
         self.anm.flush_vertex_buffer(self.rec);
     }
 
@@ -260,7 +260,7 @@ impl Ending {
 
     /// `Ending::ReadScriptParameter`: atol over the current NUL-terminated
     /// field, then advance past the field terminator and any following NULs.
-    pub fn read_script_parameter(&mut self) -> i32 {
+    pub fn read_int(&mut self) -> i32 {
         let start = self.script_cursor;
         let mut index = start;
         while self
@@ -370,7 +370,7 @@ impl Ending {
     }
 
     /// `Ending::LoadEndingScript`: replace the active script bytes.
-    pub fn load_ending_script(
+    pub fn load(
         &mut self,
         host: &mut impl EndingHost,
         path: &str,
@@ -429,7 +429,7 @@ impl Ending {
 
     /// `Ending::RunEndingScript`: returns true while the ending continues,
     /// false when the script ends (`@z`) or a load fails.
-    pub fn run_ending_script(
+    pub fn run_script(
         &mut self,
         host: &mut impl EndingHost,
         shared_input: &ReplayInputState,
@@ -487,9 +487,9 @@ impl Ending {
                         }
                         b'a' => {
                             self.script_cursor += 1;
-                            let vm_index = self.read_script_parameter();
-                            let script_index = self.read_script_parameter();
-                            let sprite_index = self.read_script_parameter();
+                            let vm_index = self.read_int();
+                            let script_index = self.read_int();
+                            let sprite_index = self.read_int();
                             if let Ok(index) = usize::try_from(vm_index)
                                 && let Some(vm) = self.ending_vms.get_mut(index)
                                 && self.ending_anm_loaded
@@ -500,8 +500,8 @@ impl Ending {
                         }
                         b'V' => {
                             self.script_cursor += 1;
-                            let numerator = self.read_script_parameter();
-                            let denominator = self.read_script_parameter();
+                            let numerator = self.read_int();
+                            let denominator = self.read_int();
                             self.background_scroll_speed = if denominator == 0 {
                                 0.0
                             } else {
@@ -511,14 +511,14 @@ impl Ending {
                         b'v' => {
                             self.script_cursor += 1;
                             self.background_pos_y =
-                                self.read_script_parameter() as f32;
+                                self.read_int() as f32;
                         }
                         b'F' => {
                             host.release_anm(STAFF_ANM_SLOT);
                             self.ending_anm_loaded =
                                 host.load_anm(STAFF_ANM_SLOT, "staff01.anm");
                             let path = self.path_after_command(1);
-                            if !self.load_ending_script(host, &path) {
+                            if !self.load(host, &path) {
                                 return false;
                             }
                             text_index = 0;
@@ -542,18 +542,18 @@ impl Ending {
                         }
                         b'M' => {
                             self.script_cursor += 1;
-                            let fade_time = self.read_script_parameter() as f32;
+                            let fade_time = self.read_int() as f32;
                             self.events
                                 .push(EndingEvent::FadeOutMusic { seconds: fade_time });
                         }
                         b's' => {
                             self.script_cursor += 1;
-                            self.default_line_wait_frames = self.read_script_parameter();
-                            self.minimum_line_wait_frames = self.read_script_parameter();
+                            self.default_line_wait_frames = self.read_int();
+                            self.minimum_line_wait_frames = self.read_int();
                         }
                         b'c' => {
                             self.script_cursor += 1;
-                            self.text_color = self.read_script_parameter() as u32;
+                            self.text_color = self.read_int() as u32;
                         }
                         b'0' | b'1' | b'2' | b'3' => {
                             self.fade_mode = match command {
@@ -564,14 +564,14 @@ impl Ending {
                             };
                             self.fade_timer = 0;
                             self.script_cursor += 1;
-                            self.fade_duration = self.read_script_parameter() / 2;
+                            self.fade_duration = self.read_int() / 2;
                             self.update_fade();
                         }
                         b'r' => {
                             self.script_cursor += 1;
-                            let wait = self.read_script_parameter();
+                            let wait = self.read_int();
                             self.page_wait_timer.set_current(wait);
-                            self.page_skip_lock_frames = self.read_script_parameter();
+                            self.page_skip_lock_frames = self.read_int();
                             self.line_wait_timer.set_current(0);
                             self.line_skip_lock_frames = 0;
                             self.skip_to_next_line();
@@ -580,9 +580,9 @@ impl Ending {
                         }
                         b'w' => {
                             self.script_cursor += 1;
-                            let wait = self.read_script_parameter();
+                            let wait = self.read_int();
                             self.line_wait_timer.set_current(wait);
-                            self.line_skip_lock_frames = self.read_script_parameter();
+                            self.line_skip_lock_frames = self.read_int();
                             self.skip_to_next_line();
                             self.end_of_parse(speed);
                             return true;
@@ -659,7 +659,7 @@ impl Ending {
 
     /// `Ending::OnUpdate`: run script and text VMs, with fast-forward while
     /// the held-skip input is active and the ending is replayable.
-    pub fn update(
+    pub fn on_update(
         &mut self,
         host: &mut impl EndingHost,
         shared_input: &ReplayInputState,
@@ -667,7 +667,7 @@ impl Ending {
     ) -> bool {
         let mut frame_skip = 0;
         loop {
-            if !self.run_ending_script(host, shared_input, speed) {
+            if !self.run_script(host, shared_input, speed) {
                 return false;
             }
             for vm in self.ending_vms.iter_mut().take(15) {
@@ -685,7 +685,7 @@ impl Ending {
     }
 
     /// `Ending::OnDraw`: background surface, 15 text VMs and fade rectangle.
-    pub fn draw(&mut self, host: &mut impl EndingHost) {
+    pub fn on_draw(&mut self, host: &mut impl EndingHost) {
         host.draw_surface(
             ENDING_SURFACE_SLOT,
             0,
@@ -776,7 +776,7 @@ impl Ending {
         else {
             return false;
         };
-        self.load_ending_script(host, path)
+        self.load(host, path)
     }
 
     /// `Ending::DeletedCallback`: release resources and request the exit state.
@@ -863,12 +863,12 @@ mod tests {
         let mut ending = Ending::new();
         ending.script_data = b"s70\x005\x00tail".to_vec();
         ending.script_cursor = 1;
-        assert_eq!(ending.read_script_parameter(), 70);
-        assert_eq!(ending.read_script_parameter(), 5);
+        assert_eq!(ending.read_int(), 70);
+        assert_eq!(ending.read_int(), 5);
         assert_eq!(ending.script_cursor, 6);
         ending.script_data = b"m-12\x00\x00next".to_vec();
         ending.script_cursor = 1;
-        assert_eq!(ending.read_script_parameter(), -12);
+        assert_eq!(ending.read_int(), -12);
         assert_eq!(ending.script_data[ending.script_cursor..].first(), Some(&b'n'));
     }
 
@@ -905,7 +905,7 @@ mod tests {
         let script = b"@m\x07\x00\n@V2\x0010\x00\n@v100\x00\n@c123\x00\n@210\x00\n@a0\x001\x002\x00\n@w2\x003\x00\nhello\x00\n@z\x00\n";
         ending.script_data = script.to_vec();
         let input = ReplayInputState::new();
-        assert!(ending.run_ending_script(&mut host, &input, 1.0));
+        assert!(ending.run_script(&mut host, &input, 1.0));
         assert_eq!(
             ending.take_events(),
             vec![
@@ -924,11 +924,11 @@ mod tests {
 
         // Wait timer runs down, then the text line is drawn and its own wait
         // starts from the default.
-        assert!(ending.run_ending_script(&mut host, &input, 1.0));
+        assert!(ending.run_script(&mut host, &input, 1.0));
         assert_eq!(ending.line_wait_timer.current, 1);
-        assert!(ending.run_ending_script(&mut host, &input, 1.0));
+        assert!(ending.run_script(&mut host, &input, 1.0));
         assert_eq!(ending.line_wait_timer.current, 0);
-        assert!(ending.run_ending_script(&mut host, &input, 1.0));
+        assert!(ending.run_script(&mut host, &input, 1.0));
         assert_eq!(host.drawn_text.len(), 1);
         assert_eq!(host.drawn_text[0].2, b"hello");
         assert_eq!(ending.line_wait_timer.current, 8);
@@ -945,7 +945,7 @@ mod tests {
         ending.script_data =
             b"@Fdata/endstaff.end\x00\n@z\x00\n".to_vec();
         let input = ReplayInputState::new();
-        assert!(!ending.run_ending_script(&mut host, &input, 1.0));
+        assert!(!ending.run_script(&mut host, &input, 1.0));
         assert!(ending.ending_anm_loaded);
         assert!(host.calls.contains(&"load_anm 19 staff01.anm".to_owned()));
         assert!(host.calls.contains(&"load_surface 0 data/end/staff00.jpg".to_owned()));

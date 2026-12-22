@@ -1815,7 +1815,7 @@ impl BulletManager {
             // Native `color & 0xff000000 | 0xffffff` truncates into the
             // signed short `Laser::color`, yielding -1.
             laser.color = -1;
-            anm.draw_2d(&laser.body_vm, rec);
+            anm.draw_sprite(&laser.body_vm, rec);
             if (laser.start_offset < 16.0 || laser.speed == 0.0)
                 && (laser.hide_cap_during_startup == 0 || laser.state != 0)
             {
@@ -1839,7 +1839,7 @@ impl BulletManager {
                     laser.start_cap_vm.scale.x = scale;
                     laser.start_cap_vm.scale.y = scale;
                 }
-                anm.draw_2d(&laser.start_cap_vm, rec);
+                anm.draw_sprite(&laser.start_cap_vm, rec);
             }
         }
         for bucket in 0..6usize {
@@ -2216,7 +2216,7 @@ fn draw_single_bullet(
     if vm.vm_type != 0 {
         vm.set_z_rotation(wrap_add(1.570_796_4 + angle, 0.0));
     }
-    anm.draw_2d(vm, rec);
+    anm.draw_sprite(vm, rec);
 }
 
 #[cfg(test)]

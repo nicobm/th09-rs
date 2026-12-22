@@ -671,14 +671,14 @@ impl SpriteEngine {
         };
         let width = surface.width as i32 - left;
         let height = surface.height as i32 - top;
-        self.copy_surface_to_backbuffer2(slot, x, y, left, top, width, height, rec);
+        self.copy_surface_rect_to_backbuffer(slot, x, y, left, top, width, height, rec);
     }
 
     /// `CopySurfaceToBackbuffer2`: copy the clipped source rectangle
     /// `(rect_left, rect_top, width, height)` of a surface to
     /// `(rect_x, rect_y)` on the 640×480 frame.
     #[allow(clippy::too_many_arguments)]
-    pub fn copy_surface_to_backbuffer2(
+    pub fn copy_surface_rect_to_backbuffer(
         &self,
         slot: usize,
         rect_x: i32,
@@ -1066,13 +1066,13 @@ impl SpriteEngine {
         self.runtime.borrow_mut().draw.camera_mode = mode as u8;
     }
 
-    pub fn set_mix_color_default(&self) {
+    pub fn reset_color_modulation(&self) {
         let mut runtime = self.runtime.borrow_mut();
         runtime.draw.use_mix_color = 0;
         runtime.draw.mix_color = [0x80; 4];
     }
 
-    pub fn set_mix_color(&self, color: u32) {
+    pub fn set_color_modulation(&self, color: u32) {
         let mut runtime = self.runtime.borrow_mut();
         runtime.draw.use_mix_color = 1;
         runtime.draw.mix_color = color.to_le_bytes();
@@ -1082,7 +1082,7 @@ impl SpriteEngine {
         self.runtime.borrow_mut().draw.camera_mode = 0xff;
     }
 
-    pub fn reset_frame_debug_info(&self) {
+    pub fn clear_draw_stats(&self) {
         let mut runtime = self.runtime.borrow_mut();
         runtime.draw.scripts_executed_this_frame = 0;
         runtime.draw.render_state_changes_this_frame = 0;
@@ -1090,16 +1090,16 @@ impl SpriteEngine {
         runtime.draw.flushes_this_frame = 0;
     }
 
-    pub fn reset_for_supervisor_frame(&self) {
+    pub fn reset_frame_state(&self) {
         self.clear_vertex_shader();
         self.clear_sprite();
         self.clear_texture();
         self.clear_color_op();
         self.clear_blend_mode();
         self.clear_z_write();
-        self.reset_frame_debug_info();
+        self.clear_draw_stats();
         self.clear_camera_settings();
-        self.set_mix_color_default();
+        self.reset_color_modulation();
         self.runtime.borrow_mut().draw.frame_shake = [0.0; 2];
     }
 
@@ -1215,7 +1215,7 @@ impl SpriteEngine {
     }
 
     /// `SpriteEngine::DrawNoRotation` (frndint + half-pixel offset, axis-aligned).
-    pub fn draw_no_rotation(&self, vm: &Sprite, rec: &mut Recorder) {
+    pub fn draw_unrotated(&self, vm: &Sprite, rec: &mut Recorder) {
         let Some(tex) = self.can_draw_with_texture(vm) else {
             return;
         };
@@ -1240,7 +1240,7 @@ impl SpriteEngine {
 
     /// `SpriteEngine::DrawNoRotationFlippedX`: axis-aligned sprite with reversed
     /// horizontal UVs (used by the right-side portrait copies).
-    pub fn draw_no_rotation_flipped_x(&self, vm: &Sprite, rec: &mut Recorder) {
+    pub fn draw_unrotated_mirrored(&self, vm: &Sprite, rec: &mut Recorder) {
         let Some(tex) = self.can_draw_with_texture(vm) else {
             return;
         };
@@ -1264,7 +1264,7 @@ impl SpriteEngine {
     }
 
     /// `SpriteEngine::DrawNoRotationNoRound`: axis-aligned without rounding.
-    pub fn draw_no_rotation_no_round(&self, vm: &Sprite, rec: &mut Recorder) {
+    pub fn draw_no_round(&self, vm: &Sprite, rec: &mut Recorder) {
         let Some(tex) = self.can_draw_with_texture(vm) else {
             return;
         };
@@ -1288,9 +1288,9 @@ impl SpriteEngine {
     }
 
     /// `SpriteEngine::Draw2D`: rotation around Z with top-left anchor offset.
-    pub fn draw_2d(&self, vm: &Sprite, rec: &mut Recorder) {
+    pub fn draw_sprite(&self, vm: &Sprite, rec: &mut Recorder) {
         if vm.rotation.z == 0.0 {
-            self.draw_no_rotation(vm, rec);
+            self.draw_unrotated(vm, rec);
             return;
         }
         let Some(tex) = self.can_draw_with_texture(vm) else {
@@ -1317,7 +1317,7 @@ impl SpriteEngine {
     /// `SpriteEngine::Draw2DRotatedOrAxisAligned`: rotated path or axis-aligned
     /// path without rounding; the axis-aligned branch preserves the previous
     /// global quad z values.
-    pub fn draw_2d_rotated_or_axis_aligned(&self, vm: &Sprite, rec: &mut Recorder) {
+    pub fn draw_rotated_no_round(&self, vm: &Sprite, rec: &mut Recorder) {
         let Some(tex) = self.can_draw_with_texture(vm) else {
             return;
         };
@@ -1365,8 +1365,8 @@ impl SpriteEngine {
     }
 
     /// `SpriteEngine::Draw2DAndFlush`.
-    pub fn draw_2d_and_flush(&self, vm: &Sprite, rec: &mut Recorder) {
-        self.draw_2d(vm, rec);
+    pub fn draw_and_flush(&self, vm: &Sprite, rec: &mut Recorder) {
+        self.draw_sprite(vm, rec);
         self.flush_vertex_buffer(rec);
     }
 
@@ -1379,9 +1379,9 @@ impl SpriteEngine {
         let saved = vm.pos;
         vm.pos += vm.pos2;
         if vm.rotation.z != 0.0 {
-            self.draw_2d(vm, rec);
+            self.draw_sprite(vm, rec);
         } else {
-            self.draw_no_rotation(vm, rec);
+            self.draw_unrotated(vm, rec);
         }
         vm.pos = saved;
     }
@@ -1544,10 +1544,10 @@ impl SpriteEngine {
     /// `SpriteEngine::DrawPlayerBullet`: dispatch on the VM's draw-mode field.
     pub fn draw_player_bullet(&self, vm: &mut Sprite, rec: &mut Recorder) {
         match vm.player_bullet_hit_animation_type {
-            0 => self.draw_no_rotation(vm, rec),
-            1 => self.draw_no_rotation_no_round(vm, rec),
-            2 => self.draw_2d(vm, rec),
-            3 => self.draw_2d_rotated_or_axis_aligned(vm, rec),
+            0 => self.draw_unrotated(vm, rec),
+            1 => self.draw_no_round(vm, rec),
+            2 => self.draw_sprite(vm, rec),
+            3 => self.draw_rotated_no_round(vm, rec),
             4 => {
                 let _ = self.draw_camera_facing_quad(vm, rec);
             }
@@ -1670,7 +1670,7 @@ impl SpriteEngine {
     }
 
     /// `SpriteEngine::DrawTriangleStrip` (untextured diffuse strip).
-    pub fn draw_triangle_strip(
+    pub fn draw_colored_strip(
         &self,
         vm: &Sprite,
         vertices: &[AnmVertex],
@@ -1703,7 +1703,7 @@ impl SpriteEngine {
     }
 
     /// `SpriteEngine::DrawTriangleFan` (untextured diffuse fan).
-    pub fn draw_triangle_fan(
+    pub fn draw_colored_fan(
         &self,
         vm: &Sprite,
         vertices: &[AnmVertex],
@@ -1731,7 +1731,7 @@ impl SpriteEngine {
     }
 
     /// `SpriteEngine::DrawTexturedTriangleFan`.
-    pub fn draw_textured_triangle_fan(
+    pub fn draw_vertex_fan(
         &self,
         vm: &Sprite,
         vertices: &[AnmVertex],
@@ -1766,7 +1766,7 @@ impl SpriteEngine {
     }
 
     /// `SpriteEngine::InitializeHorizontalTextureStrip`.
-    pub fn initialize_horizontal_texture_strip(
+    pub fn fill_sprite_strip_vertices(
         &self,
         vm: &Sprite,
         vertices: &mut [AnmVertex],
@@ -1815,7 +1815,7 @@ impl SpriteEngine {
     }
 
     /// `SpriteEngine::InitializeVerticalTextureStrip`.
-    pub fn initialize_vertical_texture_strip(
+    pub fn fill_vertical_strip_vertices(
         &self,
         vm: &Sprite,
         vertices: &mut [AnmVertex],
@@ -1936,7 +1936,7 @@ impl SpriteEngine {
             )
         };
         if let Some(request) = texture {
-            self.capture_to_texture(
+            self.copy_back_buffer_to_texture(
                 request.capture_index,
                 request.src_x,
                 request.src_y,
@@ -1950,7 +1950,7 @@ impl SpriteEngine {
             );
         }
         if let Some(request) = surface {
-            self.capture_to_surface(
+            self.copy_back_buffer_to_surface(
                 request.capture_index,
                 request.src_x,
                 request.src_y,
@@ -1968,7 +1968,7 @@ impl SpriteEngine {
     /// `SpriteEngine::CaptureToTexture`: copy a backbuffer rectangle into the
     /// first texture of an ANM slot.
     #[allow(clippy::too_many_arguments)]
-    pub fn capture_to_texture(
+    pub fn copy_back_buffer_to_texture(
         &self,
         capture_anm_index: i32,
         src_x: i32,
@@ -2009,7 +2009,7 @@ impl SpriteEngine {
     /// captured surface texture. The native twin `surfaces`/`surfacesBis` is
     /// represented by one core texture with the same logical size.
     #[allow(clippy::too_many_arguments)]
-    pub fn capture_to_surface(
+    pub fn copy_back_buffer_to_surface(
         &mut self,
         capture_surface_index: i32,
         src_x: i32,
@@ -2058,7 +2058,7 @@ impl SpriteEngine {
 
     /// `SpriteEngine::DrawTextLeft` / `DrawTextCentered` (RenderTextToTextureBold).
     /// `text_color`/`shadow_color` are GDI COLORREF values (0x00BBGGRR).
-    pub fn draw_text_left(
+    pub fn render_text(
         &self,
         vm: &mut Sprite,
         text_color: u32,
@@ -2072,7 +2072,7 @@ impl SpriteEngine {
         self.emit_text(vm, tex, loaded, font_width, x, text_color, shadow_color, text, rec);
     }
 
-    pub fn draw_text_centered(
+    pub fn render_text_centered(
         &self,
         vm: &mut Sprite,
         text_color: u32,
@@ -2400,7 +2400,7 @@ mod tests {
         vm.rotation.z = 0.0;
         vm.flags = F_VISIBLE | F_DRAW_ENABLED;
 
-        anm.draw_no_rotation(&vm, &mut rec);
+        anm.draw_unrotated(&vm, &mut rec);
         let rounded = anm.render_quad_xyz();
         assert_close(rounded[0][0], 1.5);
         assert_close(rounded[1][0], 17.5);
@@ -2424,7 +2424,7 @@ mod tests {
         }
 
         // DrawNoRotationNoRound keeps exact fractional edges.
-        anm.draw_no_rotation_no_round(&vm, &mut rec);
+        anm.draw_no_round(&vm, &mut rec);
         let exact = anm.render_quad_xyz();
         assert_close(exact[0][0], 2.3);
         assert_close(exact[1][0], 18.3);
@@ -2438,7 +2438,7 @@ mod tests {
             saved_z[i] = q[2];
         }
         vm.flags |= F_ANCHOR_MASK;
-        anm.draw_2d_rotated_or_axis_aligned(&vm, &mut rec);
+        anm.draw_rotated_no_round(&vm, &mut rec);
         let axis = anm.render_quad_xyz();
         assert_close(axis[0][0], vm.pos.x);
         assert_close(axis[1][0], vm.pos.x + 16.0);
@@ -2451,7 +2451,7 @@ mod tests {
 
         // Rotated Draw2D: 90 degrees around Z turns the 16x8 rectangle.
         vm.rotation.z = std::f32::consts::FRAC_PI_2;
-        anm.draw_2d(&vm, &mut rec);
+        anm.draw_sprite(&vm, &mut rec);
         let rotated = anm.render_quad_xyz();
         assert_close(rotated[0][0] - rotated[1][0], 0.0);
         assert_close(rotated[1][1] - rotated[0][1], 16.0);
@@ -2463,7 +2463,7 @@ mod tests {
 
         // DrawNoRotationFlippedX reverses horizontal UVs.
         vm.rotation.z = 0.0;
-        anm.draw_no_rotation_flipped_x(&vm, &mut rec);
+        anm.draw_unrotated_mirrored(&vm, &mut rec);
         let flipped_uv = anm.render_quad_uv();
         assert_close(flipped_uv[0][0], 0.75);
         assert_close(flipped_uv[1][0], 0.25);
@@ -2528,8 +2528,8 @@ mod tests {
         let mut vm2 = vm.clone();
         vm.pos = Float3::new(40.0, 40.0, 0.0);
         vm2.pos = Float3::new(80.0, 40.0, 0.0);
-        anm.draw_no_rotation(&vm, &mut rec);
-        anm.draw_no_rotation(&vm2, &mut rec);
+        anm.draw_unrotated(&vm, &mut rec);
+        anm.draw_unrotated(&vm2, &mut rec);
         assert_eq!(anm.sprites_to_draw(), 2);
         assert!(rec.draws.is_empty());
         anm.flush_vertex_buffer(&mut rec);
@@ -2541,8 +2541,8 @@ mod tests {
         rec.draws.clear();
         vm.flags = F_VISIBLE | F_DRAW_ENABLED;
         vm2.flags = F_VISIBLE | F_DRAW_ENABLED | (1 << 4);
-        anm.draw_no_rotation(&vm, &mut rec);
-        anm.draw_no_rotation(&vm2, &mut rec);
+        anm.draw_unrotated(&vm, &mut rec);
+        anm.draw_unrotated(&vm2, &mut rec);
         assert_eq!(rec.draws.len(), 1);
         anm.flush_vertex_buffer(&mut rec);
         assert_eq!(rec.draws.len(), 2);
@@ -2570,9 +2570,9 @@ mod tests {
         let mut vm3 = vm.clone();
         vm3.pos = Float3::new(100.0, 100.0, 0.0);
         vm3.flags = F_VISIBLE | F_DRAW_ENABLED;
-        anm.draw_no_rotation(&vm, &mut rec);
+        anm.draw_unrotated(&vm, &mut rec);
         rec.set_viewport(FULLSCREEN);
-        anm.draw_no_rotation(&vm3, &mut rec);
+        anm.draw_unrotated(&vm3, &mut rec);
         let raw_count = |rec: &Recorder| {
             rec.draws
                 .iter()
@@ -2589,7 +2589,7 @@ mod tests {
         let mut outside = vm.clone();
         outside.pos = Float3::new(-200.0, -200.0, 0.0);
         outside.flags = F_VISIBLE | F_DRAW_ENABLED;
-        anm.draw_no_rotation(&outside, &mut rec);
+        anm.draw_unrotated(&outside, &mut rec);
         assert_eq!(anm.sprites_to_draw(), before_sprites);
 
         // Texture identity is reflected in the snapshot.
@@ -2600,13 +2600,13 @@ mod tests {
     fn mix_color_render_state_defaults_and_reset_for_supervisor_frame() {
         let (mut anm, mut vm, mut rec, _tex) =
             setup_anm(test_sprite(16.0, 8.0, [0.0, 0.0, 1.0, 1.0]));
-        anm.set_mix_color(0x8040_80FF);
+        anm.set_color_modulation(0x8040_80FF);
         assert_eq!(anm.mix_color_state(), (true, [0xFF, 0x80, 0x40, 0x80]));
         vm.pos = Float3::new(40.0, 40.0, 0.0);
         vm.color1 = [200, 100, 100, 255]; // B,G,R,A
         vm.flags = F_VISIBLE | F_DRAW_ENABLED;
         assert!(anm.sprite_has_texture(&vm) || anm.texture_for_vm(&vm).is_some());
-        anm.draw_no_rotation(&vm, &mut rec);
+        anm.draw_unrotated(&vm, &mut rec);
         anm.flush_vertex_buffer(&mut rec);
         let (draws, _) = rec.take();
         let DrawCmd::Raw { v, .. } = &draws[0] else {
@@ -2644,7 +2644,7 @@ mod tests {
         anm.set_screen_shake([1.5, -2.5]);
         anm.setup_vertex_buffer();
         assert!(anm.vertex_buffer_created());
-        anm.reset_for_supervisor_frame();
+        anm.reset_frame_state();
         assert_eq!(anm.mix_color_state(), (false, [0x80; 4]));
         assert_eq!(anm.render_counter(), (0, 0, 0, 0));
         let (tex, blend, shader, disable, camera_mode) = anm.render_state_snapshot();
@@ -2694,11 +2694,11 @@ mod tests {
             ..AnmVertex::default()
         }; 6];
         assert_eq!(
-            anm.initialize_horizontal_texture_strip(&vm, &mut horizontal, 2),
+            anm.fill_sprite_strip_vertices(&vm, &mut horizontal, 2),
             -1
         );
         assert_eq!(
-            anm.initialize_horizontal_texture_strip(&vm, &mut horizontal, 6),
+            anm.fill_sprite_strip_vertices(&vm, &mut horizontal, 6),
             0
         );
         for (i, v) in horizontal.iter().enumerate() {
@@ -2714,7 +2714,7 @@ mod tests {
 
         let mut vertical = [AnmVertex::default(); 6];
         assert_eq!(
-            anm.initialize_vertical_texture_strip(&vm, &mut vertical, 6),
+            anm.fill_vertical_strip_vertices(&vm, &mut vertical, 6),
             0
         );
         for (i, v) in vertical.iter().enumerate() {
@@ -2784,7 +2784,7 @@ mod tests {
         vm.flags = F_VISIBLE | F_DRAW_ENABLED;
 
         // Untextured triangle strip clears the primitive override state.
-        let strip_result = anm.draw_triangle_strip(&vm, &strip, &mut rec);
+        let strip_result = anm.draw_colored_strip(&vm, &strip, &mut rec);
         assert_eq!(strip_result, 0);
         assert_eq!(rec.draws.len(), 1);
         assert!(matches!(rec.draws[0], DrawCmd::Raw { tex: Some(TexId::WHITE), .. }));
@@ -2799,12 +2799,12 @@ mod tests {
             vertex(60.0, 60.0, 0xFF11_2233),
             vertex(50.0, 60.0, 0xFF11_2233),
         ];
-        assert_eq!(anm.draw_triangle_fan(&vm, &fan, &mut rec), 0);
+        assert_eq!(anm.draw_colored_fan(&vm, &fan, &mut rec), 0);
         assert!(matches!(rec.draws[0], DrawCmd::Fan { .. }));
         rec.draws.clear();
 
         // Textured fan splits into triangle draws with vertex colors/UVs.
-        assert_eq!(anm.draw_textured_triangle_fan(&vm, &fan, &mut rec), 0);
+        assert_eq!(anm.draw_vertex_fan(&vm, &fan, &mut rec), 0);
         assert_eq!(rec.draws.len(), 2);
         match &rec.draws[1] {
             DrawCmd::Raw { tex: got, v, .. } => {
@@ -2854,7 +2854,7 @@ mod tests {
 
         // CaptureToTexture writes into the first texture of the ANM slot.
         rec.res.clear();
-        anm.capture_to_texture(1, 10, 20, 100, 50, 0, 0, 100, 50, &mut rec);
+        anm.copy_back_buffer_to_texture(1, 10, 20, 100, 50, 0, 0, 100, 50, &mut rec);
         assert!(rec.res.iter().any(|(_, res)| matches!(
             res,
             ResCmd::CaptureRect { dst, from, size, to_size, .. }
@@ -2866,7 +2866,7 @@ mod tests {
 
         // Missing texture slot does nothing.
         rec.res.clear();
-        anm.capture_to_texture(99, 0, 0, 10, 10, 0, 0, 10, 10, &mut rec);
+        anm.copy_back_buffer_to_texture(99, 0, 0, 10, 10, 0, 0, 10, 10, &mut rec);
         assert!(rec.res.is_empty());
 
         // Capture flushes a pending sprite batch before recording the rect
@@ -2878,9 +2878,9 @@ mod tests {
         anm.set_sprite(1, &mut vm, 0);
         vm.pos = Float3::new(40.0, 40.0, 0.0);
         vm.flags = F_VISIBLE | F_DRAW_ENABLED;
-        anm.draw_no_rotation(&vm, &mut rec);
+        anm.draw_unrotated(&vm, &mut rec);
         assert!(rec.draws.is_empty());
-        anm.capture_to_surface(9, 0, 0, 640, 480, 0, 0, 160, 120, &mut rec);
+        anm.copy_back_buffer_to_surface(9, 0, 0, 640, 480, 0, 0, 160, 120, &mut rec);
         assert_eq!(rec.draws.len(), 1);
         assert_eq!(anm.surface(9).map(|s| (s.width, s.height)), Some((160, 120)));
         assert!(rec.res.iter().any(|(at, res)| {
@@ -2939,7 +2939,7 @@ mod tests {
             setup_anm(test_sprite(256.0, 256.0, [0.25, 0.5, 0.75, 1.0]));
         configure_test_gameplay(&mut anm);
         anm.set_camera_mode(1);
-        anm.set_mix_color(0xFF80_80FF);
+        anm.set_color_modulation(0xFF80_80FF);
         vm.pos = Float3::new(0.0, 0.0, 0.0);
         vm.scale = Float2::new(1.0, 1.0);
         vm.rotation = Float3::default();
@@ -3018,11 +3018,11 @@ mod tests {
         vm.pos = Float3::new(100.0, 100.0, 0.0);
         vm.flags = F_VISIBLE | F_DRAW_ENABLED;
         anm.set_frame_shake([3.0, -4.0]);
-        anm.draw_no_rotation(&vm, &mut rec);
+        anm.draw_unrotated(&vm, &mut rec);
         let shaken = anm.render_quad_xyz();
         assert_close(shaken[0][0], 91.5 + 3.0);
         assert_close(shaken[0][1], 95.5 - 4.0);
-        anm.draw_2d_and_flush(&vm, &mut rec);
+        anm.draw_and_flush(&vm, &mut rec);
         assert_eq!(anm.sprites_to_draw(), 0);
         assert!(!rec.draws.is_empty());
     }

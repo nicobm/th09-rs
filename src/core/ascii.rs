@@ -429,7 +429,7 @@ impl PauseMenu {
         rec.set_viewport(FULLSCREEN);
         for vm in &self.menu_sprites {
             if vm.visible() {
-                anm.draw_no_rotation(vm, rec);
+                anm.draw_unrotated(vm, rec);
             }
         }
     }
@@ -652,11 +652,11 @@ impl AsciiMenuState5 {
         }
         rec.set_viewport(FULLSCREEN);
         if volatile_flags & 2 != 0 && (self.state != 0 || self.frames > 2) {
-            anm.draw_no_rotation(&self.menu_background, rec);
+            anm.draw_unrotated(&self.menu_background, rec);
         }
         for vm in &self.menu_sprites {
             if vm.visible() {
-                anm.draw_no_rotation(vm, rec);
+                anm.draw_unrotated(vm, rec);
             }
         }
     }
@@ -868,7 +868,7 @@ impl AsciiMenuState4 {
         rec.set_viewport(FULLSCREEN);
         for vm in self.menu_sprites.iter().take(3) {
             if vm.visible() {
-                anm.draw_no_rotation(vm, rec);
+                anm.draw_unrotated(vm, rec);
             }
         }
     }
@@ -1281,7 +1281,7 @@ impl AsciiText {
                     if let Some(sprite) = self.small_score_text.loaded_sprite {
                         self.small_score_text.sprite_size.x = sprite.width_px;
                     }
-                    anm.draw_no_rotation(&self.small_score_text, rec);
+                    anm.draw_unrotated(&self.small_score_text, rec);
                     self.small_score_text.pos.x += 8.0;
                     character_index -= 1;
                 }
@@ -1309,7 +1309,7 @@ impl AsciiText {
             && vm.script_index != 0
         {
             rec.set_viewport(FULLSCREEN);
-            anm.draw_no_rotation(vm, rec);
+            anm.draw_unrotated(vm, rec);
         }
     }
 }

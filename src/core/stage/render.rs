@@ -265,7 +265,7 @@ impl Stage {
         Self { vms }
     }
 
-    pub fn update(&mut self, anm: &mut SpriteEngine, rng: &mut Rng, speed: f32) {
+    pub fn on_update(&mut self, anm: &mut SpriteEngine, rng: &mut Rng, speed: f32) {
         for vm in &mut self.vms {
             if vm.script_index >= 0 && vm.ip.is_some() {
                 anm.execute_script_with_timing(vm, rng, speed, 0);
@@ -273,7 +273,7 @@ impl Stage {
         }
     }
 
-    pub fn draw(
+    pub fn on_draw(
         &self,
         stage: &Std,
         anm: &SpriteEngine,

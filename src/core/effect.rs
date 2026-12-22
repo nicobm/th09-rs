@@ -718,7 +718,7 @@ impl EffectManager {
     }
 
     /// `EffectManager::OnUpdate`.
-    pub fn update(&mut self, context: &mut EffectUpdateContext<'_>) -> i32 {
+    pub fn on_update(&mut self, context: &mut EffectUpdateContext<'_>) -> i32 {
         if context.game_manager.flags & 0x1800 != 0
             || context.game_manager.sides[0].flags & 1 != 0
         {
@@ -860,7 +860,7 @@ impl EffectManager {
                         vm.pos.z = 0.0;
                     }
                     vm.pos += vm.pos2;
-                    anm.draw_2d(vm, rec);
+                    anm.draw_sprite(vm, rec);
                 }
                 let _ = vm_count;
                 effect.vms = vms;
@@ -875,7 +875,7 @@ impl EffectManager {
     }
 
     /// `EffectManager::OnDraw`.
-    pub fn draw(
+    pub fn on_draw(
         &mut self,
         game_manager: &GameManager,
         render_origin: PlayerRenderOrigin,
@@ -1038,7 +1038,7 @@ fn run_initialize_callback(
             effect.radius = effect.velocity.y;
             effect.thickness = effect.velocity.z;
             if let Some(vm) = effect.vms.first() {
-                initialize_horizontal_texture_strip(vm, &mut vertices, 6);
+                fill_sprite_strip_vertices(vm, &mut vertices, 6);
             }
             if let EffectVertices::Ring(slot) = &mut effect.vertices {
                 *slot = vertices;
@@ -1232,7 +1232,7 @@ fn run_initialize_callback(
     }
 }
 
-fn initialize_horizontal_texture_strip(
+fn fill_sprite_strip_vertices(
     vm: &Sprite,
     vertices: &mut [EffectRingVertex],
     vertex_count: i32,
@@ -1278,7 +1278,7 @@ fn initialize_horizontal_texture_strip(
     }
 }
 
-fn initialize_vertical_texture_strip(
+fn fill_vertical_strip_vertices(
     vm: &Sprite,
     vertices: &mut [EffectRingVertex],
     vertex_count: i32,
@@ -2186,7 +2186,7 @@ fn draw_ring(
         if let Some(vm) = effect.vms.first()
             && let Some(vertices) = effect.vertices.ring_mut()
         {
-            initialize_vertical_texture_strip(vm, vertices, count);
+            fill_vertical_strip_vertices(vm, vertices, count);
         }
         let origin = effect.position;
         let radius = effect.radius;
@@ -2631,7 +2631,7 @@ mod tests {
             anm,
             enemy_reward_counts,
         };
-        manager.update(&mut context)
+        manager.on_update(&mut context)
     }
 
     fn assert_close(a: f32, b: f32) {
@@ -3169,7 +3169,7 @@ mod tests {
         );
         assert_eq!(manager.draw_heads[0], Some(slot3));
         let mut rec = Recorder::new();
-        manager.draw(&gm, PlayerRenderOrigin::default(), &anm, &mut rec);
+        manager.on_draw(&gm, PlayerRenderOrigin::default(), &anm, &mut rec);
         assert_eq!(
             manager.effects[slot3].vms[0].pos,
             Float3::new(
@@ -3198,7 +3198,7 @@ mod tests {
         let fan_slot = spawn_plain(&mut manager, 10, Float3::new(5.0, 6.0, 0.0), 1, 0, &gm, &players, &mut rng, &mut anm);
         manager.effects[fan_slot].draw_flag = 1;
         manager.draw_heads[0] = Some(fan_slot);
-        manager.draw(&gm, PlayerRenderOrigin::default(), &anm, &mut rec);
+        manager.on_draw(&gm, PlayerRenderOrigin::default(), &anm, &mut rec);
         assert_eq!(
             manager.events.last(),
             Some(&EffectEvent::DrawTriangleFan {
@@ -3222,7 +3222,7 @@ mod tests {
         manager.effects[strip27].draw_flag = 1;
         manager.effects[strip27].radius = 7.0;
         manager.draw_heads[0] = Some(strip27);
-        manager.draw(&gm, PlayerRenderOrigin::default(), &anm, &mut rec);
+        manager.on_draw(&gm, PlayerRenderOrigin::default(), &anm, &mut rec);
         assert_eq!(
             manager.events.last(),
             Some(&EffectEvent::DrawTriangleStrip {
@@ -3244,7 +3244,7 @@ mod tests {
         manager.effects[strip36].draw_flag = 1;
         manager.effects[strip36].radius = 9.0;
         manager.draw_heads[0] = Some(strip36);
-        manager.draw(&gm, PlayerRenderOrigin::default(), &anm, &mut rec);
+        manager.on_draw(&gm, PlayerRenderOrigin::default(), &anm, &mut rec);
         let EffectVertices::Flat(vertices) = &manager.effects[strip36].vertices else {
             panic!("missing strip36 vertices");
         };
@@ -3257,7 +3257,7 @@ mod tests {
         let type29 = spawn_plain(&mut manager, 29, Float3::new(0.0, 0.0, 0.0), 1, 0, &gm, &players, &mut rng, &mut anm);
         manager.effects[type29].draw_flag = 1;
         manager.draw_heads[0] = Some(type29);
-        manager.draw(&gm, PlayerRenderOrigin::default(), &anm, &mut rec);
+        manager.on_draw(&gm, PlayerRenderOrigin::default(), &anm, &mut rec);
         let fans: Vec<_> = manager
             .events
             .iter()
@@ -3278,7 +3278,7 @@ mod tests {
         manager.effects[type37].draw_flag = 1;
         manager.effects[type37].radius = 5.0;
         manager.draw_heads[0] = Some(type37);
-        manager.draw(&gm, PlayerRenderOrigin::default(), &anm, &mut rec);
+        manager.on_draw(&gm, PlayerRenderOrigin::default(), &anm, &mut rec);
         let strips: Vec<_> = manager
             .events
             .iter()
@@ -3344,7 +3344,7 @@ mod tests {
         assert_close(ring_effect.angle, 0.4);
         assert_close(ring_effect.rotation_or_delay, 0.3);
         assert_eq!(ring_effect.draw_flag, 1);
-        manager.draw(&gm, PlayerRenderOrigin::default(), &anm, &mut rec);
+        manager.on_draw(&gm, PlayerRenderOrigin::default(), &anm, &mut rec);
         assert_eq!(
             manager.events.last(),
             Some(&EffectEvent::DrawTexturedStrip {
@@ -3396,7 +3396,7 @@ mod tests {
         manager.draw_heads[0] = Some(type16);
         manager.events.clear();
         let player0_y = players_mut[0].position.y;
-        manager.draw(&gm, PlayerRenderOrigin::default(), &anm, &mut rec);
+        manager.on_draw(&gm, PlayerRenderOrigin::default(), &anm, &mut rec);
         let EffectVertices::Flat(vertices) = &manager.effects[type16].vertices else {
             panic!("missing type16 vertices");
         };
@@ -3455,7 +3455,7 @@ mod tests {
         manager.effects[type34].draw_flag = 1;
         manager.draw_heads[0] = Some(type34);
         manager.events.clear();
-        manager.draw(&gm, PlayerRenderOrigin::default(), &anm, &mut rec);
+        manager.on_draw(&gm, PlayerRenderOrigin::default(), &anm, &mut rec);
         let fan_count = manager
             .events
             .iter()
@@ -3505,7 +3505,7 @@ mod tests {
         let before_angle = wrap_add(effect.angle, 0.0);
         let target = wrap_add(FRAC_PI_2, PI);
         assert!(before_angle != target);
-        manager.draw(&gm, PlayerRenderOrigin::default(), &anm, &mut rec);
+        manager.on_draw(&gm, PlayerRenderOrigin::default(), &anm, &mut rec);
         assert_eq!(
             manager.events.last(),
             Some(&EffectEvent::DrawTriangleFan {
@@ -3525,7 +3525,7 @@ mod tests {
         let effect = &manager.effects[type30];
         assert_close(effect.angle, -FRAC_PI_2);
         assert_close(effect.aperture_or_scale, 0.031_415_93);
-        manager.draw(&gm, PlayerRenderOrigin::default(), &anm, &mut rec);
+        manager.on_draw(&gm, PlayerRenderOrigin::default(), &anm, &mut rec);
 
         manager.reset_pool();
         manager.clear_events();
@@ -3537,7 +3537,7 @@ mod tests {
         let effect = &manager.effects[type25];
         assert_close(effect.radius, 20.0);
         assert_close(effect.position.y, 9.0 - 30.0);
-        manager.draw(&gm, PlayerRenderOrigin::default(), &anm, &mut rec);
+        manager.on_draw(&gm, PlayerRenderOrigin::default(), &anm, &mut rec);
         assert_eq!(
             manager.events.last(),
             Some(&EffectEvent::DrawTriangleFan {
@@ -3555,7 +3555,7 @@ mod tests {
             1
         );
         assert_close(manager.effects[type26].radius, 24.0);
-        manager.draw(&gm, PlayerRenderOrigin::default(), &anm, &mut rec);
+        manager.on_draw(&gm, PlayerRenderOrigin::default(), &anm, &mut rec);
         assert_eq!(
             manager.events.last(),
             Some(&EffectEvent::DrawTriangleFan {
@@ -3574,7 +3574,7 @@ mod tests {
         );
         assert_close(manager.effects[type28].radius, 24.0);
         assert_eq!(manager.effects[type28].angle, 0.0);
-        manager.draw(&gm, PlayerRenderOrigin::default(), &anm, &mut rec);
+        manager.on_draw(&gm, PlayerRenderOrigin::default(), &anm, &mut rec);
 
         manager.reset_pool();
         manager.clear_events();
@@ -3587,7 +3587,7 @@ mod tests {
         assert_close(manager.effects[type31].radius, 22.0);
         let angle_after_negative = manager.effects[type31].angle;
         assert!(angle_after_negative < -FRAC_PI_2);
-        manager.draw(&gm, PlayerRenderOrigin::default(), &anm, &mut rec);
+        manager.on_draw(&gm, PlayerRenderOrigin::default(), &anm, &mut rec);
         assert_eq!(
             manager.events.last(),
             Some(&EffectEvent::DrawTriangleFan {
@@ -3614,7 +3614,7 @@ mod tests {
         );
         assert_eq!(manager.effects[type32].draw_flag, 1);
         assert_close(manager.effects[type32].radius, 608.0);
-        manager.draw(&gm, PlayerRenderOrigin::default(), &anm, &mut rec);
+        manager.on_draw(&gm, PlayerRenderOrigin::default(), &anm, &mut rec);
         assert_eq!(
             manager.events.last(),
             Some(&EffectEvent::DrawTriangleFan {
@@ -3631,7 +3631,7 @@ mod tests {
         assert_eq!(manager.effects[type32].draw_flag, 0);
         manager.events.clear();
         manager.draw_heads[0] = Some(type32);
-        manager.draw(&gm, PlayerRenderOrigin::default(), &anm, &mut rec);
+        manager.on_draw(&gm, PlayerRenderOrigin::default(), &anm, &mut rec);
         assert!(manager.events.is_empty());
 
         manager.reset_pool();

@@ -308,7 +308,7 @@ impl EnemyManager {
     /// pause branch, ECL/motion/trail update, death state machine/tail timers
     /// and draw-group heads. Player damage/collision, ANM script execution,
     /// rewards and attached-effect objects remain in their host layers.
-    pub fn update(
+    pub fn on_update(
         &mut self,
         program: &mut EclFile,
         game_manager: &mut GameManager,
@@ -1334,7 +1334,7 @@ mod tests {
             front_blocked: false,
         };
         assert_eq!(
-            manager.update(&mut program, &mut gm, &mut rng, timing, inputs),
+            manager.on_update(&mut program, &mut gm, &mut rng, timing, inputs),
             1
         );
         let enemy = &manager.enemies[0];
@@ -1353,7 +1353,7 @@ mod tests {
         assert_eq!(manager.frame_timer.current, 1);
 
         assert_eq!(
-            manager.update(&mut program, &mut gm, &mut rng, timing, inputs),
+            manager.on_update(&mut program, &mut gm, &mut rng, timing, inputs),
             1
         );
         assert!(!manager.enemies[0].is_active());
@@ -1379,7 +1379,7 @@ mod tests {
             front_transition_active: true,
             ..Default::default()
         };
-        assert_eq!(manager.update(&mut program, &mut gm, &mut rng, timing, inputs), 1);
+        assert_eq!(manager.on_update(&mut program, &mut gm, &mut rng, timing, inputs), 1);
         assert_eq!(manager.enemies[0].runtime.context.int_variables_1c[0], 0);
         assert_eq!(manager.active_enemy_count, 0);
         assert_eq!(manager.draw_group_heads[0], vec![0]);
@@ -1388,7 +1388,7 @@ mod tests {
         // Side categories 1/2 still simulate under the time-stop side flag.
         manager.enemies[0].runtime.secondary_flags |= 1 << 10;
         manager.enemies[0].runtime.context.time.set_current(0);
-        assert_eq!(manager.update(&mut program, &mut gm, &mut rng, timing, inputs), 1);
+        assert_eq!(manager.on_update(&mut program, &mut gm, &mut rng, timing, inputs), 1);
         assert_eq!(manager.enemies[0].runtime.context.int_variables_1c[0], 77);
         assert_eq!(manager.active_enemy_count, 1);
         assert_eq!(manager.special_enemy_count, 1);
@@ -1412,7 +1412,7 @@ mod tests {
         manager.enemies[0]
             .runtime
             .initialize_subroutine(&program, 0);
-        assert_eq!(manager.update(&mut program, &mut gm, &mut rng, timing, inputs), 1);
+        assert_eq!(manager.on_update(&mut program, &mut gm, &mut rng, timing, inputs), 1);
         assert_eq!(gm.sides[0].runtime.score, 50);
         assert_eq!(manager.enemies[0].runtime.life, 0);
         assert_eq!(manager.enemies[0].runtime.primary_flags & (1 << 2), 0);
@@ -1429,7 +1429,7 @@ mod tests {
         manager3.enemies[0]
             .runtime
             .initialize_subroutine(&program, 0);
-        assert_eq!(manager3.update(&mut program, &mut gm, &mut rng, timing, inputs), 1);
+        assert_eq!(manager3.on_update(&mut program, &mut gm, &mut rng, timing, inputs), 1);
         assert_eq!(manager3.enemies[0].runtime.life, 1);
         assert_eq!((manager3.enemies[0].runtime.primary_flags >> 17) & 7, 0);
         assert_eq!(manager3.enemies[0].runtime.primary_flags & (1 << 3), 0);
@@ -1453,7 +1453,7 @@ mod tests {
             .initialize_subroutine(&program, 0);
         let expected_desc = manager_cb.spawn_template.runtime.bullet_descriptor.clone();
         assert_eq!(
-            manager_cb.update(&mut program, &mut gm, &mut rng, timing, inputs),
+            manager_cb.on_update(&mut program, &mut gm, &mut rng, timing, inputs),
             1
         );
         let cb = &manager_cb.enemies[0].runtime;
@@ -1488,7 +1488,7 @@ mod tests {
             front_transition_active: true,
             ..Default::default()
         };
-        assert_eq!(manager.update(&mut program, &mut gm, &mut rng, timing, inputs), 1);
+        assert_eq!(manager.on_update(&mut program, &mut gm, &mut rng, timing, inputs), 1);
         assert!(!manager.enemies[0].is_active());
         let primary = manager.enemies[0]
             .runtime

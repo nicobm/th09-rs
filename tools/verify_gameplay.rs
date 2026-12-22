@@ -853,7 +853,7 @@ impl EndingHost for RealEndingHost<'_> {
         height: i32,
     ) {
         self.drawn_surfaces += 1;
-        self.anm.copy_surface_to_backbuffer2(
+        self.anm.copy_surface_rect_to_backbuffer(
             slot,
             rect_x,
             rect_y,
@@ -875,7 +875,7 @@ impl EndingHost for RealEndingHost<'_> {
 
     fn draw_vm(&mut self, vm: &Sprite) {
         self.drawn_vms += 1;
-        self.anm.draw_no_rotation(vm, &mut self.rec);
+        self.anm.draw_unrotated(vm, &mut self.rec);
     }
 
     fn draw_square(&mut self, rect: ScreenEffectRect, color: u32) {
@@ -921,9 +921,9 @@ fn case_live_ending_playback(assets: &Path, _binary: &Path) -> Result<()> {
                 }
             }
             if frames.is_multiple_of(120) {
-                ending.draw(&mut host);
+                ending.on_draw(&mut host);
             }
-            if !ending.update(&mut host, &input, 1.0) {
+            if !ending.on_update(&mut host, &input, 1.0) {
                 finished = true;
                 frames += 1;
                 break;

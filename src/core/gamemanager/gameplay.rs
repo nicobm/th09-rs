@@ -665,7 +665,7 @@ impl Gameplay {
         );
         self.anm.set_all_camera_sources(&self.camera);
         self.background
-            .update(&mut self.anm, rng, self.gm.speed);
+            .on_update(&mut self.anm, rng, self.gm.speed);
         let frame_inputs = [self.build_player_inputs(0), self.build_player_inputs(1)];
 
         // 1. Players: selector AI (CPU sides) then Player::OnUpdate, followed
@@ -711,7 +711,7 @@ impl Gameplay {
             };
             let manager = &mut self.enemies[side];
             let program = &mut self.enemy_ecl[side];
-            let _ = manager.update(
+            let _ = manager.on_update(
                 program,
                 &mut self.gm,
                 rng,
@@ -1854,7 +1854,7 @@ impl Gameplay {
                 anm,
                 enemy_reward_counts: reward_counts,
             };
-            let _ = manager.update(&mut ctx);
+            let _ = manager.on_update(&mut ctx);
             let events = std::mem::take(&mut manager.events);
             let _ = manager;
             if !events.is_empty() {
@@ -1886,7 +1886,7 @@ impl Gameplay {
             anm,
             enemy_reward_counts: reward_counts,
         };
-        let _ = shared_effects.update(&mut ctx);
+        let _ = shared_effects.on_update(&mut ctx);
         let events = std::mem::take(&mut shared_effects.events);
         if !events.is_empty() {
             self.route_effect_events(2, events, rng, &frame_inputs[0]);
@@ -2615,7 +2615,7 @@ impl Gameplay {
         rec.set_viewport(crate::out::drawlist::Rect::new(
             x, y, PLAYFIELD_W, PLAYFIELD_H,
         ));
-        self.background.draw(
+        self.background.on_draw(
             &self.stage,
             &self.anm,
             &self.camera,
@@ -2666,13 +2666,13 @@ impl Gameplay {
             player.prepare_active_shot_draw(&self.gm, origin, false);
             for shot in player.shots.iter().take(PLAYER_SHOT_COUNT) {
                 if shot.state == 1 {
-                    self.anm.draw_2d(&shot.vm, rec);
+                    self.anm.draw_sprite(&shot.vm, rec);
                 }
             }
             player.prepare_active_shot_draw(&self.gm, origin, true);
             for shot in player.shots.iter().take(PLAYER_SHOT_COUNT) {
                 if shot.state == 2 {
-                    self.anm.draw_2d(&shot.vm, rec);
+                    self.anm.draw_sprite(&shot.vm, rec);
                 }
             }
         }
@@ -2698,7 +2698,7 @@ impl Gameplay {
         // Effects (default layer, then bullet-layer effects).
         let events = {
             let manager = &mut self.effects[side];
-            let _ = manager.draw(&self.gm, origin, &self.anm, rec);
+            let _ = manager.on_draw(&self.gm, origin, &self.anm, rec);
             std::mem::take(&mut manager.events)
         };
         self.anm.flush_vertex_buffer(rec);
@@ -2710,7 +2710,7 @@ impl Gameplay {
             let screen_y = self.gm.transform_popup_y(origin.y, player.position.y);
             player.main_vm.pos = Float3::new(screen_x, screen_y, 0.1);
             if self.anm.sprite_has_texture(&player.main_vm) {
-                self.anm.draw_2d(&player.main_vm, rec);
+                self.anm.draw_sprite(&player.main_vm, rec);
             } else {
                 self.anm.flush_vertex_buffer(rec);
                 draw_player_fallback(player, screen_x, screen_y, rec);
@@ -2724,7 +2724,7 @@ impl Gameplay {
                     self.gm.transform_popup_y(origin.y, tail.position.y),
                     0.15,
                 );
-                self.anm.draw_2d(&tail.vm, rec);
+                self.anm.draw_sprite(&tail.vm, rec);
             }
         }
 
@@ -2744,7 +2744,7 @@ impl Gameplay {
         if let Some((color, text)) = pending_text
             && let Some(attack) = self.card_attacks.get_mut(side)
         {
-            self.anm.draw_text_centered(
+            self.anm.render_text_centered(
                 &mut attack.main_vms[1],
                 color,
                 0,
@@ -2755,12 +2755,12 @@ impl Gameplay {
         if let Some(attack) = self.card_attacks.get_mut(side) {
             attack.on_draw(&self.gm, origin);
             if attack.main_vms[0].flags & F_DRAW_ENABLED != 0 {
-                self.anm.draw_no_rotation(&attack.main_vms[0], rec);
-                self.anm.draw_no_rotation(&attack.main_vms[1], rec);
+                self.anm.draw_unrotated(&attack.main_vms[0], rec);
+                self.anm.draw_unrotated(&attack.main_vms[1], rec);
             }
             for vm in &attack.secondary_vms {
                 if vm.flags & F_DRAW_ENABLED != 0 {
-                    self.anm.draw_no_rotation(vm, rec);
+                    self.anm.draw_unrotated(vm, rec);
                 }
             }
         }
@@ -3013,7 +3013,7 @@ fn draw_enemy(
         && enemy.runtime.primary_flags & (1 << 5) == 0
     {
         if anm.sprite_has_texture(&enemy.primary_vm) {
-            anm.draw_2d(&enemy.primary_vm, rec);
+            anm.draw_sprite(&enemy.primary_vm, rec);
         } else {
             let flash = enemy.damage_flash_timer != 0;
             let body = if flash {
@@ -3059,7 +3059,7 @@ fn draw_enemy(
             gm.transform_popup_y(origin.y, world.y + offset.y),
             0.3,
         );
-        anm.draw_2d(vm, rec);
+        anm.draw_sprite(vm, rec);
     }
 }
 

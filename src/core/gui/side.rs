@@ -537,56 +537,56 @@ impl GuiSide {
     ) {
         for vm in &mut self.status_vms {
             Self::place_popup(vm, gm, origin);
-            anm.draw_2d(vm, rec);
+            anm.draw_sprite(vm, rec);
         }
         for vm in &mut self.stock_vms {
             Self::place_popup(vm, gm, origin);
-            anm.draw_2d(vm, rec);
+            anm.draw_sprite(vm, rec);
         }
         for vm in &mut self.gauge_vms {
             Self::place_popup(vm, gm, origin);
-            anm.draw_2d(vm, rec);
+            anm.draw_sprite(vm, rec);
         }
         for vm in &mut self.aux_vms {
             Self::place_popup(vm, gm, origin);
-            anm.draw_no_rotation(vm, rec);
+            anm.draw_unrotated(vm, rec);
         }
         Self::place_popup(&mut self.vm3cbc, gm, origin);
-        anm.draw_no_rotation(&self.vm3cbc, rec);
+        anm.draw_unrotated(&self.vm3cbc, rec);
         for vm in &mut self.score_vms {
             Self::place_popup(vm, gm, origin);
-            anm.draw_no_rotation(vm, rec);
+            anm.draw_unrotated(vm, rec);
         }
         Self::place_popup(&mut self.vm59c8, gm, origin);
-        anm.draw_no_rotation(&self.vm59c8, rec);
+        anm.draw_unrotated(&self.vm59c8, rec);
         for vm in &mut self.meter_vms {
             Self::place_on_player(vm, player, gm, origin);
-            anm.draw_no_rotation(vm, rec);
+            anm.draw_unrotated(vm, rec);
         }
         for vm in &mut self.marker_vms {
             Self::place_on_player(vm, player, gm, origin);
             if self.transition_state != 0 {
                 vm.pos.y -= 24.0;
             }
-            anm.draw_no_rotation(vm, rec);
+            anm.draw_unrotated(vm, rec);
         }
         for vm in &mut self.timing_vms {
             Self::place_on_player(vm, player, gm, origin);
-            anm.draw_no_rotation(vm, rec);
+            anm.draw_unrotated(vm, rec);
         }
         for vm in &mut self.state_vms {
             Self::place_on_player(vm, player, gm, origin);
-            anm.draw_no_rotation(vm, rec);
+            anm.draw_unrotated(vm, rec);
         }
         Self::place_on_player(&mut self.vm7430, player, gm, origin);
-        anm.draw_no_rotation(&self.vm7430, rec);
+        anm.draw_unrotated(&self.vm7430, rec);
         for vm in &mut self.rank_vms {
             Self::place_popup(vm, gm, origin);
-            anm.draw_no_rotation(vm, rec);
+            anm.draw_unrotated(vm, rec);
         }
         for vm in &mut self.counter_vms {
             Self::place_popup(vm, gm, origin);
-            anm.draw_2d(vm, rec);
+            anm.draw_sprite(vm, rec);
         }
 
         if self.aux_transition != 0 {

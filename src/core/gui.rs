@@ -857,7 +857,7 @@ impl Gui {
         }
         for draw in self.pending_text_draws.drain(..) {
             if let Some(vm) = self.text_vms.get_mut(draw.vm_index) {
-                anm.draw_text_left(vm, draw.color, draw.shadow, &draw.text, rec);
+                anm.render_text(vm, draw.color, draw.shadow, &draw.text, rec);
             }
         }
         let order = match self.message.color_index {
@@ -867,14 +867,14 @@ impl Gui {
         };
         for index in order {
             if let Some(vm) = self.message_vms.get(index) {
-                anm.draw_no_rotation(vm, rec);
+                anm.draw_unrotated(vm, rec);
             }
         }
         if let Some(vm) = self.message_vms.get(2) {
-            anm.draw_no_rotation_flipped_x(vm, rec);
+            anm.draw_unrotated_mirrored(vm, rec);
         }
         if let Some(vm) = self.message_vms.get(3) {
-            anm.draw_no_rotation_flipped_x(vm, rec);
+            anm.draw_unrotated_mirrored(vm, rec);
         }
         let height = if self.message.secondary_timer.current < 40 {
             self.message.secondary_timer.current as f32 * 1.5
@@ -897,9 +897,9 @@ impl Gui {
             rec.fan(Blend::Alpha, &vertices);
         }
         for vm in &self.text_vms {
-            anm.draw_no_rotation(vm, rec);
+            anm.draw_unrotated(vm, rec);
         }
-        anm.draw_no_rotation(&self.intro_vm, rec);
+        anm.draw_unrotated(&self.intro_vm, rec);
     }
 
     /// `FrontDrawCallback`: top border VMs, enemy markers, panel strips,
@@ -915,10 +915,10 @@ impl Gui {
     ) {
         rec.set_viewport(FULLSCREEN);
         for vm in &self.front_vms {
-            anm.draw_no_rotation(vm, rec);
+            anm.draw_unrotated(vm, rec);
         }
         for vm in &self.marker_vms {
-            anm.draw_no_rotation(vm, rec);
+            anm.draw_unrotated(vm, rec);
         }
         anm.flush_vertex_buffer(rec);
         for vertices in &self.panel_vertices {
@@ -928,15 +928,15 @@ impl Gui {
 
         if self.transition_vm_count != 0 {
             rec.set_viewport(FULLSCREEN);
-            anm.draw_no_rotation(&self.result_vms[0], rec);
+            anm.draw_unrotated(&self.result_vms[0], rec);
             rec.set_viewport(Rect::new(16.0, 16.0, 288.0, 448.0));
             self.result_vms[1].pos.x = gm.transform_popup_x(16, self.result_vms[1].pos2.x);
             self.result_vms[1].pos.y = gm.transform_popup_y(16, self.result_vms[1].pos2.y);
-            anm.draw_no_rotation(&self.result_vms[1], rec);
+            anm.draw_unrotated(&self.result_vms[1], rec);
             rec.set_viewport(Rect::new(336.0, 16.0, 288.0, 448.0));
             self.result_vms[2].pos.x = gm.transform_popup_x(336, self.result_vms[2].pos2.x);
             self.result_vms[2].pos.y = gm.transform_popup_y(16, self.result_vms[2].pos2.y);
-            anm.draw_no_rotation(&self.result_vms[2], rec);
+            anm.draw_unrotated(&self.result_vms[2], rec);
             if self.transition_vm_count >= 2 {
                 let origin_x = if self.transition_side == 0 { 16 } else { 336 };
                 rec.set_viewport(Rect::new(origin_x as f32, 16.0, 288.0, 448.0));
@@ -952,7 +952,7 @@ impl Gui {
                     if let Some(vm) = self.result_vms.get_mut(index) {
                         vm.pos.x = gm.transform_popup_x(origin_x, vm.pos2.x);
                         vm.pos.y = gm.transform_popup_y(16, vm.pos2.y);
-                        anm.draw_no_rotation(vm, rec);
+                        anm.draw_unrotated(vm, rec);
                     }
                 }
                 if self.transition_frame > 20 {
@@ -999,9 +999,9 @@ impl Gui {
                 ),
             );
         }
-        anm.draw_no_rotation(&self.vm106b4, rec);
-        anm.draw_no_rotation(&self.result_vms_eac[0], rec);
-        anm.draw_no_rotation(&self.result_vms_eac[1], rec);
+        anm.draw_unrotated(&self.vm106b4, rec);
+        anm.draw_unrotated(&self.result_vms_eac[0], rec);
+        anm.draw_unrotated(&self.result_vms_eac[1], rec);
         anm.flush_vertex_buffer(rec);
     }
 }
