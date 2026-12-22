@@ -404,6 +404,13 @@ Milestone M0/M1/M2/M3 foundation — title menus/selection and a playable first-
       playback — with visual and state assertions. Verification ledger now
       reports 28/28 formats, 38/38 headless, 8/8 live-asset and 46/46 all
       scenarios (100.00% each), 3/3 guardrails.
+- [x] Headless/fast verification mode: `TH09_HEADLESS=1` creates the Wayland
+      window hidden without fullscreen, and `TH09_FAST_FRAMES=1` advances 60 Hz
+      logic without real-time waits while skipping swapchain acquire/present on
+      non-capture frames; `TH09_SHOT` renders the capture frame offscreen via
+      the 640×480 `COPY_SRC` frame texture. These hooks are only for automated
+      `verify_gameplay` runs; normal launches keep the fullscreen visible
+      Wayland path unchanged.
 - [x] 247 unit tests + 5 port-ledger + 5 verify-ledger + 12 CLI integration
       tests = 269 passing; clippy clean.
 - [x] Pure-Rust dependency audit: replaced `chrono` with `src/datetime.rs`

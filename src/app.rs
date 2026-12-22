@@ -48,6 +48,8 @@ struct Running {
     gfx: Gfx,
     rec: Recorder,
     pacer: Pacer,
+    headless: bool,
+    fast_frames: bool,
     settings: Settings,
     wake: Option<Instant>,
     manager: AnmManager,
@@ -156,6 +158,7 @@ async fn load(
     });
     let mut gfx = Gfx::new(window.clone(), display).await?;
     gfx.set_font(settings.font.as_deref());
+    gfx.set_fast_frames(settings.fast_frames);
 
     let mut title_effects = ScreenEffectManager::new();
     title_effects.register(
@@ -176,7 +179,9 @@ async fn load(
         audio,
         gfx,
         rec,
-        pacer: Pacer::new(settings.turbo),
+        pacer: Pacer::new(if settings.fast_frames { 1 } else { settings.turbo }),
+        headless: settings.headless,
+        fast_frames: settings.fast_frames,
         settings,
         wake: None,
         manager,
@@ -194,7 +199,7 @@ impl ApplicationHandler<UserEvent> for App {
             return;
         }
         let window = Arc::new(
-            el.create_window(window_attrs(self.fullscreen))
+            el.create_window(window_attrs(self.setup.headless, self.fullscreen))
                 .expect("create Wayland window"),
         );
         self.window = Some(window.clone());
@@ -216,13 +221,21 @@ impl ApplicationHandler<UserEvent> for App {
     fn user_event(&mut self, el: &ActiveEventLoop, ev: UserEvent) {
         match ev {
             UserEvent::Ready(mut r) => {
-                let fullscreen = true;
-                apply_window_mode(&r.window, fullscreen);
+                let fullscreen = !r.headless;
+                if !r.headless {
+                    apply_window_mode(&r.window, fullscreen);
+                }
                 r.fullscreen = fullscreen;
                 self.fullscreen = fullscreen;
                 r.pacer.start(Instant::now());
-                self.window().request_redraw();
                 self.shell = Shell::Running(r);
+                if let Shell::Running(r) = &self.shell
+                    && r.fast_frames
+                {
+                    el.set_control_flow(ControlFlow::Poll);
+                } else {
+                    self.window().request_redraw();
+                }
             }
             UserEvent::Failed { msg } => {
                 log::error!("startup failed: {msg}");
@@ -238,6 +251,20 @@ impl ApplicationHandler<UserEvent> for App {
             return;
         }
         if let Shell::Running(r) = &mut self.shell {
+            if r.fast_frames {
+                for _ in 0..64 {
+                    match frame(r) {
+                        Frame::Continue => {}
+                        Frame::Exit => {
+                            save_on_exit(r);
+                            el.exit();
+                            return;
+                        }
+                    }
+                }
+                el.set_control_flow(ControlFlow::Poll);
+                return;
+            }
             let due = r.wake.is_some_and(|t| t <= Instant::now());
             if due {
                 r.wake = None;
@@ -405,9 +432,11 @@ fn frame(r: &mut Running) -> Frame {
                 },
                 TitleEvent::VolumesChanged { bgm, sfx } => r.audio.set_volumes(bgm, sfx),
                 TitleEvent::FullscreenChanged(fullscreen) => {
-                    r.fullscreen = fullscreen;
-                    r.windowed_resize_frames = if fullscreen { 0 } else { 2 };
-                    apply_window_mode(&r.window, fullscreen);
+                    if !r.headless {
+                        r.fullscreen = fullscreen;
+                        r.windowed_resize_frames = if fullscreen { 0 } else { 2 };
+                        apply_window_mode(&r.window, fullscreen);
+                    }
                 }
                 TitleEvent::PlayAudio(path) => {
                     let stem = path.rsplit_once('.').map_or(path.as_str(), |(s, _)| s);
@@ -476,7 +505,9 @@ fn frame(r: &mut Running) -> Frame {
     }
     r.rec.present();
     r.gfx.submit(&mut r.rec);
-    r.window.request_redraw();
+    if !r.fast_frames {
+        r.window.request_redraw();
+    }
     Frame::Continue
 }
 
@@ -506,13 +537,18 @@ fn game_event(el: &ActiveEventLoop, r: &mut Running, window: &Arc<Window>, ev: &
                     .key(k, event.state == ElementState::Pressed);
             }
         }
-        WindowEvent::RedrawRequested => match frame(r) {
-            Frame::Continue => {}
-            Frame::Exit => {
-                save_on_exit(r);
-                el.exit();
+        WindowEvent::RedrawRequested => {
+            if r.fast_frames {
+                return;
             }
-        },
+            match frame(r) {
+                Frame::Continue => {}
+                Frame::Exit => {
+                    save_on_exit(r);
+                    el.exit();
+                }
+            }
+        }
         _ => {}
     }
 }
@@ -727,12 +763,15 @@ fn apply_window_mode(window: &Window, fullscreen: bool) {
     }
 }
 
-fn window_attrs(fullscreen: bool) -> winit::window::WindowAttributes {
-    let attrs = Window::default_attributes()
+fn window_attrs(headless: bool, fullscreen: bool) -> winit::window::WindowAttributes {
+    let mut attrs = Window::default_attributes()
         .with_title(WINDOW_TITLE)
         .with_inner_size(default_windowed_size())
         .with_resizable(true)
-        .with_fullscreen(fullscreen.then_some(Fullscreen::Borderless(None)));
+        .with_visible(!headless);
+    if !headless {
+        attrs = attrs.with_fullscreen(fullscreen.then_some(Fullscreen::Borderless(None)));
+    }
     crate::icon::attrs(attrs)
 }
 

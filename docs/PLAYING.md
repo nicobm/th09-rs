@@ -120,7 +120,16 @@ menu/pause). No `libudev` or external gamepad library is used.
 | `TH09_INPUT=<script>` | Scripted debug input: semicolon-separated `FRAME[-END]:KEYS_HEX` entries added to the host poll on those logic frames (e.g. `10:20;12:20;22:1000` for Down Down Enter); disables save-on-exit while active |
 | `TH09_SHOT=<frame>` | Render the current game frame at `<frame>` to `TH09_SHOT_PATH` (default `/tmp/th09_shot.png`) and exit; captures the app's own 640×480 framebuffer, not the desktop |
 | `TH09_SHOT_PATH=<file>` | PNG output path for `TH09_SHOT` |
+| `TH09_HEADLESS=1` | **Verification harness only:** create the Wayland window hidden (`visible(false)`, not fullscreen) so automated captures never cover the desktop. Do not use for interactive play/debugging. |
+| `TH09_FAST_FRAMES=1` | **Verification harness only:** advance 60 Hz logic frames without real-time pacing; non-capture frames skip swapchain acquire/present and `TH09_SHOT` renders/captures the 640×480 frame offscreen. Do not use for interactive play/debugging. |
+| `TH09_FAST_BOOT=1` | Accepted for harness compatibility; TH09 has no boot-delay stage. |
 | `RUST_LOG=debug` | Verbose log (`th09.log` records warnings and errors) |
+
+`tools/verify_gameplay.rs` sets `TH09_HEADLESS`, `TH09_FAST_FRAMES`,
+`TH09_FAST_BOOT`, `TH09_SHOT`, `TH09_SHOT_PATH` and `TH09_INPUT` for its
+automated cases. Normal launches omit all of these and keep the visible
+fullscreen Wayland window. For a human playtest/debug session, always run the
+normal visible game without `TH09_HEADLESS` or `TH09_FAST_FRAMES`.
 
 Diagnostics: `th09.log` and `last_error.txt` are written to the game data
 directory.

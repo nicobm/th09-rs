@@ -35,10 +35,13 @@ must be verified:
 The summary reports headless coverage, live-asset coverage, and combined
 scenario coverage separately so missing automated real-asset coverage cannot
 hide behind unit tests. `tools/verify_gameplay.rs` runs both visual cases
-through the real Wayland/Vulkan binary (`TH09_SHOT` captures checked for
-non-blank/color/delta assertions) and core cases against the real archive
-(dialogue, HUD/result transition, replay playback, all 14 ending scripts and
-live PulseAudio/BGM/SFX checks).
+through the real Wayland/Vulkan binary in hidden-window headless fast-forward
+mode (`TH09_HEADLESS=1`, `TH09_FAST_FRAMES=1`, `TH09_FAST_BOOT=1`) with
+`TH09_SHOT` offscreen captures checked for non-blank/color/delta assertions,
+and core cases against the real archive (dialogue, HUD/result transition,
+replay playback, all 14 ending scripts and live PulseAudio/BGM/SFX checks).
+The headless/fast environment switches are verification-only; the normal game
+launch remains visible fullscreen Wayland.
 
 ### Engineering guardrails
 

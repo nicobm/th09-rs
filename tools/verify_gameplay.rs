@@ -4,8 +4,11 @@
 //!     cargo run --release --example verify_gameplay -- /path/to/th09_assets [case]
 //!     TH09_ASSETS_DIR=/path/to/th09_assets cargo run --release --example verify_gameplay
 //!
-//! Visual cases launch the real Wayland/Vulkan binary with scripted input and
-//! verify its 640x480 screenshots. Core cases load the same real archive into
+//! Visual cases launch the real Wayland/Vulkan binary hidden but headless
+//! (`TH09_HEADLESS=1`), fast-forwarding 60 Hz logic frames without rendering
+//! non-capture swapchain frames (`TH09_FAST_FRAMES=1`) and verifying its
+//! 640x480 offscreen captures. The normal game launch never sets those flags
+//! and remains visible fullscreen. Core cases load the same real archive into
 //! the translated gameplay/front/replay/ending/audio subsystems directly.
 
 #![forbid(unsafe_code)]
@@ -164,6 +167,29 @@ fn run_app(
     no_audio: bool,
     rust_log: Option<&str>,
 ) -> Result<(PathBuf, String)> {
+    run_app_with_env(
+        binary,
+        assets,
+        tag,
+        shot_frame,
+        input_script,
+        no_audio,
+        rust_log,
+        &[],
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_app_with_env(
+    binary: &Path,
+    assets: &Path,
+    tag: &str,
+    shot_frame: u32,
+    input_script: Option<&str>,
+    no_audio: bool,
+    rust_log: Option<&str>,
+    extra_env: &[(&str, Option<&str>)],
+) -> Result<(PathBuf, String)> {
     let png = temp_png(tag)?;
     if png.exists() {
         std::fs::remove_file(&png).map_err(|e| format!("remove {}: {e}", png.display()))?;
@@ -173,6 +199,9 @@ fn run_app(
         .arg("--assets")
         .arg(assets)
         .env("TH09_SEED", "12345")
+        .env("TH09_HEADLESS", "1")
+        .env("TH09_FAST_FRAMES", "1")
+        .env("TH09_FAST_BOOT", "1")
         .env("TH09_SHOT", shot_frame.to_string())
         .env("TH09_SHOT_PATH", &png)
         .stdout(Stdio::piped())
@@ -203,6 +232,16 @@ fn run_app(
     }
     if env::var_os("XDG_RUNTIME_DIR").is_none() {
         cmd.env("XDG_RUNTIME_DIR", "/run/user/1000");
+    }
+    for (key, value) in extra_env {
+        match value {
+            Some(value) => {
+                cmd.env(key, value);
+            }
+            None => {
+                cmd.env_remove(key);
+            }
+        }
     }
     let output = cmd
         .output()

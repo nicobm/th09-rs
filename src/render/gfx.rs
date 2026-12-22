@@ -174,6 +174,8 @@ pub struct Gfx {
     log: Option<Vec<LogRec>>,
     log_fog: Option<LogFog>,
     pub persistent: bool,
+    // Verification harness only: skip surface acquisition/present on logical frames.
+    fast_frames: bool,
     // `ResCmd::Text` rasteriser (10 §6), made with `font` at the first text command.
     text: Option<crate::render::text::Raster>,
     font: Option<String>,
@@ -678,6 +680,7 @@ impl Gfx {
             log: None,
             log_fog: None,
             persistent: false,
+            fast_frames: false,
             text: None,
             font: None,
         };
@@ -689,6 +692,11 @@ impl Gfx {
     // Number of `rebuild`s so far: a caller holding its own GPU objects remakes them when it changes.
     pub fn generation(&self) -> u32 {
         self.generation
+    }
+
+    // Verification harness only: non-capture logical frames execute records but do not touch the swapchain.
+    pub fn set_fast_frames(&mut self, fast_frames: bool) {
+        self.fast_frames = fast_frames;
     }
 
     // Port debug: destroys the device as a driver reset would; the next submit rebuilds (manual check of the loss path).
@@ -1742,7 +1750,13 @@ impl Gfx {
                 v,
             } => self.do_draw_raw(tex, blend, test, write, v),
             DrawCmd::SetLogFog(fog) => self.do_set_log_fog(fog),
-            DrawCmd::Present => self.do_present(),
+            DrawCmd::Present => {
+                if self.fast_frames {
+                    self.clear_batches();
+                } else {
+                    self.do_present();
+                }
+            }
         }
     }
 

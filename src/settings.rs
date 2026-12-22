@@ -12,6 +12,14 @@ pub struct Settings {
     pub turbo: u32,
     pub input: Option<String>,
     pub no_audio: bool,
+    /// Verification harness only: create a hidden non-fullscreen Wayland
+    /// window and render offscreen at capture time.
+    pub headless: bool,
+    /// Verification harness only: advance 60 Hz logic frames without pacing
+    /// and skip swapchain acquisition/presentation on non-capture frames.
+    pub fast_frames: bool,
+    /// Accepted for harness compatibility; TH09 has no boot delay stage.
+    pub fast_boot: bool,
     /// Debug `TH09_SHOT=<frame>`: capture the rendered frame and exit.
     pub shot: Option<u64>,
     pub shot_path: Option<PathBuf>,
@@ -87,6 +95,9 @@ impl Settings {
             turbo: env_parse("TH09_TURBO").unwrap_or(0),
             input: env("TH09_INPUT"),
             no_audio: env_bool("TH09_NO_AUDIO"),
+            headless: env_bool("TH09_HEADLESS"),
+            fast_frames: env_bool("TH09_FAST_FRAMES"),
+            fast_boot: env_bool("TH09_FAST_BOOT"),
             shot: env_parse("TH09_SHOT"),
             shot_path: env("TH09_SHOT_PATH").map(PathBuf::from),
         }
