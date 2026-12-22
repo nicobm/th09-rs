@@ -22,5 +22,6 @@ pub mod render;
 pub mod settings;
 pub mod sources;
 pub mod startup;
+pub mod version;
 pub mod xdg;
 pub mod zun_memory;

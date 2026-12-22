@@ -125,13 +125,13 @@ diagnostic; do not copy its output by hand into these tables.
 
 | Metric | Covered | Required | Coverage |
 | :--- | ---: | ---: | ---: |
-| Golden format / pipeline checks | 74 | 74 | 100.00% |
+| Golden format / pipeline checks | 75 | 75 | 100.00% |
 | Headless scenarios | 39 | 39 | 100.00% |
 | Live-asset scenarios | 8 | 8 | 100.00% |
 | All required scenarios | 47 | 47 | 100.00% |
 | Engineering guardrails | 3 | 3 | 100.00% |
 
-Detected Rust `#[test]` functions: 335.
+Detected Rust `#[test]` functions: 337.
 
 ### Engineering guardrails
 
@@ -189,6 +189,7 @@ Guardrails passing: 3 / 3 (100.00%).
 | SoundManager volume and fade state | audio | `test:src/audio/audio.rs::streaming_fade_state_machine_matches_native_steps` | covered | BGM/SFX volume curves and 60 Hz streaming fade state transitions |
 | Audio output graceful shutdown | audio | `test:src/audio/audio.rs::audio_shutdown_stops_mixer_and_output_stream` | covered | Mixer/output stream shutdown stops playback and joins the producer before exit |
 | Installer binary overwrite | cli | `test:tools/cli.rs::reinstall_overwrites_stale_installed_binary` | covered | Reinstall replaces a stale installed th09 binary with the freshly built executable |
+| CLI version identity | cli | `test:tools/cli.rs::version_reports_package_and_commit_without_assets` | covered | --version/-V report package version and embedded git commit without assets |
 | Wave/PCM streaming ring | audio | `test:src/audio/bgm.rs::pcm_writer_stops_on_callback_and_reports_underrun` | covered | PCM block publication, callback stop and underrun reporting |
 | SampleNetworkInput polling | input | `test:src/core/game.rs::sample_network_input_gates_keyboard_and_polls_controllers` | covered | Window-active keyboard gating, per-side controller polling and live edges |
 | SupervisorNetwork IP.txt configuration | engine | `test:src/core/supervisor_network.rs::config_parser_handles_keys_values_whitespace_and_comments` | covered | IPAddress/Port/Sync/Side keys, whitespace, comments and defaults |

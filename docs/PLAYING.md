@@ -29,6 +29,9 @@ cargo build --release --bin th09
 ./target/release/th09 install "/path/to/TH09_folder_or_archive.zip"
 ```
 
+Check the installed build with `th09 --version`; it prints the package version
+and embedded short git commit (with `-dirty` for locally modified sources).
+
 `install` validates and stages everything before touching the destination,
 then writes:
 

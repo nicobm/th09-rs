@@ -18,6 +18,10 @@ th09
 
 `--release` is recommended for playable performance.
 
+```bash
+th09 --version    # th09 0.1.0 (commit <short-hash>)
+```
+
 ## Usage
 
 ```bash
@@ -73,7 +77,7 @@ required runtime scenario rows and repository guardrails.
 <!-- VERIFY-LEDGER:START -->
 | Metric | Covered | Required | Coverage |
 | :--- | ---: | ---: | ---: |
-| Golden format / pipeline checks | 74 | 74 | 100.00% |
+| Golden format / pipeline checks | 75 | 75 | 100.00% |
 | Headless scenarios | 39 | 39 | 100.00% |
 | Live-asset scenarios | 8 | 8 | 100.00% |
 | All required scenarios | 47 | 47 | 100.00% |

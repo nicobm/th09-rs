@@ -40,6 +40,10 @@ fn main() -> ExitCode {
                 th09::installer::print_cli_help();
                 return ExitCode::SUCCESS;
             }
+            "-V" | "--version" => {
+                println!("{}", th09::version::label());
+                return ExitCode::SUCCESS;
+            }
             "verify" => {
                 let Some(source) = args.get(i + 1) else {
                     eprintln!("Usage: th09 verify <DIR_OR_ZIP>");
