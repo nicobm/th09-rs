@@ -1442,7 +1442,7 @@ impl Gameplay {
                 }
                 PlayerEvent::SelectOpponentSide { side } => {
                     let side_index = i32::try_from(side).unwrap_or(0);
-                    front_manager.select_opponent_side(
+                    front_manager.count_round_win(
                         side_index,
                         gm,
                         anm,

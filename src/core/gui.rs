@@ -476,7 +476,7 @@ impl Gui {
     }
 
     /// `FrontFactoryConstructView::SelectOpponentSide`.
-    pub fn select_opponent_side(
+    pub fn count_round_win(
         &mut self,
         side_index: i32,
         gm: &mut GameManager,
@@ -1267,7 +1267,7 @@ mod tests {
         gm.runtime_values = [1, 2, 0, 0];
         let mut anm = SpriteEngine::new();
         let mut rng = Rng::new(4);
-        manager.select_opponent_side(1, &mut gm, &mut anm, &mut rng);
+        manager.count_round_win(1, &mut gm, &mut anm, &mut rng);
         assert_eq!(gm.runtime_values[0], 2);
         assert_eq!(gm.rank_min, 2);
         assert_eq!(gm.runtime_values[3], 1);
@@ -1278,7 +1278,7 @@ mod tests {
         assert!(!manager.transition_started);
         assert_eq!(manager.result_vms[1].pos2.x, 0.0);
 
-        manager.select_opponent_side(1, &mut gm, &mut anm, &mut rng);
+        manager.count_round_win(1, &mut gm, &mut anm, &mut rng);
         assert_eq!(gm.runtime_values[3], 2);
         assert_eq!(manager.result_vms[1].pos2.x, -999.0);
         assert_eq!(manager.result_vms[2].pos2.x, -999.0);

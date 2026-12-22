@@ -197,7 +197,7 @@ impl ScreenEffectManager {
 
     /// `ScreenEffect::BeginFadeRelease` on a handle previously returned by
     /// [`Self::register`].
-    pub fn begin_fade_release(&mut self, handle: u64) -> bool {
+    pub fn finish(&mut self, handle: u64) -> bool {
         if let Some(effect) = self.effects.iter_mut().find(|effect| effect.id == handle) {
             effect.fade_release_requested = 1;
             effect.timer = 0;
@@ -570,7 +570,7 @@ mod tests {
         let effect = manager.effect(hold).expect("hold");
         assert_eq!(effect.overlay_alpha, 255);
         assert_eq!(effect.timer, 5);
-        assert!(manager.begin_fade_release(hold));
+        assert!(manager.finish(hold));
         manager.on_update(&gm, &mut rng);
         let effect = manager.effect(hold).expect("hold");
         assert_eq!(effect.timer, 1);
