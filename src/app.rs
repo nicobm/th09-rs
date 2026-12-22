@@ -879,6 +879,9 @@ fn apply_window_mode(window: &Window, fullscreen: bool) {
     } else {
         window.set_fullscreen(None);
         apply_windowed_constraints(window);
+        // Match th08-rs/th10-rs: request the fixed windowed size immediately
+        // alongside the non-resizable constraints.
+        let _ = window.request_inner_size(default_windowed_size());
     }
     log::debug!(
         "window mode: fullscreen={fullscreen} inner={}x{}",
@@ -891,7 +894,10 @@ fn window_attrs(headless: bool, fullscreen: bool) -> winit::window::WindowAttrib
     let mut attrs = Window::default_attributes()
         .with_title(WINDOW_TITLE)
         .with_inner_size(default_windowed_size())
-        .with_resizable(true)
+        // th08-rs/th10-rs fixed-size windowed mode: non-resizable from map so
+        // Wayland compositors (including COSMIC) keep the 4:3 min/max hints
+        // across the fullscreen -> windowed transition.
+        .with_resizable(false)
         .with_visible(!headless);
     if !headless {
         attrs = attrs.with_fullscreen(fullscreen.then_some(Fullscreen::Borderless(None)));
