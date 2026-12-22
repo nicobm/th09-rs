@@ -53,10 +53,10 @@ impl Session {
     }
 
     /// Poll all three `ReplayInputState` records from one host poll, matching
-    /// `ReadButtons(0..3)` / `SampleNetworkInput(0..2)` in the original.
+    /// `ReadButtons(0..3)` in the original.
     pub fn poll_inputs(&mut self, raw: &RawInput) {
         for side in 0..INPUT_STATE_COUNT {
-            sample_network_input(side, true, raw, &self.config, &mut self.inputs);
+            sample_player_input(side, true, raw, &self.config, &mut self.inputs);
         }
     }
 
@@ -97,14 +97,14 @@ impl Session {
     }
 }
 
-/// `SampleNetworkInput`: poll one live input side from the host's raw
+/// `SamplePlayerInput`: poll one live input side from the host raw
 /// keyboard word, configured layout and controller pads, then update the
-/// network/live repeat, pressed and released fields.
+/// local live repeat, pressed and released fields.
 ///
 /// The Wayland keymap already folds the keyboard layouts into one logical
 /// TH09 word; `window_active` preserves the native gate that skips keyboard
 /// sampling while the game window is inactive (controllers still poll).
-pub fn sample_network_input(
+pub fn sample_player_input(
     side: usize,
     window_active: bool,
     raw: &RawInput,
@@ -211,7 +211,7 @@ mod tests {
     }
 
     #[test]
-    fn sample_network_input_gates_keyboard_and_polls_controllers() {
+    fn sample_player_input_gates_keyboard_and_polls_controllers() {
         let mut config = GameConfig::initialize();
         config.value_b7 = INPUT_DEVICE_PAD1;
         config.value_b8 = INPUT_DEVICE_PAD2;
@@ -233,15 +233,15 @@ mod tests {
 
         // Active window: globals-only keyboard bits reach pad-assigned sides.
         assert_eq!(
-            sample_network_input(0, true, &raw, &config, &mut states),
+            sample_player_input(0, true, &raw, &config, &mut states),
             ENTER | BOMB
         );
         assert_eq!(
-            sample_network_input(1, true, &raw, &config, &mut states),
+            sample_player_input(1, true, &raw, &config, &mut states),
             ENTER | FOCUS | RIGHT
         );
         assert_eq!(
-            sample_network_input(2, true, &raw, &config, &mut states),
+            sample_player_input(2, true, &raw, &config, &mut states),
             SHOT | UP | ENTER | BOMB | FOCUS | RIGHT
         );
         assert_eq!(states.states[0].current_input, ENTER | BOMB);
@@ -252,7 +252,7 @@ mod tests {
         // Inactive window: keyboard is skipped, but controllers still poll;
         // previous input becomes released.
         assert_eq!(
-            sample_network_input(0, false, &raw, &config, &mut states),
+            sample_player_input(0, false, &raw, &config, &mut states),
             BOMB
         );
         assert_eq!(states.states[0].word_06, 0);

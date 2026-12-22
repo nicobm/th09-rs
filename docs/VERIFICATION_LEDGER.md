@@ -125,13 +125,13 @@ diagnostic; do not copy its output by hand into these tables.
 
 | Metric | Covered | Required | Coverage |
 | :--- | ---: | ---: | ---: |
-| Golden format / pipeline checks | 81 | 81 | 100.00% |
+| Golden format / pipeline checks | 76 | 76 | 100.00% |
 | Headless scenarios | 39 | 39 | 100.00% |
 | Live-asset scenarios | 8 | 8 | 100.00% |
 | All required scenarios | 47 | 47 | 100.00% |
 | Engineering guardrails | 3 | 3 | 100.00% |
 
-Detected Rust `#[test]` functions: 346.
+Detected Rust `#[test]` functions: 342.
 
 ### Engineering guardrails
 
@@ -196,12 +196,7 @@ Guardrails passing: 3 / 3 (100.00%).
 | Installer binary overwrite | cli | `test:tools/cli.rs::reinstall_overwrites_stale_installed_binary` | covered | Reinstall replaces a stale installed th09 binary with the freshly built executable |
 | CLI version identity | cli | `test:tools/cli.rs::version_reports_package_and_commit_without_assets` | covered | --version/-V/version report SemVer + v prefix and embedded git commit without assets |
 | Wave/PCM streaming ring | audio | `test:src/audio/bgm.rs::pcm_writer_stops_on_callback_and_reports_underrun` | covered | PCM block publication, callback stop and underrun reporting |
-| SampleNetworkInput polling | input | `test:src/core/gamemanager/session.rs::sample_network_input_gates_keyboard_and_polls_controllers` | covered | Window-active keyboard gating, per-side controller polling and live edges |
-| SupervisorNetwork IP.txt configuration | engine | `test:src/core/network.rs::config_parser_handles_keys_values_whitespace_and_comments` | covered | IPAddress/Port/Sync/Side keys, whitespace, comments and defaults |
-| SupervisorNetwork packet wire layouts | engine | `test:src/core/network.rs::packet_wire_layouts_match_12_bytes` | covered | 12-byte handshake/frame packet offsets and packed input |
-| SupervisorNetwork frame queues | engine | `test:src/core/network.rs::frame_queues_insert_shift_predict_pop_and_sync` | covered | Received/predicted frame insertion, queue shift, pop and sync predicate |
-| SupervisorNetwork session and messages | engine | `test:src/core/network.rs::session_state_send_message_and_prefill_flow` | covered | Peer/session state, send gating, callback events, handshake prefill and reset |
-| SupervisorNetwork title mode-4 switch | ui | `test:src/core/mainmenu.rs::mode_select_network_option_emits_prepare_network` | covered | Network mode selection emits PrepareNetwork and sets fixed difficulty/characters |
+| Player input polling | input | `test:src/core/gamemanager/session.rs::sample_player_input_gates_keyboard_and_polls_controllers` | covered | Local window-active keyboard gating, per-side controller polling and live edges |
 | TextHelper buffer and alpha inversion | ui | `test:src/render/text.rs::text_helper_invert_alpha_formats_and_gentle_falloff` | covered | Format masks, buffer allocation/fallback/copy and alpha inversion variants |
 | TextHelper texture render and destructor | ui | `test:src/render/text.rs::text_helper_destructor_and_texture_render_paths` | covered | Destructor release, RenderTextToTexture(Bold) dest-rect copy, clipping and invalid extents |
 | CJK/Latin font fallback stack | ui | `test:src/render/text.rs::system_font_stack_covers_japanese_and_latin_fallbacks` | covered | Japanese font plus Latin fallback covers ASCII and Japanese glyphs across minimal font sets |
@@ -224,10 +219,10 @@ Guardrails passing: 3 / 3 (100.00%).
 | Supervisor DirectInput setup | engine | `test:src/core/app.rs::dinput_setup_enumeration_and_error_paths` | covered | DirectInput keyboard/controller setup, enumeration callbacks, axis ranges and error paths |
 | Supervisor startup/added callbacks | engine | `test:src/core/app.rs::startup_and_added_callbacks_loading_and_error_flows` | covered | Startup thread assets/audio/MIDI/volume/score, AddedCallback loading and error returns |
 | Supervisor FPS sampling | engine | `test:src/core/app.rs::fps_calculation_and_check_fps_paths` | covered | Wall/QPC FPS averages, lag accumulation, display suppression and refresh probe thresholds |
-| Supervisor network service | engine | `test:src/core/app.rs::network_service_update_flow_handshake_frames_sync_and_stop` | covered | Host/join phases, handshake/frame packets, prediction/prefill, queue sync waits and stop/reset |
+| Supervisor OnUpdate local frame reset | engine | `test:src/core/app.rs::on_update_local_frame_reset_and_sampling` | covered | Local input sampling, frame state reset, shake clear and update cadence |
 | Supervisor OnUpdate state machine | engine | `test:src/core/app.rs::on_update_state_machine_transitions_and_failures` | covered | Title/game/ending transition table, loading gates, effect counter, version cadence and failure codes |
-| Supervisor lifecycle draw and deletion | engine | `test:src/core/app.rs::startup_deleted_threads_draw_main_and_loading_fps_helpers` | covered | Threads start/close, DrawMain fading, DrawFps VM, startup errors, deletion cleanup and chain registration |
-| Supervisor network thunk and mapping | engine | `test:src/core/app.rs::network_message_thunk_and_controller_mapping_conversion` | covered | Message thunk dispatch and config-to-replay-input binding copy |
+| Supervisor lifecycle draw and deletion | engine | `test:src/core/app.rs::startup_deleted_threads_draw_main_and_loading_fps_helpers` | covered | Threads start/close, DrawMain fading, DrawFps, startup errors, deletion cleanup and chain registration |
+| Supervisor controller mapping conversion | engine | `test:src/core/app.rs::controller_mapping_conversion` | covered | Config-to-replay-input binding copy |
 
 ### Required scenario coverage
 

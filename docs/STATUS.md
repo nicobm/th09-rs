@@ -469,5 +469,5 @@ Milestone M0/M1/M2/M3 foundation — title menus/selection and a playable first-
    `.std` object rendering, BGM fade/preload commands, MIDI mode
    (`midly`/`rustysynth` + SoundFont lookup), screenshots/offline verification,
    replay/score golden vectors against real data (when provided locally).
-6. **M6 — Netplay:** DirectPlay-style lockstep/rollback-equivalent local/remote
-   protocol if desired; keep zero networking by default per project rules.
+6. **M6 — Network (removed):** Network play is intentionally omitted; only local
+   gameplay, replay and score flows are supported.

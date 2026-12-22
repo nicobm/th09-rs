@@ -1,5 +1,5 @@
 //! TH09 input words, keyboard/joystick mapping helpers and the three
-//! `ReplayInputState` records shared by gameplay, menus, replay and network.
+//! `ReplayInputState` records shared by gameplay, menus and replay.
 
 use crate::formats::cfg::GameConfig;
 
@@ -163,12 +163,6 @@ impl ReplayInputState {
         }
         self.word_06 = (self.current_input ^ self.word_02) & self.current_input;
         self.word_08 = !self.current_input & (self.current_input ^ self.word_02);
-    }
-
-    /// `ApplyNetworkInput`: network path updates the live set and its own
-    /// held-frame window at +0x0A.
-    pub fn apply_network_input(&mut self, input: u16) {
-        self.update_live(input);
     }
 
     /// Copy the live held word into the history set and call `update_history`.

@@ -273,4 +273,4 @@ HUD from `front.anm`, the `FrontFactory` panels/markers/message dialogue and
 ASCII stage/timer labels/overlay. Esc toggles pause with BGM pause/resume; Q
 while paused returns to a freshly initialized title. `TH09_SHOT` captures that
 framebuffer. Remaining parity work: FrontFactory round/result transition and
-stage progression/endings, replay recording/playback and netplay.
+stage progression/endings and replay recording/playback; network play is intentionally omitted (local-only build).

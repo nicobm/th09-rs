@@ -2,7 +2,7 @@
 //! and layout as `Cirno-Labs/th09/src`: app/system -> main menu -> game
 //! manager -> sprite engine -> stage -> player -> pl00..pl15 -> enemy scripts
 //! and ECL -> bullets -> spell cards -> effects -> extra attacks -> GUI ->
-//! ASCII -> screen effects -> endings -> replay -> network -> score data ->
+//! ASCII -> screen effects -> endings -> replay -> score data ->
 //! sound/MIDI -> chain/timer/unsorted support.
 
 #![forbid(unsafe_code)]
@@ -42,7 +42,6 @@ pub mod ascii;
 pub mod screeneffect;
 pub mod ending;
 pub mod replay;
-pub mod network;
 pub mod scoredat;
 pub mod sound;
 pub mod midi;

@@ -37,7 +37,7 @@ pub const TITLE_SCREEN_MUSIC_ROOM: i32 = 12;
 pub const TITLE_SCREEN_RESULT_VIEW: i32 = 13;
 pub const TITLE_SCREEN_RESULT_NAME_ENTRY: i32 = 14;
 pub const TITLE_SCREEN_REPLAY_SAVE: i32 = 15;
-pub const TITLE_SCREEN_NETWORK_LOBBY: i32 = 16;
+pub const TITLE_SCREEN_STAGE_SELECT: i32 = 16;
 
 pub const TITLE_SUBSCREEN_STATE_INIT: i32 = 0;
 pub const TITLE_SUBSCREEN_STATE_ACTIVE: i32 = 1;
@@ -179,7 +179,6 @@ pub enum MainMenuEvent {
     SaveScore(Vec<u8>),
     SaveReplay { path: String, name: [u8; 9] },
     ReloadReplays,
-    PrepareNetwork,
     StartGame(Box<GameManager>),
     Quit,
 }
@@ -538,7 +537,7 @@ impl MainMenu {
                 )
             }
             TITLE_SCREEN_MATCH_CHARACTER_SELECT => {
-                if self.gm.replay_mode == 4 || self.gm.replay_mode == 0 {
+                if self.gm.replay_mode == 0 {
                     self.update_screen8_mode0(manager, inputs, config, score, rng, events)
                 } else {
                     self.update_screen8_mode123(
@@ -551,7 +550,7 @@ impl MainMenu {
                     )
                 }
             }
-            TITLE_SCREEN_NETWORK_LOBBY => {
+            TITLE_SCREEN_STAGE_SELECT => {
                 self.update_screen16(manager, inputs, config, score, rng, events)
             }
             TITLE_SCREEN_RESULT_VIEW => self.on_update_result(
@@ -758,7 +757,10 @@ impl MainMenu {
         }
         self.ascii.reset_strings();
         manager.draw_surface(0, rec);
-        for vm in &mut self.vms {
+        for (index, vm) in self.vms.iter_mut().enumerate() {
+            if self.current_screen == TITLE_SCREEN_MODE_SELECT && index == 135 {
+                continue;
+            }
             if manager.sprite_has_texture(vm) {
                 manager.draw_vm_with_offset(vm, rec);
             }
@@ -1876,7 +1878,7 @@ fn switch_difficulty_select(
                 }
                 manager.execute_script_array(&mut title.vms, rng);
                 if title.current_screen == TITLE_SCREEN_DIFFICULTY_MATCH {
-                    let index = 131 + title.gm.replay_mode.clamp(0, 4);
+                    let index = 131 + title.gm.replay_mode.clamp(0, 3);
                     if let Some(vm) = title.vms.get_mut(index as usize) {
                         vm.pending_interrupt = 9;
                     }
@@ -1942,7 +1944,7 @@ fn switch_difficulty_select(
                 title.play_se(events, SOUND_SELECT, 0);
                 if title.current_screen == TITLE_SCREEN_DIFFICULTY_MATCH {
                     title.change_current_screen(TITLE_SCREEN_MATCH_CHARACTER_SELECT);
-                    if title.gm.replay_mode == 0 || title.gm.replay_mode == 4 {
+                    if title.gm.replay_mode == 0 {
                         title.update_screen8_mode0(manager, inputs, config, score, rng, events);
                     } else if (1..=3).contains(&title.gm.replay_mode) {
                         title.update_screen8_mode123(
@@ -1979,16 +1981,6 @@ fn switch_difficulty_select(
                     vm.pending_interrupt = 9;
                 }
                 return 1;
-            }
-            if title.gm.replay_mode == 4 {
-                title.play_se(events, SOUND_BACK, 0);
-                title.state_timer = 0;
-                if title.current_screen == TITLE_SCREEN_DIFFICULTY_MATCH {
-                    title.change_current_screen(TITLE_SCREEN_MODE_SELECT);
-                    return 1;
-                }
-                manager.set_interrupt_array(&mut title.vms, 6);
-                title.current_screen_state = TITLE_SUBSCREEN_STATE_EXIT_TRANSITION;
             }
             if input.word_06 & 0x000A != 0 {
                 config.difficulty = title.keyboard_selection as u8;
@@ -2054,7 +2046,7 @@ fn switch_mode_select(
                 }
                 title.keyboard_selection = title.gm.replay_mode;
                 title.menu_vm_start = 131;
-                title.menu_item_count = 5;
+                title.menu_item_count = 4;
                 title.update_menu_selection(manager);
                 title.current_screen_state = TITLE_SUBSCREEN_STATE_INIT;
                 title.state_timer = 0;
@@ -2065,17 +2057,11 @@ fn switch_mode_select(
             }
         }
         TITLE_SUBSCREEN_STATE_ACTIVE => {
-            if title.move_cursor_vertical(input, 5, events) != 0 {
+            if title.move_cursor_vertical(input, 4, events) != 0 {
                 title.update_menu_selection(manager);
             }
             if input.word_06 & 0x1001 != 0 {
                 title.gm.replay_mode = title.keyboard_selection;
-                if title.gm.replay_mode == 4 {
-                    events.push(MainMenuEvent::PrepareNetwork);
-                    config.difficulty = 1;
-                    title.gm.sides[0].character_id = 0;
-                    title.gm.sides[1].character_id = 1;
-                }
                 title.play_se(events, SOUND_SELECT, 0);
                 title.change_current_screen(TITLE_SCREEN_DIFFICULTY_MATCH);
                 title.on_update_difficulty_select(
@@ -2527,18 +2513,6 @@ fn switch_screen8_mode0(
             }
         }
         TITLE_SUBSCREEN_STATE_ACTIVE => {
-            if title.gm.replay_mode == 4 {
-                title.play_se(events, SOUND_BACK, 0);
-                title.state_timer = 0;
-                if title.current_screen == TITLE_SCREEN_CHARACTER_STORY {
-                    title.change_current_screen(TITLE_SCREEN_DIFFICULTY_STORY);
-                } else if title.current_screen == TITLE_SCREEN_CHARACTER_EXTRA {
-                    title.change_current_screen(TITLE_SCREEN_DIFFICULTY_EXTRA);
-                } else {
-                    title.change_current_screen(TITLE_SCREEN_DIFFICULTY_MATCH);
-                }
-                return 1;
-            }
             if title.side0_character_confirmed == 0 {
                 if p0.current_input & FOCUS == 0 {
                     let value = move_cursor_horizontal_shared(title, p0, 0, 16, events);
@@ -2851,7 +2825,7 @@ fn switch_screen8_mode0(
                 title.gm.side0_life_setting = title.side0_character_setting;
                 title.gm.side1_life_setting = title.side1_character_setting;
                 title.play_se(events, SOUND_SELECT, 0);
-                title.change_current_screen(TITLE_SCREEN_NETWORK_LOBBY);
+                title.change_current_screen(TITLE_SCREEN_STAGE_SELECT);
                 title.update_screen16(manager, inputs, config, score, rng, events);
                 return 1;
             }
@@ -3284,7 +3258,7 @@ fn switch_screen8_mode123(
                 title.gm.side0_life_setting = title.side0_character_setting;
                 title.gm.side1_life_setting = title.side1_character_setting;
                 title.play_se(events, SOUND_SELECT, 0);
-                title.change_current_screen(TITLE_SCREEN_NETWORK_LOBBY);
+                title.change_current_screen(TITLE_SCREEN_STAGE_SELECT);
                 title.update_screen16(manager, inputs, config, score, rng, events);
                 return 1;
             }
@@ -3445,7 +3419,7 @@ fn switch_screen16(
                     title.gm.sides[1].selector = 1;
                     title.gm.game_mode = 1;
                     title.gm.sides[0].selector = 0;
-                } else if title.gm.replay_mode == 0 || title.gm.replay_mode == 4 {
+                } else if title.gm.replay_mode == 0 {
                     title.gm.sides[1].selector = 0;
                     title.gm.sides[0].selector = 0;
                     title.gm.game_mode = 2;
@@ -5367,7 +5341,7 @@ mod tests {
         assert_eq!(h.title.current_screen, TITLE_SCREEN_MATCH_CHARACTER_SELECT);
         h.run(20);
         h.tap(ENTER);
-        assert_eq!(h.title.current_screen, TITLE_SCREEN_NETWORK_LOBBY);
+        assert_eq!(h.title.current_screen, TITLE_SCREEN_STAGE_SELECT);
         h.run(20);
         h.tap(ENTER);
         let start = h
@@ -5386,20 +5360,18 @@ mod tests {
     }
 
     #[test]
-    fn mode_select_network_option_emits_prepare_network() {
+    fn mode_select_wraps_among_four_local_modes() {
         let mut h = Harness::new();
         h.run(30);
         h.tap(DOWN);
         h.tap(ENTER);
         assert_eq!(h.title.current_screen, TITLE_SCREEN_MODE_SELECT);
         h.run(20);
+        assert_eq!(h.title.menu_item_count, 4);
         h.tap(UP);
-        assert_eq!(h.title.keyboard_selection, 4);
-        h.tap(ENTER);
-        assert!(h.events.contains(&MainMenuEvent::PrepareNetwork));
-        assert_eq!(h.config.difficulty, 1);
-        assert_eq!(h.title.gm.sides[0].character_id, 0);
-        assert_eq!(h.title.gm.sides[1].character_id, 1);
+        assert_eq!(h.title.keyboard_selection, 3);
+        h.tap(DOWN);
+        assert_eq!(h.title.keyboard_selection, 0);
     }
 
     #[test]

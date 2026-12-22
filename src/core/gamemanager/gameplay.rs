@@ -184,12 +184,12 @@ impl Gameplay {
             {
                 bail!("cannot load replay {path}");
             }
-            selection.select_opponent_configuration(rng, score, false);
+            selection.select_opponent_configuration(rng, score);
             apply_rank_setup(&mut selection);
             manager
         } else {
             reset_game_manager_setup(&mut selection, &gameplay_config, rng);
-            selection.select_opponent_configuration(rng, score, false);
+            selection.select_opponent_configuration(rng, score);
             let mut manager = ReplayManager::create(0, None);
             manager.begin_recording_stage(&selection, &gameplay_config);
             apply_rank_setup(&mut selection);
@@ -2987,7 +2987,7 @@ pub fn prepare_game_manager(
     score: &mut ScoreData,
 ) {
     reset_game_manager_setup(gm, config, rng);
-    gm.select_opponent_configuration(rng, score, false);
+    gm.select_opponent_configuration(rng, score);
     apply_rank_setup(gm);
 }
 

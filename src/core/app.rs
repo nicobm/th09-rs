@@ -1,24 +1,17 @@
 //! TH09 `App` owner state: configuration queries, audio/music command
 //! routing, viewport/camera math, loading VMs, snapshots, executable checksum,
-//! version checking, network service/frame synchronization, FPS measurement,
+//! version checking, FPS measurement,
 //! the Update/OnUpdate state machine and startup/teardown orchestration.
 //!
 //! Windows/Direct3D/DirectInput/threads and the global sound/MIDI singletons
 //! are represented by the [`SupervisorHost`] callbacks. Tests drive them with
 //! deterministic mocks; the Wayland host maps the callbacks to wgpu, winit,
-//! audio, title, gameplay and the network state owner.
+//! audio, title and gameplay.
 
 use crate::core::sprite::Sprite;
 use crate::core::unsorted::input::{ReplayInputState, INPUT_STATE_COUNT};
 use crate::core::spriteengine::matrix::{Mat4, Viewport};
 use crate::core::unsorted::rng::Rng;
-use crate::core::network::{
-    NetworkFramePacket, NetworkFrameQueues,
-    Network, NETWORK_PREFILL_FRAME_OFFSET,
-    NETWORK_PREFILL_START_FRAME,
-};
-#[cfg(test)]
-use crate::core::network::NetworkHandshakePacket;
 use crate::core::unsorted::types::Float3;
 use crate::formats::cfg::{ControllerBinding, GameConfig};
 use crate::formats::score::PlayStatsRecord;
@@ -39,32 +32,6 @@ pub const SUPERVISOR_STATE_GAME_STAGE_TRANSITION_10: i32 = 10;
 pub const SUPERVISOR_STATE_GAME_STAGE_TRANSITION_11: i32 = 11;
 pub const SUPERVISOR_STATE_GAME_STAGE_TRANSITION_12: i32 = 12;
 pub const SUPERVISOR_STATE_GAME_STAGE_TRANSITION_13: i32 = 13;
-
-pub const NETWORK_SERVICE_FRAME_READY: i32 = 0;
-pub const NETWORK_SERVICE_RETRY_FRAME: i32 = 1;
-pub const NETWORK_SERVICE_WAIT: i32 = 2;
-pub const NETWORK_SERVICE_RESET: i32 = 3;
-pub const NETWORK_SERVICE_STOP: i32 = 4;
-
-pub const NETWORK_SESSION_IDLE: i32 = 0;
-pub const NETWORK_SESSION_SEARCHING: i32 = 1;
-pub const NETWORK_SESSION_HOST_WAIT: i32 = 2;
-pub const NETWORK_SESSION_PEER_READY: i32 = 3;
-
-pub const NETWORK_FRAME_PREPARING: i32 = 0;
-pub const NETWORK_FRAME_AWAITING_PACKET: i32 = 1;
-pub const NETWORK_FRAME_PREDICTING: i32 = 2;
-
-const NETWORK_HOST_POLL_MS: u32 = 100;
-const NETWORK_PEER_JITTER_MS: u32 = 4000;
-const NETWORK_JOIN_RETRY_MS: u32 = 4000;
-const NETWORK_PEER_RETRY_MS: u32 = 6000;
-const NETWORK_FRAME_WAIT_MS: u32 = 20000;
-const NETWORK_DISCONNECT_TIMEOUT_MS: u32 = 60000;
-
-pub const NETWORK_DISCONNECTED_MESSAGE: &str = "妖怪からの通信が途絶えています";
-pub const NETWORK_WAITING_MESSAGE: &str = "妖怪の接続を待っています";
-pub const NETWORK_SEARCHING_MESSAGE: &str = "接続可能な妖怪を探しています";
 
 pub const DIDFT_AXIS: u32 = 0x3;
 pub const D3DRS_FOGENABLE: i32 = 28;
@@ -103,18 +70,6 @@ impl Default for ViewportConfig {
             screen_shake_offset: [0.0, 0.0],
         }
     }
-}
-
-/// `SupervisorNetworkFrameTiming` fields.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct NetworkTiming {
-    pub frame_counter: i32,
-    pub confirmed_frame: i32,
-    pub frame_mode: i32,
-    pub frame_start_time: u32,
-    pub last_frame_time: u32,
-    pub wait_time: u32,
-    pub connection_time: u32,
 }
 
 /// Runtime `DIDEVCAPS` record placeholder for the DirectInput compatibility
@@ -252,8 +207,6 @@ pub trait SupervisorHost {
     ) {
     }
     fn draw_loading_vm(&mut self, _index: usize, _vm: &Sprite) {}
-    fn draw_network_vm(&mut self, _vm: &Sprite) {}
-    fn set_network_vm_sprite(&mut self, _vm: &mut Sprite, _sprite: usize) {}
     fn ascii_set_scale(&mut self, _x: f32, _y: f32) {}
     fn ascii_set_alpha(&mut self, _alpha: i32) {}
     fn ascii_add_format_text(&mut self, _position: [f32; 3], _text: &str) {}
@@ -310,15 +263,6 @@ pub trait SupervisorHost {
     fn release_replay_manager(&mut self) {}
     fn register_chain_element(&mut self, _callback: &str, _draw: bool, _priority: i32) {}
 
-    // Network/message input.
-    fn draw_network_message(&mut self, _text: &str) {}
-    fn apply_network_input(&mut self, _side: usize, _input: u16) {}
-    fn controller_input(&mut self, _side: usize) -> u16 {
-        0
-    }
-    fn replay_current_input(&mut self, _side: usize) -> u16 {
-        0
-    }
     fn sample_service_input(&mut self, _side: usize) {}
 
     // Snapshot/checksum/file version.
@@ -461,15 +405,6 @@ pub struct App {
     pub current_camera: usize,
     pub current_camera_index: i32,
     pub present_parameter_fields: [u32; 13],
-    pub network: Network,
-    pub frame_queues: NetworkFrameQueues,
-    pub network_timing: NetworkTiming,
-    pub network_busy: i32,
-    pub network_connect_start_time: u32,
-    pub network_frame_packet: NetworkFramePacket,
-    pub network_message_vm: Option<Sprite>,
-    pub network_message_text: String,
-    pub network_message_vm_present: bool,
     pub loading_vms: [Sprite; 3],
     pub loading_vms_have_been_setup: i32,
     pub screen_effect_active: bool,
@@ -503,7 +438,6 @@ pub struct App {
     pub lag_denominator: f32,
     pub fps_performance_frequency: u32,
     pub frameskip_config: u8,
-    pub network_flags_dummy: i32,
     pub recording_fps_warning: i32,
     pub playback_fps_warning: i32,
     pub recording_fps_state: [i32; 4],
@@ -590,15 +524,6 @@ impl App {
             current_camera: 0,
             current_camera_index: 0,
             present_parameter_fields: [0; 13],
-            network: Network::new(),
-            frame_queues: NetworkFrameQueues::new(),
-            network_timing: NetworkTiming::default(),
-            network_busy: 0,
-            network_connect_start_time: 0,
-            network_frame_packet: NetworkFramePacket::default(),
-            network_message_vm: None,
-            network_message_text: String::new(),
-            network_message_vm_present: false,
             loading_vms: std::array::from_fn(|_| Sprite::default()),
             loading_vms_have_been_setup: 0,
             screen_effect_active: false,
@@ -631,7 +556,6 @@ impl App {
             lag_denominator: 0.0,
             fps_performance_frequency: 0,
             frameskip_config: 0,
-            network_flags_dummy: 0,
             recording_fps_warning: 0,
             playback_fps_warning: 0,
             recording_fps_state: [0; 4],
@@ -749,57 +673,11 @@ impl App {
         if self.running_subthread_handle { 0 } else { -1 }
     }
 
-    /// `SupervisorNetworkMarkActive`.
-    pub fn network_mark_active(&mut self) {
-        self.network.active = 1;
-    }
-
-    /// `SupervisorNetworkMarkInactive`.
-    pub fn network_mark_inactive(&mut self) {
-        self.network.active = 0;
-    }
-
     /// `ResetSupervisorServiceChannels`: sample all three input records.
     pub fn reset_supervisor_service_channels(&mut self, host: &mut dyn SupervisorHost) {
         for side in 0..INPUT_STATE_COUNT {
             host.sample_service_input(side);
         }
-    }
-
-    pub fn insert_received_frame(&mut self, side: i32, frame: i32, input: u16, seed: i16) {
-        self.frame_queues
-            .insert_received_frame(side, frame, input, seed);
-    }
-
-    pub fn insert_predicted_frame(&mut self, side: i32, frame: i32, seed: i16) {
-        self.frame_queues.insert_predicted_frame(side, frame, seed);
-    }
-
-    pub fn pop_frame(&mut self, side: i32, replay_input: u16, seed: &mut u16, predicted: &mut u32) -> u16 {
-        self.frame_queues
-            .pop_frame(side, replay_input, seed, predicted)
-    }
-
-    pub fn are_frame_queues_synchronized(&self, side: i32) -> bool {
-        self.frame_queues.are_frame_queues_synchronized(side)
-    }
-
-    /// `ResetTitleMode4Supervisor`: clear timing/queues, insert the two
-    /// `-9999` sentinels with the replay RNG seed, mark the network state
-    /// active and clear `connectionState`.
-    pub fn reset_title_mode4_supervisor(&mut self, now: u32, seed: u16) {
-        self.network_timing.frame_counter = 0;
-        self.network_timing.confirmed_frame = 0;
-        self.network_timing.frame_mode = 0;
-        self.network_timing.frame_start_time = now;
-        self.network_timing.last_frame_time = now;
-        self.network_timing.connection_time = now;
-        self.network_busy = 0;
-        self.frame_queues = NetworkFrameQueues::new();
-        self.insert_received_frame(0, -9999, 0, seed as i16);
-        self.insert_received_frame(1, -9999, 0, seed as i16);
-        self.network_mark_active();
-        self.network.connection_state = 0;
     }
 
     /// `SupervisorCameraTan`.
@@ -1552,16 +1430,9 @@ impl App {
         1
     }
 
-    /// `SupervisorDrawFps`: calculate FPS then draw the network message VM
-    /// when the shared `networkBusy`/`drawFpsVm` slot is nonzero.
+    /// `SupervisorDrawFps`: calculate and optionally display FPS.
     pub fn draw_fps(&mut self, host: &mut dyn SupervisorHost) -> i32 {
         self.calculate_fps(1, host);
-        if self.network_busy != 0 {
-            self.configure_gameplay_viewport(2, host);
-            if let Some(vm) = &self.network_message_vm {
-                host.draw_network_vm(vm);
-            }
-        }
         1
     }
 
@@ -1950,11 +1821,6 @@ impl App {
             self.startup_error(host);
             return;
         }
-        let mut vm = Sprite::default();
-        host.set_network_vm_sprite(&mut vm, 31);
-        vm.pos = Float3::new(320.0, 240.0, 0.0);
-        self.network_message_vm = Some(vm);
-        self.network_message_vm_present = true;
         if host.register_ascii_manager_startup() != 0 {
             if self.subthread_close_request_active != 0 {
                 return;
@@ -2076,8 +1942,6 @@ impl App {
         self.thread_close(host);
         self.version_data = None;
         host.release_game_side_runtimes();
-        self.network_message_vm = None;
-        self.network_message_vm_present = false;
         host.release_vertex_buffer();
         host.release_anm(0);
         host.release_anm(2);
@@ -2104,37 +1968,15 @@ impl App {
         0
     }
 
-    /// `App::OnUpdate`: network service polling, frame reset, loading
-    /// VMs, state-transition table, version cadence and effect counter.
+    /// `App::OnUpdate`: frame reset, loading VMs, state-transition table,
+    /// version cadence and effect counter.
     #[allow(clippy::collapsible_match)]
     pub fn on_update(
         &mut self,
         host: &mut dyn SupervisorHost,
         rng: &mut Rng,
     ) -> i32 {
-        self.network_busy = 0;
-        if self.network.active == 0 {
-            self.reset_supervisor_service_channels(host);
-        } else if !self.subthread_is_running() {
-            loop {
-                match self.update_net_play(host, rng) {
-                    NETWORK_SERVICE_RETRY_FRAME => {}
-                    NETWORK_SERVICE_WAIT => return 3,
-                    NETWORK_SERVICE_RESET => {
-                        self.network.reset_session();
-                        self.network_mark_inactive();
-                        self.network.connection_state = 0;
-                        self.cur_state = 1;
-                        break;
-                    }
-                    NETWORK_SERVICE_STOP => {
-                        self.network.reset_session();
-                        return 4;
-                    }
-                    _ => break,
-                }
-            }
-        }
+        self.reset_supervisor_service_channels(host);
         if (self.flags_low_byte() >> 7 & 1) != 0 && !self.subthread_is_running() {
             return 4;
         }
@@ -2327,7 +2169,6 @@ pub fn apply_mapping_to_replay_input(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::network::NetworkEvent;
 
     #[derive(Default)]
     struct MockHost {
@@ -2364,10 +2205,6 @@ mod tests {
         playing_vms: Vec<Sprite>,
         draw_calls: Vec<String>,
         loading_vm_draws: usize,
-        network_vm_draws: usize,
-        applied_inputs: Vec<(usize, u16)>,
-        controller_inputs: [u16; 3],
-        replay_current: [u16; 3],
         now_values: Vec<u32>,
         now_index: usize,
         d3d_create: bool,
@@ -2423,7 +2260,6 @@ mod tests {
         etama_preloaded: usize,
         front_preloaded: usize,
         volume_set: Option<(i8, i8, i32)>,
-        network_message_vm_sprite: Option<usize>,
         middleware_names: Vec<String>,
         surface_loads: Vec<(usize, String)>,
         midi_play_file_calls: Vec<i32>,
@@ -2641,12 +2477,6 @@ mod tests {
         fn draw_loading_vm(&mut self, _index: usize, _vm: &Sprite) {
             self.loading_vm_draws += 1;
         }
-        fn draw_network_vm(&mut self, _vm: &Sprite) {
-            self.network_vm_draws += 1;
-        }
-        fn set_network_vm_sprite(&mut self, _vm: &mut Sprite, sprite: usize) {
-            self.network_message_vm_sprite = Some(sprite);
-        }
         fn ascii_set_scale(&mut self, x: f32, y: f32) {
             self.ascii_scale.push((x, y));
         }
@@ -2745,23 +2575,7 @@ mod tests {
         }
         fn release_subsystem_c(&mut self) {
             self.release_subsystem += 1;
-        }
-        fn draw_network_message(&mut self, text: &str) {
-            self.draw_calls.push(format!("network_message:{text}"));
-        }
-        fn apply_network_input(&mut self, side: usize, input: u16) {
-            self.applied_inputs.push((side, input));
-            if let Some(slot) = self.replay_current.get_mut(side) {
-                *slot = input;
-            }
-        }
-        fn controller_input(&mut self, side: usize) -> u16 {
-            self.controller_inputs.get(side).copied().unwrap_or(0)
-        }
-        fn replay_current_input(&mut self, side: usize) -> u16 {
-            self.replay_current.get(side).copied().unwrap_or(0)
-        }
-        fn sample_service_input(&mut self, _side: usize) {
+        }        fn sample_service_input(&mut self, _side: usize) {
             self.draw_calls.push("sample".into());
         }
         fn load_surface(&mut self, slot: usize, name: &str) {
@@ -3460,11 +3274,6 @@ mod tests {
         assert!(sup.dummy_midi_timer_present);
         assert_eq!(host.dummy_timer_started, 1);
         assert_eq!(host.side_chars, (0, 1));
-        assert_eq!(host.network_message_vm_sprite, Some(31));
-        assert_eq!(
-            sup.network_message_vm.as_ref().map(|vm| vm.pos),
-            Some(Float3::new(320.0, 240.0, 0.0))
-        );
         assert_eq!(host.ascii_initialized, 1);
         assert_eq!(host.etama_preloaded, 1);
         assert_eq!(host.front_preloaded, 1);
@@ -3607,12 +3416,11 @@ mod tests {
     }
 
     #[test]
-    fn network_service_update_flow_handshake_frames_sync_and_stop() {
-        // Inactive state: OnUpdate samples service inputs, resets frame state,
+    fn on_update_local_frame_reset_and_sampling() {
+        // Local OnUpdate samples service inputs, resets frame state,
         // clears shakes and runs scripts.
         let mut sup = App::new();
         init_config(&mut sup);
-        sup.network.active = 0;
         sup.cameras[0].screen_shake_offset = [4.0, 5.0];
         let mut host = MockHost::new();
         let mut rng = Rng::new(7);
@@ -3629,191 +3437,6 @@ mod tests {
         sup.loading_vms_have_been_setup = 0;
         assert_eq!(sup.on_update(&mut host, &mut rng), 1);
         assert_eq!(sup.calc_count, 3999);
-
-        // Unit-local handshake/frame packet path with pre-connected peer.
-        let mut sup = App::new();
-        init_config(&mut sup);
-        sup.reset_title_mode4_supervisor(100, 0x1234);
-        sup.network.connection_state = NETWORK_SESSION_PEER_READY;
-        sup.network.local_side = 0;
-        sup.network.sync_rate = 30;
-        sup.network.peer_ids = [10, 20];
-        sup.network_timing.frame_start_time = 100;
-        let mut host = MockHost::new();
-        host.time = 100;
-        host.controller_inputs = [0x55, 0x66, 0];
-        let mut rng = Rng::new(0x77);
-        // First call queues handshake (packet_ready=0 -> RETRY_FRAME).
-        assert_eq!(sup.update_net_play(&mut host, &mut rng), NETWORK_SERVICE_RETRY_FRAME);
-        assert_eq!(sup.network.initial_frames_queued, 1);
-        assert_eq!(sup.network.packet_ready, 0);
-        assert_eq!(sup.network_timing.frame_mode, NETWORK_FRAME_PREPARING);
-        // The prefill appends -9998 behind the -9999 sentinel heads.
-        assert_eq!(sup.frame_queues.frame_entries[0].frame, -9999);
-        assert_eq!(sup.frame_queues.frame_entries[1].frame, -9998);
-        assert_eq!(sup.frame_queues.frame_entries[10].frame, -9999);
-        assert_eq!(sup.frame_queues.frame_entries[11].frame, -9998);
-        // Handshake packet was sent when peer id present.
-        assert_eq!(sup.network.sent_packets.len(), 1);
-        let hs = NetworkHandshakePacket::from_bytes(
-            sup.network.sent_packets[0].as_slice().try_into().unwrap(),
-        );
-        assert_eq!(hs.packet_type, 2);
-        assert_eq!(hs.side, 0);
-        assert_eq!(hs.sync_rate, 30);
-        // packet_ready=1 next time -> sends the first input frame and inserts it.
-        sup.network.packet_ready = 1;
-        sup.network.initial_frames_queued = 1;
-        host.time = 100;
-        let result = sup.update_net_play(&mut host, &mut rng);
-        // Sentinel heads on both sides match, so the service is synchronized and
-        // publishes the popped sentinel inputs in the same call.
-        assert_eq!(result, NETWORK_SERVICE_FRAME_READY);
-        assert_eq!(sup.network_timing.frame_mode, NETWORK_FRAME_PREPARING);
-        assert_eq!(sup.network.sent_packets.len(), 2);
-        let frame = NetworkFramePacket::from_bytes(
-            sup.network.sent_packets[1].as_slice().try_into().unwrap(),
-        );
-        assert_eq!(frame.packet_type, 0);
-        assert_eq!(frame.side, 0);
-        assert_eq!(frame.frame, 2);
-        assert_eq!(frame.input, 0x55);
-        assert_eq!(
-            frame.checksum,
-            frame.input.wrapping_add(frame.seed).wrapping_add(frame.frame as u16)
-        );
-        assert_eq!(sup.network_timing.frame_counter, 1);
-        assert_eq!(sup.network_timing.frame_start_time, 100);
-        assert_eq!(sup.network_timing.confirmed_frame, 1);
-        assert_eq!(host.applied_inputs, vec![(0, 0), (1, 0), (2, 0)]);
-        assert_eq!(sup.lock_counts[4], 0);
-
-        // Prediction branch for syncRate 30 at frameCounter 1 inserts predicted
-        // frames for local/opponent sides and does not send a packet.
-        sup.frame_queues = NetworkFrameQueues::new();
-        sup.insert_received_frame(0, 5, 0x11, 1);
-        sup.insert_received_frame(1, 5, 0x22, 2);
-        sup.network_timing.frame_mode = NETWORK_FRAME_PREPARING;
-        sup.network_timing.frame_counter = 1;
-        let sent_before = sup.network.sent_packets.len();
-        host.applied_inputs.clear();
-        let result = sup.update_net_play(&mut host, &mut rng);
-        assert_eq!(result, NETWORK_SERVICE_FRAME_READY);
-        assert_eq!(sup.network.sent_packets.len(), sent_before);
-        assert_eq!(sup.network_timing.frame_counter, 2);
-        // Prediction inserted frame 1 at the heads, so PopFrame published
-        // replay-current inputs 0 instead of the queued 0x11/0x22, then shifted
-        // the original frame-5 entries back to the heads.
-        assert_eq!(host.applied_inputs, vec![(0, 0), (1, 0), (2, 0)]);
-        assert_eq!(sup.frame_queues.frame_entries[0].frame, 5);
-        assert_eq!(sup.frame_queues.frame_entries[10].frame, 5);
-
-        // Full ready path with syncRate 60, frameCounter 4 -> 5 and matching
-        // heads; PopFrame publishes inputs 0x11/0x22 and their OR.
-        sup.frame_queues = NetworkFrameQueues::new();
-        sup.insert_received_frame(0, 5, 0x11, 1);
-        sup.insert_received_frame(1, 5, 0x22, 2);
-        sup.network.sync_rate = 60;
-        sup.network_timing.frame_mode = NETWORK_FRAME_PREPARING;
-        sup.network_timing.frame_counter = 4;
-        sup.network.initial_frames_queued = 1;
-        sup.network.packet_ready = 1;
-        host.time = 100;
-        host.applied_inputs.clear();
-        let result = sup.update_net_play(&mut host, &mut rng);
-        assert_eq!(result, NETWORK_SERVICE_FRAME_READY);
-        assert_eq!(
-            host.applied_inputs,
-            vec![(0, 0x11), (1, 0x22), (2, 0x33)]
-        );
-        assert_eq!(sup.network_timing.confirmed_frame, 5);
-        assert_eq!(sup.network_timing.frame_mode, NETWORK_FRAME_PREPARING);
-        assert_eq!(sup.lock_counts[4], 0);
-
-        // Wait expansion: elapsed <=20s returns RETRY; >20s <=60s returns WAIT
-        // and draws disconnected message; >60s returns RESET.
-        let mut sup = App::new();
-        init_config(&mut sup);
-        sup.network.active = 1;
-        sup.network.connection_state = NETWORK_SESSION_PEER_READY;
-        sup.network.local_side = 0;
-        sup.network.peer_ids = [1, 2];
-        sup.network.sync_rate = 60;
-        sup.network_timing.frame_mode = NETWORK_FRAME_PREPARING;
-        sup.network_timing.frame_start_time = 1000;
-        sup.network.initial_frames_queued = 1;
-        sup.network.packet_ready = 1;
-        sup.frame_queues = NetworkFrameQueues::new();
-        // Side 0 has head 1, side 1 has head 2 -> not synchronized.
-        sup.insert_received_frame(0, 1, 1, 1);
-        sup.insert_received_frame(1, 2, 2, 2);
-        let mut host = MockHost::new();
-        host.time = 1000;
-        let mut rng = Rng::new(1);
-        // frameMode preparing, frameCounter 0 => prepare branch; packet_ready=1.
-        // After own insert frame=0, side0 gets frame 0? Actually frame_counter++ ->1 -> packet frame 0.
-        // Side1 head 2, side0 head 0 -> mismatch; elapsed 0 <=20s => retry.
-        assert_eq!(sup.update_net_play(&mut host, &mut rng), NETWORK_SERVICE_RETRY_FRAME);
-        // Now time 30s later, frameMode awaiting_packet, queues still mismatched.
-        host.time = 31_000;
-        let res = sup.update_net_play(&mut host, &mut rng);
-        assert_eq!(res, NETWORK_SERVICE_WAIT);
-        assert!(sup.network_busy == 1);
-        assert_eq!(sup.network_message_text, NETWORK_DISCONNECTED_MESSAGE);
-        assert!(host.draw_calls.iter().any(|c| c.contains(NETWORK_DISCONNECTED_MESSAGE)));
-        // >60s returns RESET, but controller input(2)&2 override also returns RESET.
-        host.time = 70_000;
-        assert_eq!(sup.update_net_play(&mut host, &mut rng), NETWORK_SERVICE_RESET);
-        // Controller reset override from WAIT.
-        host.time = 31_000;
-        host.controller_inputs[2] = 2;
-        assert_eq!(sup.update_net_play(&mut host, &mut rng), NETWORK_SERVICE_RESET);
-        // Close flag & no subthread returns STOP from state return.
-        host.controller_inputs[2] = 0;
-        sup.flags |= 0x80;
-        sup.network_timing.frame_start_time = 1000;
-        host.time = 31_000;
-        assert_eq!(sup.update_net_play(&mut host, &mut rng), NETWORK_SERVICE_STOP);
-
-        // Session idle host path sleeps 100ms, draws waiting and sets HOST_WAIT;
-        // then no remote peer -> WAIT.
-        let mut sup = App::new();
-        init_config(&mut sup);
-        sup.network.active = 1;
-        sup.network.join_mode = 0;
-        sup.network.connection_state = NETWORK_SESSION_IDLE;
-        let mut host = MockHost::new();
-        host.now_values = vec![5000, 5000, 5000, 5000, 5000];
-        let mut rng = Rng::new(1);
-        assert_eq!(sup.update_net_play(&mut host, &mut rng), NETWORK_SERVICE_WAIT);
-        assert_eq!(host.sleep_calls, vec![100]);
-        assert_eq!(sup.network.connection_state, NETWORK_SESSION_HOST_WAIT);
-        assert_eq!(sup.network_message_text, NETWORK_WAITING_MESSAGE);
-        // Searching join path: local side set 1, connect called, searching message.
-        let mut sup = App::new();
-        init_config(&mut sup);
-        sup.network.active = 1;
-        sup.network.join_mode = 1;
-        sup.network.connection_state = NETWORK_SESSION_IDLE;
-        let mut host = MockHost::new();
-        host.now_values = vec![100, 100, 100];
-        let mut rng = Rng::new(1);
-        assert_eq!(sup.update_net_play(&mut host, &mut rng), NETWORK_SERVICE_WAIT);
-        assert_eq!(sup.network.local_side, 1);
-        assert_eq!(sup.network.connection_state, NETWORK_SESSION_SEARCHING);
-        assert_eq!(sup.network_message_text, NETWORK_SEARCHING_MESSAGE);
-        assert_eq!(sup.network_busy, 1);
-        // ResetTitleMode4 state.
-        let mut sup = App::new();
-        sup.network_timing.frame_counter = 5;
-        sup.reset_title_mode4_supervisor(42, 0xBEEF);
-        assert_eq!(sup.network.active, 1);
-        assert_eq!(sup.network.connection_state, 0);
-        assert_eq!(sup.network_timing.frame_counter, 0);
-        assert_eq!(sup.network_timing.frame_start_time, 42);
-        assert_eq!(sup.frame_queues.frame_entries[0].frame, -9999);
-        assert_eq!(sup.frame_queues.frame_entries[10].frame, -9999);
-        assert_eq!(sup.frame_queues.frame_entries[0].seed, 0xBEEFu16 as i16);
     }
 
     #[test]
@@ -3823,7 +3446,6 @@ mod tests {
         // Normal title re-entry transitions.
         let mut sup = App::new();
         init_config(&mut sup);
-        sup.network.active = 0;
         sup.cur_state = SUPERVISOR_STATE_INIT;
         sup.wanted_state = SUPERVISOR_STATE_INIT;
         assert_eq!(sup.on_update(&mut host, &mut rng), 1);
@@ -3877,7 +3499,6 @@ mod tests {
         for (from, sets_value) in cases {
             let mut sup = App::new();
             init_config(&mut sup);
-            sup.network.active = 0;
             sup.cur_state = from;
             sup.wanted_state = SUPERVISOR_STATE_GAME_MANAGER;
             let before = host.setup_registrations;
@@ -3891,7 +3512,6 @@ mod tests {
         // GAME_MANAGER with cur MAIN_MENU cuts chain -> title.
         sup = App::new();
         init_config(&mut sup);
-        sup.network.active = 0;
         sup.cur_state = SUPERVISOR_STATE_MAIN_MENU;
         sup.wanted_state = SUPERVISOR_STATE_GAME_MANAGER;
         host.title_registrations.clear();
@@ -3900,7 +3520,6 @@ mod tests {
         // GAME_MANAGER with cur MAIN_MENU_RELOAD cuts and registers title 1.
         sup = App::new();
         init_config(&mut sup);
-        sup.network.active = 0;
         sup.cur_state = SUPERVISOR_STATE_MAIN_MENU_RELOAD;
         sup.wanted_state = SUPERVISOR_STATE_GAME_MANAGER;
         host.title_registrations.clear();
@@ -3910,7 +3529,6 @@ mod tests {
         // GAME_TO_MAIN_MENU_RELOAD -> MAIN_MENU + title mode 1.
         sup = App::new();
         init_config(&mut sup);
-        sup.network.active = 0;
         sup.cur_state = SUPERVISOR_STATE_GAME_TO_MAIN_MENU_RELOAD;
         sup.wanted_state = SUPERVISOR_STATE_GAME_MANAGER;
         host.title_registrations.clear();
@@ -3920,7 +3538,6 @@ mod tests {
         // GAME_MANAGER ending cur ending registers ending.
         sup = App::new();
         init_config(&mut sup);
-        sup.network.active = 0;
         sup.cur_state = SUPERVISOR_STATE_ENDING;
         sup.wanted_state = SUPERVISOR_STATE_GAME_MANAGER;
         let endings = host.ending_registrations;
@@ -3929,7 +3546,6 @@ mod tests {
         // ENDING wanted with cur MAIN_MENU -> title.
         sup = App::new();
         init_config(&mut sup);
-        sup.network.active = 0;
         sup.cur_state = SUPERVISOR_STATE_MAIN_MENU;
         sup.wanted_state = SUPERVISOR_STATE_ENDING;
         host.title_registrations.clear();
@@ -3938,13 +3554,11 @@ mod tests {
         // ENDING wanted with cur EXIT ->4; MAIN_MENU_RELOAD -> title 1.
         sup = App::new();
         init_config(&mut sup);
-        sup.network.active = 0;
         sup.cur_state = SUPERVISOR_STATE_EXIT;
         sup.wanted_state = SUPERVISOR_STATE_ENDING;
         assert_eq!(sup.on_update(&mut host, &mut rng), 4);
         sup = App::new();
         init_config(&mut sup);
-        sup.network.active = 0;
         sup.cur_state = SUPERVISOR_STATE_MAIN_MENU_RELOAD;
         sup.wanted_state = SUPERVISOR_STATE_ENDING;
         host.title_registrations.clear();
@@ -3954,7 +3568,6 @@ mod tests {
         // Service preloaded failure -> 4.
         let mut sup = App::new();
         init_config(&mut sup);
-        sup.network.active = 0;
         host.service_preloaded = 1;
         assert_eq!(sup.on_update(&mut host, &mut rng), 4);
         host.service_preloaded = 0;
@@ -3973,14 +3586,12 @@ mod tests {
         // Screen effect counter decrements and calls host.
         let mut sup = App::new();
         init_config(&mut sup);
-        sup.network.active = 0;
         sup.screen_effect_counter = 2;
         assert_eq!(sup.on_update(&mut host, &mut rng), 1);
         assert_eq!(sup.screen_effect_counter, 1);
         // Title registration failure ->4.
         let mut sup = App::new();
         init_config(&mut sup);
-        sup.network.active = 0;
         sup.cur_state = SUPERVISOR_STATE_MAIN_MENU;
         sup.wanted_state = SUPERVISOR_STATE_INIT;
         host.title_fail = true;
@@ -3989,21 +3600,9 @@ mod tests {
         // Version mismatch at cadence ->4.
         let mut sup = App::new();
         init_config(&mut sup);
-        sup.network.active = 0;
         sup.calc_count = 3998;
         sup.version_data = Some(b"0150a 1 2\n".to_vec());
         assert_eq!(sup.on_update(&mut host, &mut rng), 4);
-        // Network active + subthread waits returns 3; service preloaded etc.
-        let mut sup = App::new();
-        init_config(&mut sup);
-        sup.network.active = 1;
-        sup.running_subthread_handle = false;
-        sup.network.connection_state = NETWORK_SESSION_HOST_WAIT;
-        sup.network.peer_ids = [1, 0]; // remote 0 => wait
-        sup.network.join_mode = 0;
-        let mut host = MockHost::new();
-        host.now_values = vec![0, 0, 0, 0, 0, 0];
-        assert_eq!(sup.on_update(&mut host, &mut rng), 3);
     }
 
     #[test]
@@ -4048,15 +3647,7 @@ mod tests {
         sup.loading_vms_have_been_setup = 65;
         assert_eq!(sup.draw_main(&mut host), 1);
         assert_eq!(sup.loading_vms_have_been_setup, 5);
-        // DrawFps draws network VM when network_busy/drawFpsVm nonzero.
-        sup.network_busy = 1;
-        sup.network_message_vm = Some(Sprite::default());
         assert_eq!(sup.draw_fps(&mut host), 1);
-        assert_eq!(host.network_vm_draws, 1);
-        assert_eq!(host.d3d_viewports.last(), Some(&Viewport::new(0, 0, 640, 480)));
-        sup.network_busy = 0;
-        assert_eq!(sup.draw_fps(&mut host), 1);
-        assert_eq!(host.network_vm_draws, 1);
 
         // Direct startup error-path tests.
         struct FailHost {
@@ -4093,7 +3684,6 @@ mod tests {
             }
             fn start_dummy_midi_timer(&mut self) {}
             fn sound_init_buffers(&mut self) {}
-            fn set_network_vm_sprite(&mut self, _vm: &mut Sprite, _s: usize) {}
             fn initialize_score_data_startup(&mut self) {}
             fn sound_bgm_base_offset(&mut self) -> u32 {
                 0
@@ -4135,12 +3725,10 @@ mod tests {
         sup.config.music_mode = 2;
         sup.midi_output_present = true;
         sup.version_data = Some(vec![1]);
-        sup.network_message_vm = Some(Sprite::default());
         sup.dummy_midi_timer_present = true;
         let mut host = MockHost::new();
         assert_eq!(sup.deleted_callback(&mut host), 0);
         assert!(sup.version_data.is_none());
-        assert!(sup.network_message_vm.is_none());
         assert_eq!(host.midi_play_file_calls, vec![30]);
         assert_eq!(host.release_text_buffers, 1);
         assert_eq!(host.release_archive, 1);
@@ -4165,16 +3753,7 @@ mod tests {
     }
 
     #[test]
-    fn network_message_thunk_and_controller_mapping_conversion() {
-        let mut state = Network::new();
-        let mut host = crate::core::network::NetworkHost::default();
-        state.local_side = 0;
-        let event = NetworkEvent::CreatePlayer {
-            dpnid: 77,
-            local: true,
-        };
-        assert_eq!(network_message_handler(&mut state, &mut host, &event), 0);
-        assert_eq!(state.peer_ids[0], 77);
+    fn controller_mapping_conversion() {
         let mut cfg = GameConfig::initialize();
         cfg.bindings[0].words[0] = 123;
         let bset = controller_binding_set(&cfg);
@@ -4189,7 +3768,3 @@ mod tests {
         assert_eq!(sup.load_music(999, &mut MockHost::new()), 1);
     }
 }
-
-#[path = "app_network.rs"]
-mod app_network;
-pub use app_network::network_message_handler;

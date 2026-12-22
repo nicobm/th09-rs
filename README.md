@@ -4,7 +4,7 @@ Pure-Rust Wayland/Vulkan translation of 東方花映塚　～ Phantasmagoria of 
 
 Pure safe Rust 2024 translation of **東方花映塚　～ Phantasmagoria of Flower View.** (v1.50a) for 64-bit Linux, built on the same architecture as [th06-rs](https://github.com/nicobm/th06-rs), [th07-rs](https://github.com/nicobm/th07-rs), and [th08-rs](https://github.com/nicobm/th08-rs). Primary reference: [N0zoM1z0/th09](https://github.com/N0zoM1z0/th09); cross-check: [Cirno-Labs/th09](https://github.com/Cirno-Labs/th09).
 
-**Status:** title/menus, options, music room, replay browser, result screens, and a playable first-stage vertical slice work with real assets. Stage progression/endings, replay recording/playback, and netplay are still pending. The repository is `th09-rs`; the Cargo package and binary are `th09`.
+**Status:** title/menus, options, music room, replay browser, result screens, and a playable first-stage vertical slice work with real assets. Stage progression/endings and replay recording/playback remain in progress; network play is intentionally not included (local-only build). The repository is `th09-rs`; the Cargo package and binary are `th09`.
 
 ## Install
 
@@ -64,11 +64,11 @@ function snapshot and the Rust module ledger.
 | Measure | Functions | Authored C++ bytes |
 | :--- | ---: | ---: |
 | C++ reference authored functions exact | 1036 / 1036 (100.00%) | 290,096 / 290,096 (100.00%) |
-| Rust implementation present (verified + ported + partial) | 1036 / 1036 (100.00%) | 290,096 / 290,096 (100.00%) |
-| Rust verified by module tests | 1036 / 1036 (100.00%) | 290,096 / 290,096 (100.00%) |
+| Rust implementation present (verified + ported + partial) | 1022 / 1036 (98.65%) | 286,675 / 290,096 (98.82%) |
+| Rust verified by module tests | 1022 / 1036 (98.65%) | 286,675 / 290,096 (98.82%) |
 | Rust ported (not unit-verified per module) | 0 / 1036 (0.00%) | 0 / 290,096 (0.00%) |
 | Rust partial / approximate | 0 / 1036 (0.00%) | 0 / 290,096 (0.00%) |
-| Excluded (debug-only C++ code) | 0 / 1036 (0.00%) | 0 / 290,096 (0.00%) |
+| Excluded (debug-only C++ code) | 14 / 1036 (1.35%) | 3,421 / 290,096 (1.18%) |
 <!-- PORT-LEDGER:END -->
 
 ## Verification Ledger
@@ -81,7 +81,7 @@ required runtime scenario rows and repository guardrails.
 <!-- VERIFY-LEDGER:START -->
 | Metric | Covered | Required | Coverage |
 | :--- | ---: | ---: | ---: |
-| Golden format / pipeline checks | 81 | 81 | 100.00% |
+| Golden format / pipeline checks | 76 | 76 | 100.00% |
 | Headless scenarios | 39 | 39 | 100.00% |
 | Live-asset scenarios | 8 | 8 | 100.00% |
 | All required scenarios | 47 | 47 | 100.00% |

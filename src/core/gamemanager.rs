@@ -336,7 +336,6 @@ impl GameManager {
         &mut self,
         rng: &mut Rng,
         score: &mut ScoreData,
-        network_active: bool,
     ) {
         if self.is_game_mode0() || self.is_game_mode1() {
             let entries = usize::try_from(self.sides[0].character_id)
@@ -471,7 +470,7 @@ impl GameManager {
                         .copied()
                         .unwrap_or(0)
                         != 0;
-                    if unlocked || network_active {
+                    if unlocked {
                         available_count += 1;
                     }
                 }
@@ -489,7 +488,7 @@ impl GameManager {
                         .copied()
                         .unwrap_or(0)
                         != 0;
-                    if unlocked || network_active {
+                    if unlocked {
                         if visible_index == selected_visible {
                             character = candidate_character;
                             break 'search;
@@ -1097,7 +1096,7 @@ mod tests {
         let mut score = ScoreData::default();
         let mut rng = Rng::new(1);
         // seed 1 -> roll 119 < weight 128 of the first candidate entry (char 5)
-        gm.select_opponent_configuration(&mut rng, &mut score, false);
+        gm.select_opponent_configuration(&mut rng, &mut score);
         assert_eq!(gm.sides[1].character_id, 5);
         assert_eq!(gm.value_f4, 4);
         assert_eq!(gm.selected_entry.character04, 5);
@@ -1116,7 +1115,7 @@ mod tests {
         gm2.runtime_values[0] = 9;
         gm2.sides[0].runtime.value00 = 1.0;
         let mut rng = Rng::new(2);
-        gm2.select_opponent_configuration(&mut rng, &mut score, false);
+        gm2.select_opponent_configuration(&mut rng, &mut score);
         assert_eq!(gm2.sides[1].character_id, 7);
         assert_eq!(gm2.value_f4, 6);
         assert_eq!(gm2.sides[1].selected_parameter, 5);
@@ -1130,7 +1129,7 @@ mod tests {
         gm3.sides[0].runtime.value00 = 1.0;
         gm3.runtime_values[0] = 2;
         let mut rng = Rng::new(1);
-        gm3.select_opponent_configuration(&mut rng, &mut score, false);
+        gm3.select_opponent_configuration(&mut rng, &mut score);
         assert_eq!(gm3.sides[1].character_id, 7);
         assert_eq!(gm3.sides[1].selected_parameter, 5);
     }
@@ -1145,7 +1144,7 @@ mod tests {
         gm.sides[0].character_id = 1;
         gm.sides[0].runtime.value00 = 1.0;
         let mut rng = Rng::new(42);
-        gm.select_opponent_configuration(&mut rng, &mut score, false);
+        gm.select_opponent_configuration(&mut rng, &mut score);
         assert!([5, 7].contains(&gm.sides[1].character_id));
         assert_eq!(gm.sides[1].selected_parameter, 5);
 
@@ -1154,7 +1153,7 @@ mod tests {
         gm.game_mode = 2;
         gm.difficulty = 2;
         gm.selected_stage = 13;
-        gm.select_opponent_configuration(&mut rng, &mut score, false);
+        gm.select_opponent_configuration(&mut rng, &mut score);
         assert_eq!(gm.stage_number, 9);
         assert_eq!(gm.sides[0].selected_parameter, 50);
         assert_eq!(gm.sides[1].selected_parameter, 50);
@@ -1169,7 +1168,7 @@ mod tests {
         gm.sides[0].character_id = 2;
         gm.sides[1].character_id = 3;
         let mut rng = Rng::new(1); // next_u32 % 2 == 1 -> side1 char 3
-        gm.select_opponent_configuration(&mut rng, &mut score, false);
+        gm.select_opponent_configuration(&mut rng, &mut score);
         assert_eq!(gm.selected_entry.character04, 3);
         assert_eq!(gm.value_f4, 2);
         assert_eq!(gm.sides[0].selected_parameter, 10);
@@ -1182,19 +1181,11 @@ mod tests {
         score.play_stats.character_unlocked[0] = [0; 16];
         score.play_stats.character_unlocked[0][3] = 1;
         let mut rng = Rng::new(7);
-        gm.select_opponent_configuration(&mut rng, &mut score, false);
+        gm.select_opponent_configuration(&mut rng, &mut score);
         assert_eq!(gm.selected_entry.character04, 3);
         assert_eq!(gm.sides[0].selected_parameter, 0);
         assert_eq!(gm.value_f4, 2);
 
-        // Network active exposes all rows including locked ones.
-        let mut gm = GameManager::default();
-        gm.game_mode = 2;
-        gm.selected_stage = -2;
-        score.play_stats.character_unlocked[0] = [0; 16];
-        let mut rng = Rng::new(1);
-        gm.select_opponent_configuration(&mut rng, &mut score, true);
-        assert!(gm.selected_entry.character04 >= 0);
     }
 
     #[test]
