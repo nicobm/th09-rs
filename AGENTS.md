@@ -1,0 +1,81 @@
+# Agent instructions
+
+## Source of truth
+
+- C++ reference: [`N0zoM1z0/th09`](https://github.com/N0zoM1z0/th09) (primary,
+  v1.50a semantic reconstruction); [`Cirno-Labs/th09`](https://github.com/Cirno-Labs/th09)
+  is an independent cross-check oracle.
+- This repository is a pure-Rust Wayland/Vulkan port of 東方花映塚　～ Phantasmagoria of Flower View. (TH09 v1.50a).
+  Preserve its rules: Rust 2024, `#![forbid(unsafe_code)]`, `clippy::unwrap_used`
+  and `clippy::panic` denied, no SDL/X11, no C/C++ game libraries.
+- Compare behavior directly against the C++ reference. Do not invent or
+  "improve" game behavior. Preserve byte-exact formats and documented quirks.
+- Keep the existing architecture, naming and style (`formats -> core -> app`).
+  Keep `core` platform-free and put host/GPU/audio effects behind typed events.
+- Add or update tests for translated logic, formats, replay, ECL, RNG,
+  collisions and edge cases. Tests must use synthetic/data-independent fixtures
+  unless the user supplied real assets.
+
+## Workflow
+
+- Read this file and inspect neighboring code and docs before editing.
+- Compare the relevant C++ file/function with its Rust equivalent first.
+- Make focused changes consistent with local style and naming.
+- Avoid long visual-debug loops: use the C++ reference, logs and tests to
+  locate concrete differences; inspect captures only when verifying rendering/UI.
+- Run before committing:
+
+```bash
+cargo test
+cargo clippy --all-targets -- -D warnings
+cargo build --release
+cargo run --release --bin port-ledger -- --check
+```
+
+- If a local C++ reference checkout is available, also run:
+
+```bash
+cargo run --release --bin port-ledger -- --reference /path/to/N0zoM1z0/th09 --check
+```
+
+- Commit in English with a concise summary and technical description. Do not
+  push.
+
+## Translation ledger
+
+Ledger files:
+
+- `tools/port-ledger/ledger.tsv`: C++ module -> Rust target(s), status, notes.
+- `tools/port-ledger/cxx-authored.csv`: authored byte-exact C++ functions/bytes.
+- `tools/bin/port-ledger.rs`: Rust generator/validator.
+- `docs/TRANSLATION_LEDGER.md`: methodology + generated module table.
+- `README.md`: generated Translation Ledger summary section.
+
+Status values:
+
+- `verified`: implementation exists and at least one mapped Rust target has
+  tests (`#[test]` or `#[cfg(test)]`).
+- `ported`: implementation exists and is wired, without meeting `verified`.
+- `partial`: implementation exists with a known approximation, replacement or
+  incomplete fidelity detail; explain it in `notes`.
+- `excluded`: debug/test/non-runtime C++ code intentionally omitted; target is
+  `-`; explain it in `notes`.
+
+Whenever a translation, refactor, test or parity change happens:
+
+1. Update the matching row(s) in `tools/port-ledger/ledger.tsv`.
+2. If C++ coverage changed, refresh `tools/port-ledger/cxx-authored.csv` from
+   the reference ledgers (`config/matches.csv` joined with
+   `config/function-origins.csv` and `config/functions.csv`; authored exact
+   matches only).
+3. Regenerate docs with `cargo run --release --bin port-ledger -- --write`.
+4. Verify with `cargo run --release --bin port-ledger -- --check` (and
+   `--reference <cxx-dir>` when available).
+5. Never hand-edit generated blocks between `<!-- PORT-LEDGER:START/END -->` or
+   `<!-- TRANSLATION-LEDGER:START/END -->`.
+6. Do not inflate statuses. Coverage percentages measure translated C++ source
+   coverage, not proof of full behavioral correctness.
+
+A change is not finished until it compiles, `cargo test` and clippy pass,
+`port-ledger --check` passes, and the ledger reflects the real status of every
+module touched.

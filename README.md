@@ -44,6 +44,24 @@ No game data is included. Supply both archives from your Japanese v1.50a copy:
 - `winit` (Wayland-only) and `wgpu` (Vulkan only); `oxisound-pulse` native audio.
 - Pure-Rust archive, image, text, audio, and on-disk format codecs; no SDL, X11, or C/C++ libraries.
 
+## Translation Ledger
+
+The generated coverage and verification ledger is documented in
+[docs/TRANSLATION_LEDGER.md](docs/TRANSLATION_LEDGER.md). Percentages are
+computed by `cargo run --release --bin port-ledger` from the C++ authored
+function snapshot and the Rust module ledger.
+
+<!-- PORT-LEDGER:START -->
+| Measure | Functions | Authored C++ bytes |
+| :--- | ---: | ---: |
+| C++ reference authored functions exact | 1036 / 1036 (100.00%) | 290,096 / 290,096 (100.00%) |
+| Rust implementation present (verified + ported + partial) | 1036 / 1036 (100.00%) | 290,096 / 290,096 (100.00%) |
+| Rust verified by module tests | 628 / 1036 (60.62%) | 191,432 / 290,096 (65.99%) |
+| Rust ported (not unit-verified per module) | 31 / 1036 (2.99%) | 4,431 / 290,096 (1.53%) |
+| Rust partial / approximate | 377 / 1036 (36.39%) | 94,233 / 290,096 (32.48%) |
+| Excluded (debug-only C++ code) | 0 / 1036 (0.00%) | 0 / 290,096 (0.00%) |
+<!-- PORT-LEDGER:END -->
+
 ## Thanks
 
 - [N0zoM1z0/th09](https://github.com/N0zoM1z0/th09) for the C++ reconstruction and [Cirno-Labs/th09](https://github.com/Cirno-Labs/th09) for the independent cross-check.
