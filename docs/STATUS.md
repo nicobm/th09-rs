@@ -395,8 +395,15 @@ Milestone M0/M1/M2/M3 foundation — title menus/selection and a playable first-
       Regular faces (WenQuanYi / Droid) over Thin-default Noto VF.
 - [x] Verification ledger: `tools/bin/verify-ledger.rs`, `formats.tsv`,
       `scenarios.tsv`, `docs/VERIFICATION_LEDGER.md` and README section track
-      golden format/pipeline tests, headless scenarios, honest `-` live-asset
-      gaps and Rust-only/lint guardrails from real repository evidence.
+      golden format/pipeline tests, headless scenarios, live-asset scenarios
+      and Rust-only/lint guardrails from real repository evidence.
+- [x] Live-asset verification harness: `tools/verify_gameplay.rs` runs 8 named
+      real-asset cases — live binary title-fade/options-navigation/stage1
+      captures, plus real-archive dialogue, HUD/death result transition, demo
+      replay playback, all 14 ending scripts and live PulseAudio/BGM/SE
+      playback — with visual and state assertions. Verification ledger now
+      reports 28/28 formats, 38/38 headless, 8/8 live-asset and 46/46 all
+      scenarios (100.00% each), 3/3 guardrails.
 - [x] 247 unit tests + 5 port-ledger + 5 verify-ledger + 12 CLI integration
       tests = 269 passing; clippy clean.
 - [x] Pure-Rust dependency audit: replaced `chrono` with `src/datetime.rs`

@@ -420,6 +420,7 @@ impl Audio {
         v.gain = [g * db_gain(-pan.max(0)), g * db_gain(pan.min(0))];
         v.pos = 0.0;
         v.playing = v.wave.is_some();
+        log::trace!("se idx {id} pan {pan} vol {vol} playing={}", v.playing);
     }
 
     /// Play the WAV track whose basename matches `wav_name` (e.g. `th09_01.wav`).

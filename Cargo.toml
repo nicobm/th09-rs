@@ -25,6 +25,10 @@ path = "tools/bin/verify-ledger.rs"
 name = "inspect_assets"
 path = "tools/inspect_assets.rs"
 
+[[example]]
+name = "verify_gameplay"
+path = "tools/verify_gameplay.rs"
+
 [[test]]
 name = "cli"
 path = "tools/cli.rs"

@@ -42,6 +42,7 @@ cargo clippy --all-targets -- -D warnings
 cargo build --release
 cargo run --release --bin port-ledger -- --check
 cargo run --release --bin verify-ledger -- --check
+cargo run --release --example verify_gameplay -- /path/to/th09_assets
 ```
 
 - If a local C++ reference checkout is available, also run:

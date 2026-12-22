@@ -27,16 +27,18 @@ must be verified:
 
 - `headless` rows point to Rust tests (`test:<path>::<test-name>`) that run
   under `cargo test` without game assets.
-- `live-assets` rows point to cases in a real live-assets harness
-  (`example:<path>::<case-name>`) when such a harness exists. `-` marks an
-  uncovered scenario and documents the remaining gap.
+- `live-assets` rows point to named cases in `tools/verify_gameplay.rs`
+  (`example:tools/verify_gameplay.rs::<case-name>`). `-` would mark an uncovered
+  scenario and document the gap; all current live-asset rows have covered
+  cases.
 
 The summary reports headless coverage, live-asset coverage, and combined
-scenario coverage separately so a missing live-asset harness does not hide
-behind unit tests. In the current repository, `tools/inspect_assets.rs` and
-`tools/cli.rs` exist, but there is no automated live-asset gameplay harness
-with named cases yet; all `live-assets` rows therefore remain `-` instead of
-claiming manual screenshot checks as automated coverage.
+scenario coverage separately so missing automated real-asset coverage cannot
+hide behind unit tests. `tools/verify_gameplay.rs` runs both visual cases
+through the real Wayland/Vulkan binary (`TH09_SHOT` captures checked for
+non-blank/color/delta assertions) and core cases against the real archive
+(dialogue, HUD/result transition, replay playback, all 14 ending scripts and
+live PulseAudio/BGM/SFX checks).
 
 ### Engineering guardrails
 
@@ -67,6 +69,11 @@ cargo run --release --bin verify-ledger -- --check
 
 # Run against a specific repository root
 cargo run --release --bin verify-ledger -- --root /path/to/repo
+
+# Run the live-asset cases against a real TH09 asset directory
+cargo build --release --bin th09
+cargo run --release --example verify_gameplay -- /path/to/th09_assets
+cargo run --release --example verify_gameplay -- /path/to/th09_assets live_replay_playback
 ```
 
 Passing `--check` validates that the registries are well-formed and the
@@ -77,6 +84,8 @@ cargo test
 cargo clippy --all-targets -- -D warnings
 cargo build --release
 cargo run --release --bin port-ledger -- --check
+cargo run --release --bin verify-ledger -- --check
+cargo run --release --example verify_gameplay -- /path/to/th09_assets
 ```
 
 `--check` validates evidence references (files and test/case names), not that
@@ -98,7 +107,9 @@ diagnostic; do not copy its output by hand into these tables.
   input, and a covered scenario proves its scripted assertions, not full game
   parity on every hardware/driver combination.
 - Live-asset scenarios require the copyrighted TH09 assets and are therefore
-  not run by `--check` in a plain source checkout.
+  not run by `--check` in a plain source checkout; run `verify_gameplay`
+  explicitly with `/path/to/th09_assets` (and a live Wayland/Vulkan/PulseAudio
+  session for the audio case).
 - Guardrails check the declared lint configuration and script inventory; they
   do not replace running clippy, cargo test and the release build.
 
@@ -113,8 +124,8 @@ diagnostic; do not copy its output by hand into these tables.
 | :--- | ---: | ---: | ---: |
 | Golden format / pipeline checks | 28 | 28 | 100.00% |
 | Headless scenarios | 38 | 38 | 100.00% |
-| Live-asset scenarios | 0 | 8 | 0.00% |
-| All required scenarios | 38 | 46 | 82.61% |
+| Live-asset scenarios | 8 | 8 | 100.00% |
+| All required scenarios | 46 | 46 | 100.00% |
 | Engineering guardrails | 3 | 3 | 100.00% |
 
 Detected Rust `#[test]` functions: 269.
@@ -204,12 +215,12 @@ Guardrails passing: 3 / 3 (100.00%).
 | screen_effect_chain | headless | `test:src/core/screen_effect.rs::fade_hold_release_and_arcade_pulse` | covered | Screen effect hold release and arcade pulse progression |
 | audio_mixer_render | headless | `test:src/audio/audio.rs::wav_parse_and_mixer_render` | covered | WAV parse and pure-Rust mixer render |
 | cli_verify_install | headless | `test:tools/cli.rs::verify_reports_checksums_and_never_writes_to_the_install_destination` | covered | Headless verify/install contract and destination safety |
-| live_title_fade | live-assets | — | uncovered | Real-asset title fade-in capture is manual (TH09_SHOT), not an automated harness case |
-| live_menu_options_navigation | live-assets | — | uncovered | Real-asset menu/options navigation harness not scripted yet |
-| live_stage1_gameplay | live-assets | — | uncovered | Real-asset stage 1 gameplay capture harness not scripted yet |
-| live_front_dialogue | live-assets | — | uncovered | Real-asset intro dialogue/portrait playback harness not scripted yet |
-| live_hud_and_result_transition | live-assets | — | uncovered | Real-asset FrontSide HUD/result transition capture harness not scripted yet |
-| live_replay_playback | live-assets | — | uncovered | Real-asset replay playback image comparison harness not scripted yet |
-| live_ending_playback | live-assets | — | uncovered | Real-asset ending playback capture harness not scripted yet |
-| live_audio_output | live-assets | — | uncovered | Live PulseAudio BGM/SE output not automated in a verify harness |
+| live_title_fade | live-assets | `example:tools/verify_gameplay.rs::live_title_fade` | covered | Live binary TH09_SHOT=10/100 real title fade delta plus non-blank/color checks |
+| live_menu_options_navigation | live-assets | `example:tools/verify_gameplay.rs::live_menu_options_navigation` | covered | Scripted title navigation to Options and cursor-down frame delta |
+| live_stage1_gameplay | live-assets | `example:tools/verify_gameplay.rs::live_stage1_gameplay` | covered | Scripted Story start to real stage frame; non-blank and title delta |
+| live_front_dialogue | live-assets | `example:tools/verify_gameplay.rs::live_front_dialogue` | covered | Real-asset intro FrontMessage line/portrait scripts and confirm-close via Gameplay |
+| live_hud_and_result_transition | live-assets | `example:tools/verify_gameplay.rs::live_hud_and_result_transition` | covered | Real FrontSide HUD draw, final-life death, FrontManager transition/result bonus/menu |
+| live_replay_playback | live-assets | `example:tools/verify_gameplay.rs::live_replay_playback` | covered | Real demorpy0.rpy stage header restore and 120-frame input/FPS playback |
+| live_ending_playback | live-assets | `example:tools/verify_gameplay.rs::live_ending_playback` | covered | All 14 real endXX.end scripts load, draw text/staff, finish and emit music/fade events |
+| live_audio_output | live-assets | `example:tools/verify_gameplay.rs::live_audio_output` | covered | Live PulseAudio stream start, real title/stage BGM prebuffer, SOUND_SELECT/PAUSE trace and 19 thbgm tracks |
 <!-- VERIFICATION-LEDGER:END -->
