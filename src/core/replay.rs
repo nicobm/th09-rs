@@ -410,7 +410,7 @@ impl ReplayManager {
 
     /// `ReplayManager::CaptureFrameSyncState`: sync live polled inputs into
     /// history, capture the per-frame RNG seed/flags and update focus aux.
-    pub fn capture_frame_sync_state(
+    pub fn record_on_update2(
         &mut self,
         inputs: &mut InputStates,
         gm: &mut GameManager,
@@ -537,7 +537,7 @@ impl ReplayManager {
     }
 
     /// `DispatchReplayStage`: mode 0 starts recording, mode 1 starts playback.
-    pub fn dispatch_replay_stage(
+    pub fn run_added_callback(
         &mut self,
         replay_mode: i32,
         gm: &mut GameManager,
@@ -876,7 +876,7 @@ mod tests {
         let mut config = GameConfig::initialize();
         config.side_focus_mode = [1, 0];
         assert_eq!(
-            manager.capture_frame_sync_state(&mut inputs, &mut gm, &mut rng, &config),
+            manager.record_on_update2(&mut inputs, &mut gm, &mut rng, &config),
             1
         );
         assert_eq!(manager.frame_event_flags, 0x100);
@@ -888,7 +888,7 @@ mod tests {
         assert_eq!(inputs.states[2].history_current, 0x300);
         assert_eq!(inputs.states[0].auxiliary_2a, 1);
         for _ in 0..10 {
-            manager.capture_frame_sync_state(&mut inputs, &mut gm, &mut rng, &config);
+            manager.record_on_update2(&mut inputs, &mut gm, &mut rng, &config);
         }
         assert_eq!(inputs.states[0].auxiliary_2a, 8);
     }
