@@ -650,7 +650,7 @@ impl Audio {
 
     /// `SoundPlayer::PlaySoundByIdx(idx, pan)`: slot volume defaults to the
     /// per-index attenuation table when `volume` is None.
-    pub fn play_se(&mut self, id: usize, pan: i32, volume: Option<i32>) {
+    pub fn play_sound_now(&mut self, id: usize, pan: i32, volume: Option<i32>) {
         self.reopen_if_lost(std::time::Instant::now());
         let Some(&(_, table_vol)) = SOUND_BUFFER_IDX_VOL.get(id) else {
             return;

@@ -498,7 +498,7 @@ fn frame(r: &mut Running) -> Frame {
         }
         for ev in events {
             match ev {
-                MainMenuEvent::PlaySe { id, pan } => r.audio.play_se(id, pan, None),
+                MainMenuEvent::PlaySe { id, pan } => r.audio.play_sound_now(id, pan, None),
                 MainMenuEvent::PlayMusic(id) => {
                     if r.session.config.music_mode == 1 {
                         r.audio.play_music_id(id);
@@ -758,7 +758,7 @@ fn update_gameplay(r: &mut Running) -> GameplayStep {
     let sounds = gameplay.take_sounds();
     for (id, pan) in sounds {
         if let Ok(id) = usize::try_from(id) {
-            r.audio.play_se(id, pan, None);
+            r.audio.play_sound_now(id, pan, None);
         }
     }
     let music_id = gameplay.music_id;
@@ -777,7 +777,7 @@ fn update_gameplay(r: &mut Running) -> GameplayStep {
         match event {
             crate::core::ascii::AsciiEvent::PlaySound { id, pan } => {
                 if let Ok(id) = usize::try_from(id) {
-                    r.audio.play_se(id, pan, None);
+                    r.audio.play_sound_now(id, pan, None);
                 }
             }
             crate::core::ascii::AsciiEvent::PauseBgm(paused) => {

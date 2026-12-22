@@ -401,7 +401,7 @@ impl MainMenu {
         self.music_tracks.len()
     }
 
-    fn play_se(&self, events: &mut Vec<MainMenuEvent>, id: usize, pan: i32) {
+    fn play_sound_now(&self, events: &mut Vec<MainMenuEvent>, id: usize, pan: i32) {
         events.push(MainMenuEvent::PlaySe { id, pan });
     }
 
@@ -414,7 +414,7 @@ impl MainMenu {
             .is_some_and(|&v| v != 0)
     }
 
-    fn move_cursor_vertical(
+    fn move_menu_cursor(
         &mut self,
         input: &crate::core::unsorted::input::ReplayInputState,
         count: i32,
@@ -425,7 +425,7 @@ impl MainMenu {
         }
         if input.is_pressed_scrolling(UP) {
             self.keyboard_selection = self.keyboard_selection.wrapping_sub(1);
-            self.play_se(events, SOUND_MOVE_MENU, 0);
+            self.play_sound_now(events, SOUND_MOVE_MENU, 0);
             if self.keyboard_selection < 0 {
                 self.keyboard_selection = count - 1;
             }
@@ -435,7 +435,7 @@ impl MainMenu {
             return -1;
         } else if input.is_pressed_scrolling(DOWN) {
             self.keyboard_selection = self.keyboard_selection.wrapping_add(1);
-            self.play_se(events, SOUND_MOVE_MENU, 0);
+            self.play_sound_now(events, SOUND_MOVE_MENU, 0);
             if self.keyboard_selection < 0 {
                 self.keyboard_selection = count - 1;
             }
@@ -447,7 +447,7 @@ impl MainMenu {
         0
     }
 
-    fn set_menu_selection_sprites(&mut self, manager: &mut SpriteEngine, selected: i32, start: i32, count: i32) {
+    fn select_entry(&mut self, manager: &mut SpriteEngine, selected: i32, start: i32, count: i32) {
         for index in start..start + count {
             if let Some(vm) = self.vms.get_mut(index as usize) {
                 let base = i32::from(vm.base_sprite_index);
@@ -463,9 +463,9 @@ impl MainMenu {
         }
     }
 
-    fn update_menu_selection(&mut self, manager: &mut SpriteEngine) {
+    fn select_cursor_entry(&mut self, manager: &mut SpriteEngine) {
         let (selected, start, count) = (self.keyboard_selection, self.menu_vm_start, self.menu_item_count);
-        self.set_menu_selection_sprites(manager, selected, start, count);
+        self.select_entry(manager, selected, start, count);
     }
 
     fn draw_help_text(
@@ -640,7 +640,7 @@ impl MainMenu {
         rec: &mut Recorder,
         events: &mut Vec<MainMenuEvent>,
     ) -> i32 {
-        switch_start_menu(
+        update_state1(
             self,
             manager,
             input,
@@ -661,7 +661,7 @@ impl MainMenu {
         rng: &mut Rng,
         events: &mut Vec<MainMenuEvent>,
     ) -> i32 {
-        switch_replay_save(self, manager, input, score, rng, events)
+        update_state15(self, manager, input, score, rng, events)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -673,7 +673,7 @@ impl MainMenu {
         rng: &mut Rng,
         events: &mut Vec<MainMenuEvent>,
     ) -> i32 {
-        switch_result_view(self, manager, input, score, rng, events)
+        update_state13(self, manager, input, score, rng, events)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -685,7 +685,7 @@ impl MainMenu {
         rng: &mut Rng,
         events: &mut Vec<MainMenuEvent>,
     ) -> i32 {
-        switch_result_name_entry(self, manager, input, score, rng, events)
+        update_state14(self, manager, input, score, rng, events)
     }
 
     fn update_state11(
@@ -695,7 +695,7 @@ impl MainMenu {
         config: &GameConfig,
         events: &mut Vec<MainMenuEvent>,
     ) -> i32 {
-        switch_replay_menu(self, manager, input, config, events)
+        update_state11(self, manager, input, config, events)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -708,7 +708,7 @@ impl MainMenu {
         rec: &mut Recorder,
         events: &mut Vec<MainMenuEvent>,
     ) -> i32 {
-        switch_music_room(self, manager, input, score, rng, rec, events)
+        update_state12(self, manager, input, score, rng, rec, events)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -723,7 +723,7 @@ impl MainMenu {
         pad_buttons: [u32; 2],
         events: &mut Vec<MainMenuEvent>,
     ) -> i32 {
-        switch_key_config(
+        update_state10(
             self,
             manager,
             input,
@@ -747,7 +747,7 @@ impl MainMenu {
         rec: &mut Recorder,
         events: &mut Vec<MainMenuEvent>,
     ) -> i32 {
-        switch_options_menu(self, manager, input, config, score, rng, rec, events)
+        update_state9(self, manager, input, config, score, rng, rec, events)
     }
 
     /// `TitleDrawCallback` for the start menu and options screens.
@@ -812,7 +812,7 @@ impl Default for MainMenu {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn switch_start_menu(
+fn update_state1(
     title: &mut MainMenu,
     manager: &mut SpriteEngine,
     input: &crate::core::unsorted::input::ReplayInputState,
@@ -857,7 +857,7 @@ fn switch_start_menu(
                 }
                 title.menu_vm_start = 1;
                 title.menu_item_count = 8;
-                title.update_menu_selection(manager);
+                title.select_cursor_entry(manager);
             }
             if title.state_timer2 < 8 {
                 let index = title.state_timer2 as usize;
@@ -873,7 +873,7 @@ fn switch_start_menu(
             title.current_screen_state = TITLE_SUBSCREEN_STATE_ACTIVE;
             title.idle_frames = 0;
             // fall through to active
-            if let Some(result) = switch_start_menu_active(
+            if let Some(result) = update_state1_active(
                 title,
                 manager,
                 input,
@@ -888,7 +888,7 @@ fn switch_start_menu(
             }
         }
         TITLE_SUBSCREEN_STATE_ACTIVE => {
-            if let Some(result) = switch_start_menu_active(
+            if let Some(result) = update_state1_active(
                 title,
                 manager,
                 input,
@@ -925,7 +925,7 @@ fn switch_start_menu(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn switch_start_menu_active(
+fn update_state1_active(
     title: &mut MainMenu,
     manager: &mut SpriteEngine,
     input: &crate::core::unsorted::input::ReplayInputState,
@@ -936,12 +936,12 @@ fn switch_start_menu_active(
     rec: &mut Recorder,
     events: &mut Vec<MainMenuEvent>,
 ) -> Option<i32> {
-    let moved = title.move_cursor_vertical(input, 8, events);
+    let moved = title.move_menu_cursor(input, 8, events);
     if moved != 0 {
         if !extra_unlocked && title.keyboard_selection == 1 {
             title.keyboard_selection = moved + 1;
         }
-        title.update_menu_selection(manager);
+        title.select_cursor_entry(manager);
     }
     if title.previous_cursor != title.keyboard_selection {
         let selected = title.keyboard_selection.clamp(0, 7) as usize;
@@ -969,7 +969,7 @@ fn switch_start_menu_active(
         if input.word_06 & 0x1001 != 0 {
             match title.keyboard_selection {
                 TITLE_START_MENU_STORY => {
-                    title.play_se(events, SOUND_SELECT, 0);
+                    title.play_sound_now(events, SOUND_SELECT, 0);
                     if title.keyboard_selection >= 4 {
                         title.keyboard_selection = 2;
                     }
@@ -981,7 +981,7 @@ fn switch_start_menu_active(
                 }
                 TITLE_START_MENU_EXTRA => {
                     if extra_unlocked {
-                        title.play_se(events, SOUND_SELECT, 0);
+                        title.play_sound_now(events, SOUND_SELECT, 0);
                         if title.keyboard_selection >= 4 {
                             title.keyboard_selection = 2;
                         }
@@ -991,11 +991,11 @@ fn switch_start_menu_active(
                         title.gm.side1_life_setting = 10;
                         return Some(1);
                     }
-                    title.play_se(events, SOUND_INVALID_ACTION, 0);
+                    title.play_sound_now(events, SOUND_INVALID_ACTION, 0);
                     return Some(1);
                 }
                 TITLE_START_MENU_MATCH => {
-                    title.play_se(events, SOUND_SELECT, 0);
+                    title.play_sound_now(events, SOUND_SELECT, 0);
                     title.keyboard_selection = title.gm.replay_mode;
                     title.set_state(TITLE_SCREEN_MODE_SELECT);
                     manager.set_interrupt_array(&mut title.vms, 5);
@@ -1004,7 +1004,7 @@ fn switch_start_menu_active(
                     return Some(1);
                 }
                 TITLE_START_MENU_REPLAY => {
-                    title.play_se(events, SOUND_SELECT, 0);
+                    title.play_sound_now(events, SOUND_SELECT, 0);
                     title.set_state(TITLE_SCREEN_REPLAY_MENU);
                     manager.set_interrupt_array(&mut title.vms, 5);
                     if let Some(vm) = title
@@ -1016,7 +1016,7 @@ fn switch_start_menu_active(
                     return Some(1);
                 }
                 TITLE_START_MENU_MUSIC_ROOM => {
-                    title.play_se(events, SOUND_SELECT, 0);
+                    title.play_sound_now(events, SOUND_SELECT, 0);
                     title.set_state(TITLE_SCREEN_MUSIC_ROOM);
                     manager.set_interrupt_array(&mut title.vms, 5);
                     if let Some(vm) = title
@@ -1028,22 +1028,22 @@ fn switch_start_menu_active(
                     return Some(1);
                 }
                 TITLE_START_MENU_PLAYER_DATA => {
-                    title.play_se(events, SOUND_SELECT, 0);
+                    title.play_sound_now(events, SOUND_SELECT, 0);
                     title.set_state(TITLE_SCREEN_RESULT_VIEW);
                     manager.set_interrupt_array(&mut title.vms, 5);
                     return Some(1);
                 }
                 TITLE_START_MENU_OPTIONS => {
-                    title.play_se(events, SOUND_SELECT, 0);
+                    title.play_sound_now(events, SOUND_SELECT, 0);
                     title.current_screen_state = TITLE_SUBSCREEN_STATE_INIT;
                     title.keyboard_selection = 0;
                     title.state_timer2 = 0;
                     title.state_timer = 0;
                     let _ = title.update_state9(manager, input, config, score, rng, rec, events);
-                    title.set_menu_selection_sprites(manager, i32::from(config.value_ac), 18, 5);
-                    title.set_menu_selection_sprites(manager, i32::from(config.value_ad), 21, 2);
-                    title.set_menu_selection_sprites(manager, i32::from(config.music_mode), 23, 3);
-                    title.set_menu_selection_sprites(manager, i32::from(config.windowed), 34, 2);
+                    title.select_entry(manager, i32::from(config.value_ac), 18, 5);
+                    title.select_entry(manager, i32::from(config.value_ad), 21, 2);
+                    title.select_entry(manager, i32::from(config.music_mode), 23, 3);
+                    title.select_entry(manager, i32::from(config.windowed), 34, 2);
                     title.current_screen_state = TITLE_SUBSCREEN_STATE_EXIT_TRANSITION;
                     title.state_timer = 0;
                     title.option_reset_counter = 0;
@@ -1071,14 +1071,14 @@ fn switch_start_menu_active(
                 let base = i32::from(vm.base_sprite_index);
                 manager.set_sprite(TITLE_ANM_SLOT, vm, base);
             }
-            title.play_se(events, SOUND_BACK, 0);
+            title.play_sound_now(events, SOUND_BACK, 0);
         }
     }
     None
 }
 
 #[allow(clippy::too_many_arguments)]
-fn switch_options_menu(
+fn update_state9(
     title: &mut MainMenu,
     manager: &mut SpriteEngine,
     input: &crate::core::unsorted::input::ReplayInputState,
@@ -1097,7 +1097,7 @@ fn switch_options_menu(
             title.previous_cursor = -1;
             title.menu_item_count = 9;
             title.menu_vm_start = 9;
-            title.update_menu_selection(manager);
+            title.select_cursor_entry(manager);
             title.options_ui_ready = 1;
         }
         title.current_screen_state = TITLE_SUBSCREEN_STATE_ACTIVE;
@@ -1109,9 +1109,9 @@ fn switch_options_menu(
     }
     // TITLE_OPTIONS_STATE_ACTIVE (also reached by fallthrough above).
     update_option_volume_sprites(title, manager, config);
-    let moved = title.move_cursor_vertical(input, 9, events);
+    let moved = title.move_menu_cursor(input, 9, events);
     if moved != 0 {
-        title.update_menu_selection(manager);
+        title.select_cursor_entry(manager);
     }
     if title.previous_cursor != title.keyboard_selection {
         let selected = title.keyboard_selection.clamp(0, 8) as usize;
@@ -1134,31 +1134,31 @@ fn switch_options_menu(
         let mut handled = true;
         match title.keyboard_selection {
             TITLE_OPTIONS_ITEM_STARTING_LIVES => {
-                title.play_se(events, SOUND_MOVE_MENU, 0);
+                title.play_sound_now(events, SOUND_MOVE_MENU, 0);
                 config.value_ac = if config.value_ac == 0 { 2 } else { config.value_ac - 1 };
-                title.set_menu_selection_sprites(manager, i32::from(config.value_ac), 18, 3);
+                title.select_entry(manager, i32::from(config.value_ac), 18, 3);
             }
             TITLE_OPTIONS_ITEM_COLOR_DEPTH => {
-                title.play_se(events, SOUND_MOVE_MENU, 0);
+                title.play_sound_now(events, SOUND_MOVE_MENU, 0);
                 config.value_ad = if config.value_ad == 0 { 1 } else { config.value_ad - 1 };
-                title.set_menu_selection_sprites(manager, i32::from(config.value_ad), 21, 2);
+                title.select_entry(manager, i32::from(config.value_ad), 21, 2);
             }
             TITLE_OPTIONS_ITEM_BGM_MODE => {
-                title.play_se(events, SOUND_MOVE_MENU, 0);
+                title.play_sound_now(events, SOUND_MOVE_MENU, 0);
                 events.push(MainMenuEvent::StopMusic);
                 config.music_mode = if config.music_mode == 0 { 1 } else { config.music_mode - 1 };
                 events.push(MainMenuEvent::PlayMusic(0));
-                title.set_menu_selection_sprites(manager, i32::from(config.music_mode), 23, 3);
+                title.select_entry(manager, i32::from(config.music_mode), 23, 3);
             }
             TITLE_OPTIONS_ITEM_WINDOW_MODE => {
-                title.play_se(events, SOUND_MOVE_MENU, 0);
+                title.play_sound_now(events, SOUND_MOVE_MENU, 0);
                 let windowed = if config.windowed == 0 { 1 } else { config.windowed - 1 };
                 set_window_mode_option(title, manager, config, events, windowed);
             }
             _ => handled = false,
         }
         if handled {
-            title.play_se(events, SOUND_MOVE_MENU, 0);
+            title.play_sound_now(events, SOUND_MOVE_MENU, 0);
         }
     }
     adjust_option_volumes(title, input, config, events, 4);
@@ -1167,31 +1167,31 @@ fn switch_options_menu(
         let mut handled = true;
         match title.keyboard_selection {
             TITLE_OPTIONS_ITEM_STARTING_LIVES => {
-                title.play_se(events, SOUND_MOVE_MENU, 0);
+                title.play_sound_now(events, SOUND_MOVE_MENU, 0);
                 config.value_ac = if config.value_ac >= 2 { 0 } else { config.value_ac + 1 };
-                title.set_menu_selection_sprites(manager, i32::from(config.value_ac), 18, 3);
+                title.select_entry(manager, i32::from(config.value_ac), 18, 3);
             }
             TITLE_OPTIONS_ITEM_COLOR_DEPTH => {
-                title.play_se(events, SOUND_MOVE_MENU, 0);
+                title.play_sound_now(events, SOUND_MOVE_MENU, 0);
                 config.value_ad = if config.value_ad >= 1 { 0 } else { config.value_ad + 1 };
-                title.set_menu_selection_sprites(manager, i32::from(config.value_ad), 21, 2);
+                title.select_entry(manager, i32::from(config.value_ad), 21, 2);
             }
             TITLE_OPTIONS_ITEM_BGM_MODE => {
-                title.play_se(events, SOUND_MOVE_MENU, 0);
+                title.play_sound_now(events, SOUND_MOVE_MENU, 0);
                 events.push(MainMenuEvent::StopMusic);
                 config.music_mode = if config.music_mode >= 1 { 0 } else { config.music_mode + 1 };
                 events.push(MainMenuEvent::PlayMusic(0));
-                title.set_menu_selection_sprites(manager, i32::from(config.music_mode), 23, 3);
+                title.select_entry(manager, i32::from(config.music_mode), 23, 3);
             }
             TITLE_OPTIONS_ITEM_WINDOW_MODE => {
-                title.play_se(events, SOUND_MOVE_MENU, 0);
+                title.play_sound_now(events, SOUND_MOVE_MENU, 0);
                 let windowed = if config.windowed >= 1 { 0 } else { config.windowed + 1 };
                 set_window_mode_option(title, manager, config, events, windowed);
             }
             _ => handled = false,
         }
         if handled {
-            title.play_se(events, SOUND_MOVE_MENU, 0);
+            title.play_sound_now(events, SOUND_MOVE_MENU, 0);
         }
     }
 
@@ -1205,7 +1205,7 @@ fn switch_options_menu(
         && title.keyboard_selection <= TITLE_OPTIONS_ITEM_SFX_VOLUME
         && title.state_timer2 % 50 == 0
     {
-        title.play_se(events, SOUND_SFX_TEST, 0);
+        title.play_sound_now(events, SOUND_SFX_TEST, 0);
     }
     title.options_frame_counter = 0;
 
@@ -1215,16 +1215,16 @@ fn switch_options_menu(
                 config.value_ac = 0;
                 config.music_mode = 1;
                 config.play_sounds = 1;
-                title.play_se(events, SOUND_SELECT, 0);
-                title.set_menu_selection_sprites(manager, i32::from(config.value_ac), 18, 3);
-                title.set_menu_selection_sprites(manager, i32::from(config.value_ad), 21, 2);
-                title.set_menu_selection_sprites(manager, i32::from(config.music_mode), 23, 3);
-                title.set_menu_selection_sprites(manager, i32::from(config.windowed), 34, 2);
+                title.play_sound_now(events, SOUND_SELECT, 0);
+                title.select_entry(manager, i32::from(config.value_ac), 18, 3);
+                title.select_entry(manager, i32::from(config.value_ad), 21, 2);
+                title.select_entry(manager, i32::from(config.music_mode), 23, 3);
+                title.select_entry(manager, i32::from(config.windowed), 34, 2);
             }
             TITLE_OPTIONS_ITEM_KEY_CONFIG => {
                 title.keyboard_selection = 0;
                 title.set_state(TITLE_SCREEN_KEY_CONFIG);
-                title.play_se(events, SOUND_SELECT, 0);
+                title.play_sound_now(events, SOUND_SELECT, 0);
                 return 1;
             }
             TITLE_OPTIONS_ITEM_QUIT => {
@@ -1247,7 +1247,7 @@ fn switch_options_menu(
             let base = i32::from(vm.base_sprite_index);
             manager.set_sprite(TITLE_ANM_SLOT, vm, base);
         }
-        title.play_se(events, SOUND_BACK, 0);
+        title.play_sound_now(events, SOUND_BACK, 0);
     }
     title.options_frame_counter = title.options_frame_counter.wrapping_add(1);
     title.state_timer = title.state_timer.wrapping_add(1);
@@ -1268,8 +1268,8 @@ fn options_leave(
 ) -> i32 {
     title.keyboard_selection = TITLE_START_MENU_OPTIONS;
     title.set_state(TITLE_SCREEN_START_MENU);
-    let _ = switch_start_menu(title, manager, input, config, score, rng, rec, events);
-    title.play_se(events, SOUND_BACK, 0);
+    let _ = update_state1(title, manager, input, config, score, rng, rec, events);
+    title.play_sound_now(events, SOUND_BACK, 0);
     if title.config_snapshot.value_ad != config.value_ad
         || title.config_snapshot.windowed != config.windowed
     {
@@ -1291,7 +1291,7 @@ fn set_window_mode_option(
     }
     config.windowed = windowed;
     title.config_snapshot.windowed = windowed;
-    title.set_menu_selection_sprites(manager, i32::from(windowed), 34, 2);
+    title.select_entry(manager, i32::from(windowed), 34, 2);
     events.push(MainMenuEvent::FullscreenChanged(windowed == 0));
 }
 
@@ -1428,7 +1428,7 @@ impl MainMenu {
         events: &mut Vec<MainMenuEvent>,
     ) -> i32 {
         let shared = inputs.shared();
-        switch_difficulty_select(self, manager, inputs, shared, config, score, rng, rec, events)
+        update_state2(self, manager, inputs, shared, config, score, rng, rec, events)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1442,7 +1442,7 @@ impl MainMenu {
         rec: &mut Recorder,
         events: &mut Vec<MainMenuEvent>,
     ) -> i32 {
-        switch_mode_select(self, manager, input, config, score, rng, rec, events)
+        update_state6(self, manager, input, config, score, rng, rec, events)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1456,7 +1456,7 @@ impl MainMenu {
         rec: &mut Recorder,
         events: &mut Vec<MainMenuEvent>,
     ) -> i32 {
-        switch_character_select(self, manager, input, config, score, rng, rec, events)
+        update_state3(self, manager, input, config, score, rng, rec, events)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1469,7 +1469,7 @@ impl MainMenu {
         rng: &mut Rng,
         events: &mut Vec<MainMenuEvent>,
     ) -> i32 {
-        switch_screen8_mode0(self, manager, inputs, config, score, rng, events)
+        update_state8(self, manager, inputs, config, score, rng, events)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1482,7 +1482,7 @@ impl MainMenu {
         rng: &mut Rng,
         events: &mut Vec<MainMenuEvent>,
     ) -> i32 {
-        switch_screen8_mode123(self, manager, inputs, config, score, rng, events)
+        update_state8b(self, manager, inputs, config, score, rng, events)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1495,7 +1495,7 @@ impl MainMenu {
         rng: &mut Rng,
         events: &mut Vec<MainMenuEvent>,
     ) -> i32 {
-        switch_screen16(self, manager, inputs, config, score, rng, events)
+        update_state16(self, manager, inputs, config, score, rng, events)
     }
 }
 
@@ -1522,7 +1522,7 @@ fn wrapped_cursor(cursor: i32, count: i32) -> i32 {
     c
 }
 
-fn move_cursor_unlocked(
+fn skip_closed_entries(
     cursor: &mut i32,
     direction: i32,
     order: &[i32; 16],
@@ -1545,7 +1545,7 @@ fn character_at(order: &[i32; 16], cursor: i32) -> i32 {
     order[wrapped_cursor(cursor, 16) as usize]
 }
 
-fn move_cursor_horizontal_shared(
+fn move_player_cursor(
     title: &mut MainMenu,
     input: &crate::core::unsorted::input::ReplayInputState,
     cursor_side: i32,
@@ -1572,7 +1572,7 @@ fn move_cursor_horizontal_shared(
         &mut title.side1_character_cursor
     };
     *cursor = wrapped_cursor(*cursor + direction, count);
-    title.play_se(events, SOUND_MOVE_MENU, 0);
+    title.play_sound_now(events, SOUND_MOVE_MENU, 0);
     direction
 }
 
@@ -1856,7 +1856,7 @@ fn start_game(title: &mut MainMenu, events: &mut Vec<MainMenuEvent>, extra: bool
 }
 
 #[allow(clippy::too_many_arguments)]
-fn switch_difficulty_select(
+fn update_state2(
     title: &mut MainMenu,
     manager: &mut SpriteEngine,
     inputs: &crate::core::unsorted::input::InputStates,
@@ -1922,7 +1922,7 @@ fn switch_difficulty_select(
                 }
                 title.menu_vm_start = 136;
                 title.menu_item_count = 4;
-                title.update_menu_selection(manager);
+                title.select_cursor_entry(manager);
                 title.current_screen_state = TITLE_SUBSCREEN_STATE_INIT;
                 title.state_timer = 0;
                 title.current_help_text_vm = None;
@@ -1933,15 +1933,15 @@ fn switch_difficulty_select(
         }
         TITLE_SUBSCREEN_STATE_ACTIVE => {
             if title.current_screen != TITLE_SCREEN_DIFFICULTY_EXTRA {
-                if title.move_cursor_vertical(input, 4, events) != 0 {
-                    title.update_menu_selection(manager);
+                if title.move_menu_cursor(input, 4, events) != 0 {
+                    title.select_cursor_entry(manager);
                 }
             } else if input.word_06 & 0x0030 != 0 {
-                title.play_se(events, SOUND_MOVE_MENU, 0);
+                title.play_sound_now(events, SOUND_MOVE_MENU, 0);
             }
             if input.word_06 & 0x1001 != 0 {
                 config.difficulty = title.keyboard_selection as u8;
-                title.play_se(events, SOUND_SELECT, 0);
+                title.play_sound_now(events, SOUND_SELECT, 0);
                 if title.current_screen == TITLE_SCREEN_DIFFICULTY_MATCH {
                     title.set_state(TITLE_SCREEN_MATCH_CHARACTER_SELECT);
                     if title.gm.replay_mode == 0 {
@@ -1984,7 +1984,7 @@ fn switch_difficulty_select(
             }
             if input.word_06 & 0x000A != 0 {
                 config.difficulty = title.keyboard_selection as u8;
-                title.play_se(events, SOUND_BACK, 0);
+                title.play_sound_now(events, SOUND_BACK, 0);
                 title.state_timer = 0;
                 if title.current_screen == TITLE_SCREEN_DIFFICULTY_MATCH {
                     title.set_state(TITLE_SCREEN_MODE_SELECT);
@@ -2009,7 +2009,7 @@ fn switch_difficulty_select(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn switch_mode_select(
+fn update_state6(
     title: &mut MainMenu,
     manager: &mut SpriteEngine,
     input: &crate::core::unsorted::input::ReplayInputState,
@@ -2047,7 +2047,7 @@ fn switch_mode_select(
                 title.keyboard_selection = title.gm.replay_mode;
                 title.menu_vm_start = 131;
                 title.menu_item_count = 4;
-                title.update_menu_selection(manager);
+                title.select_cursor_entry(manager);
                 title.current_screen_state = TITLE_SUBSCREEN_STATE_INIT;
                 title.state_timer = 0;
                 title.current_help_text_vm = None;
@@ -2057,12 +2057,12 @@ fn switch_mode_select(
             }
         }
         TITLE_SUBSCREEN_STATE_ACTIVE => {
-            if title.move_cursor_vertical(input, 4, events) != 0 {
-                title.update_menu_selection(manager);
+            if title.move_menu_cursor(input, 4, events) != 0 {
+                title.select_cursor_entry(manager);
             }
             if input.word_06 & 0x1001 != 0 {
                 title.gm.replay_mode = title.keyboard_selection;
-                title.play_se(events, SOUND_SELECT, 0);
+                title.play_sound_now(events, SOUND_SELECT, 0);
                 title.set_state(TITLE_SCREEN_DIFFICULTY_MATCH);
                 title.update_state2(
                     manager,
@@ -2081,7 +2081,7 @@ fn switch_mode_select(
             }
             if input.word_06 & 0x000A != 0 {
                 title.gm.replay_mode = title.keyboard_selection;
-                title.play_se(events, SOUND_BACK, 0);
+                title.play_sound_now(events, SOUND_BACK, 0);
                 title.current_screen_state = TITLE_SUBSCREEN_STATE_EXIT_TRANSITION;
                 title.state_timer = 0;
                 manager.set_interrupt_array(&mut title.vms, 6);
@@ -2101,7 +2101,7 @@ fn switch_mode_select(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn switch_character_select(
+fn update_state3(
     title: &mut MainMenu,
     manager: &mut SpriteEngine,
     input: &crate::core::unsorted::input::ReplayInputState,
@@ -2149,7 +2149,7 @@ fn switch_character_select(
                 }
                 title.side0_character_cursor %= 16;
                 if config.difficulty == 4 {
-                    move_cursor_unlocked(
+                    skip_closed_entries(
                         &mut title.side0_character_cursor,
                         1,
                         &TITLE_CHARACTER_ORDER14,
@@ -2158,7 +2158,7 @@ fn switch_character_select(
                         2,
                     );
                 } else {
-                    move_cursor_unlocked(
+                    skip_closed_entries(
                         &mut title.side0_character_cursor,
                         1,
                         &TITLE_CHARACTER_ORDER14,
@@ -2209,10 +2209,10 @@ fn switch_character_select(
         TITLE_SUBSCREEN_STATE_ACTIVE => {
             if title.side0_character_confirmed == 0 {
                 if input.current_input & FOCUS == 0 {
-                    let value = move_cursor_horizontal_shared(title, input, 0, 14, events);
+                    let value = move_player_cursor(title, input, 0, 14, events);
                     if value != 0 {
                         if config.difficulty == 4 {
-                            move_cursor_unlocked(
+                            skip_closed_entries(
                                 &mut title.side0_character_cursor,
                                 value,
                                 &TITLE_CHARACTER_ORDER14,
@@ -2221,7 +2221,7 @@ fn switch_character_select(
                                 2,
                             );
                         } else {
-                            move_cursor_unlocked(
+                            skip_closed_entries(
                                 &mut title.side0_character_cursor,
                                 value,
                                 &TITLE_CHARACTER_ORDER14,
@@ -2286,7 +2286,7 @@ fn switch_character_select(
             }
             let character = character_at(&TITLE_CHARACTER_ORDER14, title.side0_character_cursor);
             if input.word_06 & 0x1001 != 0 && title.side0_character_confirmed == 0 {
-                title.play_se(events, SOUND_SELECT, 0);
+                title.play_sound_now(events, SOUND_SELECT, 0);
                 title.side0_character_confirmed = 1;
                 for index in [character * 2 + 92, character * 2 + 60] {
                     if let Some(vm) = title.vms.get_mut(index as usize) {
@@ -2320,7 +2320,7 @@ fn switch_character_select(
             }
             if input.word_06 & 0x000A != 0 && title.side0_character_confirmed == 0 {
                 title.gm.difficulty = title.keyboard_selection;
-                title.play_se(events, SOUND_BACK, 0);
+                title.play_sound_now(events, SOUND_BACK, 0);
                 title.state_timer = 0;
                 title.gm.sides[0].character_id = character;
                 if title.current_screen == TITLE_SCREEN_CHARACTER_STORY {
@@ -2341,7 +2341,7 @@ fn switch_character_select(
     1
 }
 
-fn move_cursor_four_way(
+fn move_cursor4(
     title: &mut MainMenu,
     input: &crate::core::unsorted::input::ReplayInputState,
     count: i32,
@@ -2355,7 +2355,7 @@ fn move_cursor_four_way(
         if title.keyboard_selection < 0 {
             title.keyboard_selection += count;
         }
-        title.play_se(events, SOUND_MOVE_MENU, 0);
+        title.play_sound_now(events, SOUND_MOVE_MENU, 0);
         return -1;
     }
     if input.is_pressed_scrolling(RIGHT) {
@@ -2363,7 +2363,7 @@ fn move_cursor_four_way(
         if title.keyboard_selection >= count {
             title.keyboard_selection -= count;
         }
-        title.play_se(events, SOUND_MOVE_MENU, 0);
+        title.play_sound_now(events, SOUND_MOVE_MENU, 0);
         return 1;
     }
     if input.is_pressed_scrolling(UP) {
@@ -2371,7 +2371,7 @@ fn move_cursor_four_way(
         if title.keyboard_selection < 0 {
             title.keyboard_selection += count;
         }
-        title.play_se(events, SOUND_MOVE_MENU, 0);
+        title.play_sound_now(events, SOUND_MOVE_MENU, 0);
         return -1;
     }
     if input.is_pressed_scrolling(DOWN) {
@@ -2379,14 +2379,14 @@ fn move_cursor_four_way(
         if title.keyboard_selection >= count {
             title.keyboard_selection -= count;
         }
-        title.play_se(events, SOUND_MOVE_MENU, 0);
+        title.play_sound_now(events, SOUND_MOVE_MENU, 0);
         return 1;
     }
     0
 }
 
 #[allow(clippy::too_many_arguments)]
-fn switch_screen8_mode0(
+fn update_state8(
     title: &mut MainMenu,
     manager: &mut SpriteEngine,
     inputs: &crate::core::unsorted::input::InputStates,
@@ -2434,10 +2434,10 @@ fn switch_screen8_mode0(
                 title.side0_character_cursor = find_cursor(title.gm.sides[0].character_id);
                 title.side1_character_cursor = find_cursor(title.gm.sides[1].character_id);
                 let mut c0 = title.side0_character_cursor;
-                move_cursor_unlocked(&mut c0, 1, &TITLE_CHARACTER_ORDER, 16, score, 0);
+                skip_closed_entries(&mut c0, 1, &TITLE_CHARACTER_ORDER, 16, score, 0);
                 title.side0_character_cursor = c0;
                 let mut c1 = title.side1_character_cursor;
-                move_cursor_unlocked(&mut c1, 1, &TITLE_CHARACTER_ORDER, 16, score, 0);
+                skip_closed_entries(&mut c1, 1, &TITLE_CHARACTER_ORDER, 16, score, 0);
                 title.side1_character_cursor = c1;
                 let characters = [
                     character_at(&TITLE_CHARACTER_ORDER, title.side0_character_cursor),
@@ -2515,10 +2515,10 @@ fn switch_screen8_mode0(
         TITLE_SUBSCREEN_STATE_ACTIVE => {
             if title.side0_character_confirmed == 0 {
                 if p0.current_input & FOCUS == 0 {
-                    let value = move_cursor_horizontal_shared(title, p0, 0, 16, events);
+                    let value = move_player_cursor(title, p0, 0, 16, events);
                     if value != 0 {
                         let mut c0 = title.side0_character_cursor;
-                        move_cursor_unlocked(
+                        skip_closed_entries(
                             &mut c0,
                             value,
                             &TITLE_CHARACTER_ORDER,
@@ -2609,7 +2609,7 @@ fn switch_screen8_mode0(
                         title.side0_character_cursor -= 16;
                     }
                     let mut c0 = title.side0_character_cursor;
-                    move_cursor_unlocked(
+                    skip_closed_entries(
                         &mut c0,
                         1,
                         &TITLE_CHARACTER_ORDER,
@@ -2652,10 +2652,10 @@ fn switch_screen8_mode0(
             }
             if title.side1_character_confirmed == 0 {
                 if p1.current_input & FOCUS == 0 {
-                    let value = move_cursor_horizontal_shared(title, p1, 1, 16, events);
+                    let value = move_player_cursor(title, p1, 1, 16, events);
                     if value != 0 {
                         let mut c1 = title.side1_character_cursor;
-                        move_cursor_unlocked(
+                        skip_closed_entries(
                             &mut c1,
                             value,
                             &TITLE_CHARACTER_ORDER,
@@ -2746,7 +2746,7 @@ fn switch_screen8_mode0(
                         title.side1_character_cursor -= 16;
                     }
                     let mut c1 = title.side1_character_cursor;
-                    move_cursor_unlocked(
+                    skip_closed_entries(
                         &mut c1,
                         1,
                         &TITLE_CHARACTER_ORDER,
@@ -2792,7 +2792,7 @@ fn switch_screen8_mode0(
                 character_at(&TITLE_CHARACTER_ORDER, title.side1_character_cursor),
             ];
             if p0.word_06 & 0x1001 != 0 && title.side0_character_confirmed == 0 {
-                title.play_se(events, SOUND_SELECT, 0);
+                title.play_sound_now(events, SOUND_SELECT, 0);
                 title.side0_character_confirmed = 1;
                 for index in [characters[0] * 2 + 92, characters[0] * 2 + 60] {
                     if let Some(vm) = title.vms.get_mut(index as usize) {
@@ -2806,7 +2806,7 @@ fn switch_screen8_mode0(
                 }
             }
             if p1.word_06 & 0x1001 != 0 && title.side1_character_confirmed == 0 {
-                title.play_se(events, SOUND_SELECT, 0);
+                title.play_sound_now(events, SOUND_SELECT, 0);
                 title.side1_character_confirmed = 1;
                 for index in [characters[1] * 2 + 93, characters[1] * 2 + 61] {
                     if let Some(vm) = title.vms.get_mut(index as usize) {
@@ -2824,7 +2824,7 @@ fn switch_screen8_mode0(
                 title.gm.sides[1].character_id = characters[1];
                 title.gm.side0_life_setting = title.side0_character_setting;
                 title.gm.side1_life_setting = title.side1_character_setting;
-                title.play_se(events, SOUND_SELECT, 0);
+                title.play_sound_now(events, SOUND_SELECT, 0);
                 title.set_state(TITLE_SCREEN_STAGE_SELECT);
                 title.update_state16(manager, inputs, config, score, rng, events);
                 return 1;
@@ -2833,7 +2833,7 @@ fn switch_screen8_mode0(
                 || (p1.word_06 & 0x000A != 0 && title.side1_character_confirmed == 0);
             if cancel {
                 title.gm.difficulty = title.keyboard_selection;
-                title.play_se(events, SOUND_BACK, 0);
+                title.play_sound_now(events, SOUND_BACK, 0);
                 title.state_timer = 0;
                 title.gm.sides[0].character_id = characters[0];
                 title.gm.sides[1].character_id = characters[1];
@@ -2848,7 +2848,7 @@ fn switch_screen8_mode0(
             }
             if p0.word_06 & 0x000A != 0 && title.side0_character_confirmed == 1 {
                 title.side0_character_confirmed = 0;
-                title.play_se(events, SOUND_BACK, 0);
+                title.play_sound_now(events, SOUND_BACK, 0);
                 for index in [characters[0] * 2 + 92, characters[0] * 2 + 60] {
                     if let Some(vm) = title.vms.get_mut(index as usize) {
                         set_vm_rgb(vm, 0xFF);
@@ -2857,7 +2857,7 @@ fn switch_screen8_mode0(
             }
             if p1.word_06 & 0x000A != 0 && title.side1_character_confirmed == 1 {
                 title.side1_character_confirmed = 0;
-                title.play_se(events, SOUND_BACK, 0);
+                title.play_sound_now(events, SOUND_BACK, 0);
                 for index in [characters[1] * 2 + 93, characters[1] * 2 + 61] {
                     if let Some(vm) = title.vms.get_mut(index as usize) {
                         set_vm_rgb(vm, 0xFF);
@@ -2875,7 +2875,7 @@ fn switch_screen8_mode0(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn switch_screen8_mode123(
+fn update_state8b(
     title: &mut MainMenu,
     manager: &mut SpriteEngine,
     inputs: &crate::core::unsorted::input::InputStates,
@@ -2921,7 +2921,7 @@ fn switch_screen8_mode123(
                 title.side0_character_cursor = find_cursor(title.gm.sides[0].character_id);
                 title.side1_character_cursor = find_cursor(title.gm.sides[1].character_id);
                 let mut c0 = title.side0_character_cursor;
-                move_cursor_unlocked(
+                skip_closed_entries(
                     &mut c0,
                     1,
                     &TITLE_CHARACTER_ORDER_MODE123,
@@ -2931,7 +2931,7 @@ fn switch_screen8_mode123(
                 );
                 title.side0_character_cursor = c0;
                 let mut c1 = title.side1_character_cursor;
-                move_cursor_unlocked(
+                skip_closed_entries(
                     &mut c1,
                     1,
                     &TITLE_CHARACTER_ORDER_MODE123,
@@ -3022,10 +3022,10 @@ fn switch_screen8_mode123(
             ];
             if title.side0_character_confirmed == 0 {
                 if input.current_input & FOCUS == 0 {
-                    let value = move_cursor_horizontal_shared(title, input, 0, 16, events);
+                    let value = move_player_cursor(title, input, 0, 16, events);
                     if value != 0 {
                         let mut c0 = title.side0_character_cursor;
-                        move_cursor_unlocked(
+                        skip_closed_entries(
                             &mut c0,
                             value,
                             &TITLE_CHARACTER_ORDER_MODE123,
@@ -3117,10 +3117,10 @@ fn switch_screen8_mode123(
             }
             if title.side0_character_confirmed != 0 && title.side1_character_confirmed == 0 {
                 if input.current_input & FOCUS == 0 {
-                    let value = move_cursor_horizontal_shared(title, input, 1, 16, events);
+                    let value = move_player_cursor(title, input, 1, 16, events);
                     if value != 0 {
                         let mut c1 = title.side1_character_cursor;
-                        move_cursor_unlocked(
+                        skip_closed_entries(
                             &mut c1,
                             value,
                             &TITLE_CHARACTER_ORDER_MODE123,
@@ -3212,7 +3212,7 @@ fn switch_screen8_mode123(
             }
             let confirm = input.word_06 & 0x1001 != 0;
             if confirm && title.side0_character_confirmed == 0 {
-                title.play_se(events, SOUND_SELECT, 0);
+                title.play_sound_now(events, SOUND_SELECT, 0);
                 title.side0_character_confirmed = 1;
                 for index in [92 + characters[0] * 2, 60 + characters[0] * 2] {
                     if let Some(vm) = title.vms.get_mut(index as usize) {
@@ -3239,7 +3239,7 @@ fn switch_screen8_mode123(
                 && confirm
                 && title.side1_character_confirmed == 0
             {
-                title.play_se(events, SOUND_SELECT, 0);
+                title.play_sound_now(events, SOUND_SELECT, 0);
                 title.side1_character_confirmed = 1;
                 for index in [93 + characters[1] * 2, 61 + characters[1] * 2] {
                     if let Some(vm) = title.vms.get_mut(index as usize) {
@@ -3257,7 +3257,7 @@ fn switch_screen8_mode123(
                 title.gm.sides[1].character_id = characters[1];
                 title.gm.side0_life_setting = title.side0_character_setting;
                 title.gm.side1_life_setting = title.side1_character_setting;
-                title.play_se(events, SOUND_SELECT, 0);
+                title.play_sound_now(events, SOUND_SELECT, 0);
                 title.set_state(TITLE_SCREEN_STAGE_SELECT);
                 title.update_state16(manager, inputs, config, score, rng, events);
                 return 1;
@@ -3265,7 +3265,7 @@ fn switch_screen8_mode123(
             let cancel = input.word_06 & 0x000A != 0;
             if cancel && title.side0_character_confirmed == 0 {
                 title.gm.difficulty = title.keyboard_selection;
-                title.play_se(events, SOUND_BACK, 0);
+                title.play_sound_now(events, SOUND_BACK, 0);
                 title.state_timer = 0;
                 title.gm.sides[0].character_id = characters[0];
                 title.gm.sides[1].character_id = characters[1];
@@ -3280,7 +3280,7 @@ fn switch_screen8_mode123(
             }
             if title.side0_character_confirmed != 0 && cancel && title.side1_character_confirmed != 0 {
                 title.side1_character_confirmed = 0;
-                title.play_se(events, SOUND_BACK, 0);
+                title.play_sound_now(events, SOUND_BACK, 0);
                 for index in [93 + characters[1] * 2, 61 + characters[1] * 2] {
                     if let Some(vm) = title.vms.get_mut(index as usize) {
                         set_vm_rgb(vm, 0xFF);
@@ -3288,7 +3288,7 @@ fn switch_screen8_mode123(
                 }
             } else if cancel && title.side0_character_confirmed == 1 {
                 title.side0_character_confirmed = 0;
-                title.play_se(events, SOUND_BACK, 0);
+                title.play_sound_now(events, SOUND_BACK, 0);
                 for index in [92 + characters[0] * 2, 60 + characters[0] * 2] {
                     if let Some(vm) = title.vms.get_mut(index as usize) {
                         set_vm_rgb(vm, 0xFF);
@@ -3316,7 +3316,7 @@ fn switch_screen8_mode123(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn switch_screen16(
+fn update_state16(
     title: &mut MainMenu,
     manager: &mut SpriteEngine,
     inputs: &crate::core::unsorted::input::InputStates,
@@ -3372,7 +3372,7 @@ fn switch_screen16(
             }
         }
         TITLE_SUBSCREEN_STATE_ACTIVE => {
-            let direction = move_cursor_four_way(title, input, 16, events);
+            let direction = move_cursor4(title, input, 16, events);
             if direction != 0 {
                 let mut guard = 0;
                 while title.screen16_entries[wrapped_cursor(title.keyboard_selection, 16) as usize] < 0
@@ -3408,7 +3408,7 @@ fn switch_screen16(
                 );
             }
             if input.word_06 & 0x1001 != 0 {
-                title.play_se(events, SOUND_SELECT, 0);
+                title.play_sound_now(events, SOUND_SELECT, 0);
                 events.push(MainMenuEvent::StopMusic);
                 title.gm.stage_number = 0;
                 if title.current_screen == TITLE_SCREEN_CHARACTER_STORY {
@@ -3453,7 +3453,7 @@ fn switch_screen16(
                 return 0;
             }
             if input.word_06 & 0x000A != 0 {
-                title.play_se(events, SOUND_BACK, 0);
+                title.play_sound_now(events, SOUND_BACK, 0);
                 title.state_timer = 0;
                 title.set_state(TITLE_SCREEN_MATCH_CHARACTER_SELECT);
                 if title.gm.replay_mode == 0 {
@@ -3591,7 +3591,7 @@ fn swap_duplicate_mapping_word(words: &mut [u16; 9], incoming: u16, replacement:
 }
 
 #[allow(clippy::too_many_arguments)]
-fn switch_key_config(
+fn update_state10(
     title: &mut MainMenu,
     manager: &mut SpriteEngine,
     input: &crate::core::unsorted::input::ReplayInputState,
@@ -3609,7 +3609,7 @@ fn switch_key_config(
             manager.execute_script_array(&mut title.vms, rng);
             title.menu_vm_start = 37;
             title.menu_item_count = 10;
-            title.update_menu_selection(manager);
+            title.select_cursor_entry(manager);
             title.current_screen_state = TITLE_SUBSCREEN_STATE_INIT;
             title.state_timer = 0;
             title.key_config_ui_ready = 1;
@@ -3625,7 +3625,7 @@ fn switch_key_config(
             }
         }
     }
-    let moved = title.move_cursor_vertical(input, 10, events);
+    let moved = title.move_menu_cursor(input, 10, events);
     if moved != 0 {
         let side = title.key_config_side.clamp(0, 1);
         if key_device(config, side) >= 2 {
@@ -3635,7 +3635,7 @@ fn switch_key_config(
                 guard += 1;
             }
         }
-        title.update_menu_selection(manager);
+        title.select_cursor_entry(manager);
     }
     if title.previous_cursor != title.keyboard_selection {
         let selected = title.keyboard_selection.clamp(0, 9) as usize;
@@ -3677,7 +3677,7 @@ fn switch_key_config(
                     old,
                 );
                 title.key_config_mapping[binding].words[slot] = incoming;
-                title.play_se(events, SOUND_SELECT, 0);
+                title.play_sound_now(events, SOUND_SELECT, 0);
             }
         }
         title.last_controller_button = key_to_change;
@@ -3688,7 +3688,7 @@ fn switch_key_config(
             0 => {
                 title.key_config_side = 1 - title.key_config_side;
                 update_key_config_choices(title, manager, config);
-                title.play_se(events, SOUND_MOVE_MENU, 0);
+                title.play_sound_now(events, SOUND_MOVE_MENU, 0);
             }
             1 => {
                 let side_cfg = title.key_config_side.clamp(0, 1);
@@ -3708,7 +3708,7 @@ fn switch_key_config(
                 set_key_device(config, side_cfg, device);
                 set_indexed_sprite_choice(title, manager, i32::from(device), 48);
                 set_key_config_colors(title, device);
-                title.play_se(events, SOUND_MOVE_MENU, 0);
+                title.play_sound_now(events, SOUND_MOVE_MENU, 0);
             }
             2 => {
                 let side_cfg = title.key_config_side.clamp(0, 1);
@@ -3720,7 +3720,7 @@ fn switch_key_config(
                 let value = i32::from(*focus);
                 set_indexed_sprite_choice(title, manager, value, 49);
                 set_indexed_sprite_choice(title, manager, value, 42);
-                title.play_se(events, SOUND_MOVE_MENU, 0);
+                title.play_sound_now(events, SOUND_MOVE_MENU, 0);
             }
             _ => {}
         }
@@ -3730,7 +3730,7 @@ fn switch_key_config(
             0 => {
                 title.key_config_side = 1 - title.key_config_side;
                 update_key_config_choices(title, manager, config);
-                title.play_se(events, SOUND_MOVE_MENU, 0);
+                title.play_sound_now(events, SOUND_MOVE_MENU, 0);
             }
             1 => {
                 let side_cfg = title.key_config_side.clamp(0, 1);
@@ -3750,7 +3750,7 @@ fn switch_key_config(
                 set_key_device(config, side_cfg, device);
                 set_indexed_sprite_choice(title, manager, i32::from(device), 48);
                 set_key_config_colors(title, device);
-                title.play_se(events, SOUND_MOVE_MENU, 0);
+                title.play_sound_now(events, SOUND_MOVE_MENU, 0);
             }
             2 => {
                 let side_cfg = title.key_config_side.clamp(0, 1);
@@ -3762,7 +3762,7 @@ fn switch_key_config(
                 let value = i32::from(*focus);
                 set_indexed_sprite_choice(title, manager, value, 49);
                 set_indexed_sprite_choice(title, manager, value, 42);
-                title.play_se(events, SOUND_MOVE_MENU, 0);
+                title.play_sound_now(events, SOUND_MOVE_MENU, 0);
             }
             _ => {}
         }
@@ -3771,14 +3771,14 @@ fn switch_key_config(
     if input.word_06 & 0x1001 != 0 {
         match title.keyboard_selection {
             9 => {
-                title.play_se(events, SOUND_BACK, 0);
+                title.play_sound_now(events, SOUND_BACK, 0);
                 title.set_state(TITLE_SCREEN_OPTIONS);
                 config.bindings = title.key_config_mapping;
                 title.keyboard_selection = TITLE_OPTIONS_ITEM_KEY_CONFIG;
                 return 1;
             }
             8 => {
-                title.play_se(events, SOUND_SELECT, 0);
+                title.play_sound_now(events, SOUND_SELECT, 0);
                 title.key_config_mapping = config.bindings;
                 let side_cfg = title.key_config_side.clamp(0, 1);
                 config.side_focus_mode[side_cfg as usize] = 0;
@@ -3866,7 +3866,7 @@ fn play_selected_music(title: &MainMenu, events: &mut Vec<MainMenuEvent>) {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn switch_music_room(
+fn update_state12(
     title: &mut MainMenu,
     manager: &mut SpriteEngine,
     input: &crate::core::unsorted::input::ReplayInputState,
@@ -3979,7 +3979,7 @@ fn switch_music_room(
             }
         }
         let track_count = title.music_tracks.len().min(32) as i32;
-        if title.move_cursor_vertical(input, track_count, events) != 0 {
+        if title.move_menu_cursor(input, track_count, events) != 0 {
             if title.keyboard_selection < title.music_listing_offset {
                 title.music_listing_offset = title.keyboard_selection;
             } else if title.keyboard_selection >= title.music_listing_offset + 10 {
@@ -4035,7 +4035,7 @@ fn switch_music_room(
             return 1;
         }
         if input.word_06 & 0x000A != 0 {
-            title.play_se(events, SOUND_BACK, 0);
+            title.play_sound_now(events, SOUND_BACK, 0);
             title.state_timer = 0;
             title.set_state(TITLE_SCREEN_START_MENU);
             title.keyboard_selection = 5;
@@ -4221,7 +4221,7 @@ fn stage_available(title: &MainMenu, replay_index: i32, stage: i32) -> bool {
         .is_some_and(|s| s.is_some())
 }
 
-fn switch_replay_menu(
+fn update_state11(
     title: &mut MainMenu,
     manager: &mut SpriteEngine,
     input: &crate::core::unsorted::input::ReplayInputState,
@@ -4248,27 +4248,27 @@ fn switch_replay_menu(
         }
         1 => {
             if input.is_pressed_scrolling(UP) {
-                title.play_se(events, SOUND_MOVE_MENU, 0);
+                title.play_sound_now(events, SOUND_MOVE_MENU, 0);
                 title.keyboard_selection = wrapped_cursor(title.keyboard_selection - 1, 50);
                 title.state_timer = 0;
             }
             if input.is_pressed_scrolling(DOWN) {
-                title.play_se(events, SOUND_MOVE_MENU, 0);
+                title.play_sound_now(events, SOUND_MOVE_MENU, 0);
                 title.keyboard_selection = wrapped_cursor(title.keyboard_selection + 1, 50);
                 title.state_timer = 0;
             }
             if input.is_pressed_scrolling(LEFT) {
-                title.play_se(events, SOUND_MOVE_MENU, 0);
+                title.play_sound_now(events, SOUND_MOVE_MENU, 0);
                 title.keyboard_selection = wrapped_cursor(title.keyboard_selection - 25, 50);
                 title.state_timer = 0;
             }
             if input.is_pressed_scrolling(RIGHT) {
-                title.play_se(events, SOUND_MOVE_MENU, 0);
+                title.play_sound_now(events, SOUND_MOVE_MENU, 0);
                 title.keyboard_selection = wrapped_cursor(title.keyboard_selection + 25, 50);
                 title.state_timer = 0;
             }
             if input.word_06 & 0x000A != 0 {
-                title.play_se(events, SOUND_BACK, 0);
+                title.play_sound_now(events, SOUND_BACK, 0);
                 title.state_timer = 0;
                 title.set_state(TITLE_SCREEN_START_MENU);
                 title.keyboard_selection = 3;
@@ -4282,7 +4282,7 @@ fn switch_replay_menu(
                     .and_then(|s| s.as_ref())
                     .is_some()
                 {
-                    title.play_se(events, SOUND_SELECT, 0);
+                    title.play_sound_now(events, SOUND_SELECT, 0);
                     title.selected_replay = title.keyboard_selection;
                     title.current_screen_state = 2;
                     title.state_timer = 0;
@@ -4297,12 +4297,12 @@ fn switch_replay_menu(
                         guard += 1;
                     }
                 } else {
-                    title.play_se(events, SOUND_INVALID_ACTION, 0);
+                    title.play_sound_now(events, SOUND_INVALID_ACTION, 0);
                 }
             }
         }
         2 => {
-            let direction = title.move_cursor_vertical(input, 10, events);
+            let direction = title.move_menu_cursor(input, 10, events);
             if direction != 0 {
                 let mut guard = 0;
                 while !stage_available(title, title.selected_replay, title.keyboard_selection)
@@ -4406,21 +4406,21 @@ fn move_cursor_horizontal_keys(
         if title.keyboard_selection < 0 {
             title.keyboard_selection += count;
         }
-        title.play_se(events, SOUND_MOVE_MENU, 0);
+        title.play_sound_now(events, SOUND_MOVE_MENU, 0);
         -1
     } else if input.is_pressed_scrolling(RIGHT) {
         title.keyboard_selection = title.keyboard_selection.wrapping_add(1);
         if title.keyboard_selection >= count {
             title.keyboard_selection -= count;
         }
-        title.play_se(events, SOUND_MOVE_MENU, 0);
+        title.play_sound_now(events, SOUND_MOVE_MENU, 0);
         1
     } else {
         0
     }
 }
 
-fn switch_result_view(
+fn update_state13(
     title: &mut MainMenu,
     manager: &mut SpriteEngine,
     input: &crate::core::unsorted::input::ReplayInputState,
@@ -4488,7 +4488,7 @@ fn switch_result_view(
                     score.play_stats.character_unlocked[1][i] = 1;
                     score.play_stats.character_unlocked[2][i] = 1;
                 }
-                title.play_se(events, SOUND_EXTEND, 0);
+                title.play_sound_now(events, SOUND_EXTEND, 0);
                 step = 0;
             }
             title.title_result_unlock_step = step;
@@ -4517,7 +4517,7 @@ fn switch_result_view(
             }
 
             if word & 0x000A != 0 {
-                title.play_se(events, SOUND_BACK, 0);
+                title.play_sound_now(events, SOUND_BACK, 0);
                 title.state_timer = 0;
                 title.set_state(TITLE_SCREEN_START_MENU);
                 title.keyboard_selection = 4;
@@ -4532,7 +4532,7 @@ fn switch_result_view(
     1
 }
 
-fn switch_result_name_entry(
+fn update_state14(
     title: &mut MainMenu,
     manager: &mut SpriteEngine,
     input: &crate::core::unsorted::input::ReplayInputState,
@@ -4584,7 +4584,7 @@ fn switch_result_name_entry(
             let slot = title.name_slot_index;
             if slot < 5 {
                 if input.is_pressed_scrolling(UP) {
-                    title.play_se(events, SOUND_MOVE_MENU, 0);
+                    title.play_sound_now(events, SOUND_MOVE_MENU, 0);
                     title.keyboard_selection -= NAME_KEY_COLUMNS;
                     if title.keyboard_selection < 0 {
                         title.keyboard_selection += NAME_KEY_COUNT;
@@ -4595,7 +4595,7 @@ fn switch_result_name_entry(
                     title.state_timer = 0;
                 }
                 if input.is_pressed_scrolling(DOWN) {
-                    title.play_se(events, SOUND_MOVE_MENU, 0);
+                    title.play_sound_now(events, SOUND_MOVE_MENU, 0);
                     title.keyboard_selection += NAME_KEY_COLUMNS;
                     if title.keyboard_selection >= NAME_KEY_COUNT {
                         title.keyboard_selection -= NAME_KEY_COUNT;
@@ -4606,7 +4606,7 @@ fn switch_result_name_entry(
                     title.state_timer = 0;
                 }
                 if input.is_pressed_scrolling(LEFT) {
-                    title.play_se(events, SOUND_MOVE_MENU, 0);
+                    title.play_sound_now(events, SOUND_MOVE_MENU, 0);
                     if title.keyboard_selection % NAME_KEY_COLUMNS == 0 {
                         title.keyboard_selection += NAME_KEY_CONFIRM_COLUMN;
                     } else {
@@ -4618,7 +4618,7 @@ fn switch_result_name_entry(
                     title.state_timer = 0;
                 }
                 if input.is_pressed_scrolling(RIGHT) {
-                    title.play_se(events, SOUND_MOVE_MENU, 0);
+                    title.play_sound_now(events, SOUND_MOVE_MENU, 0);
                     if title.keyboard_selection % NAME_KEY_COLUMNS == NAME_KEY_CONFIRM_COLUMN {
                         title.keyboard_selection -= NAME_KEY_CONFIRM_COLUMN;
                     } else {
@@ -4634,7 +4634,7 @@ fn switch_result_name_entry(
                 if title.keyboard_selection == NAME_KEY_CONFIRM {
                     let encoded = score.encode(rng);
                     events.push(MainMenuEvent::SaveScore(encoded));
-                    title.play_se(events, SOUND_BACK, 0);
+                    title.play_sound_now(events, SOUND_BACK, 0);
                     title.state_timer = 0;
                     title.set_state(TITLE_SCREEN_REPLAY_SAVE);
                     if slot < 5
@@ -4663,7 +4663,7 @@ fn switch_result_name_entry(
                         let cursor = title.replay_name_cursor.clamp(0, 7) as usize;
                         rec.name[cursor] = value;
                     }
-                    title.play_se(events, SOUND_SELECT, 0);
+                    title.play_sound_now(events, SOUND_SELECT, 0);
                     if title.replay_name_cursor < 7 {
                         title.replay_name_cursor += 1;
                     } else {
@@ -4673,7 +4673,7 @@ fn switch_result_name_entry(
                 }
             }
             if input.word_06 & 0x000A != 0 {
-                title.play_se(events, SOUND_BACK, 0);
+                title.play_sound_now(events, SOUND_BACK, 0);
                 if slot < 5
                     && let Some(rec) = score.record_mut(
                         title.name_bank_index.clamp(0, 15) as usize,
@@ -4780,7 +4780,7 @@ fn name_keyboard_move(
 ) {
     let mut sel = title.keyboard_selection;
     if input.is_pressed_scrolling(UP) {
-        title.play_se(events, SOUND_MOVE_MENU, 0);
+        title.play_sound_now(events, SOUND_MOVE_MENU, 0);
         sel -= NAME_KEY_COLUMNS;
         if sel < 0 {
             sel += NAME_KEY_COUNT;
@@ -4791,7 +4791,7 @@ fn name_keyboard_move(
         title.state_timer = 0;
     }
     if input.is_pressed_scrolling(DOWN) {
-        title.play_se(events, SOUND_MOVE_MENU, 0);
+        title.play_sound_now(events, SOUND_MOVE_MENU, 0);
         sel += NAME_KEY_COLUMNS;
         if sel >= NAME_KEY_COUNT {
             sel -= NAME_KEY_COUNT;
@@ -4802,7 +4802,7 @@ fn name_keyboard_move(
         title.state_timer = 0;
     }
     if input.is_pressed_scrolling(LEFT) {
-        title.play_se(events, SOUND_MOVE_MENU, 0);
+        title.play_sound_now(events, SOUND_MOVE_MENU, 0);
         if sel % NAME_KEY_COLUMNS == 0 {
             sel += NAME_KEY_CONFIRM_COLUMN;
         } else {
@@ -4814,7 +4814,7 @@ fn name_keyboard_move(
         title.state_timer = 0;
     }
     if input.is_pressed_scrolling(RIGHT) {
-        title.play_se(events, SOUND_MOVE_MENU, 0);
+        title.play_sound_now(events, SOUND_MOVE_MENU, 0);
         if sel % NAME_KEY_COLUMNS == NAME_KEY_CONFIRM_COLUMN {
             sel -= NAME_KEY_CONFIRM_COLUMN;
         } else {
@@ -4891,7 +4891,7 @@ fn draw_name_keyboard(title: &mut MainMenu, base_x: f32, base_y: f32) {
     }
 }
 
-fn switch_replay_save(
+fn update_state15(
     title: &mut MainMenu,
     manager: &mut SpriteEngine,
     input: &crate::core::unsorted::input::ReplayInputState,
@@ -4926,7 +4926,7 @@ fn switch_replay_save(
                 } else {
                     title.menu_vm_start = 125;
                     title.menu_item_count = 2;
-                    title.update_menu_selection(manager);
+                    title.select_cursor_entry(manager);
                 }
             }
             if title.state_timer2 == 8 && title.current_screen_state == 0 {
@@ -4935,17 +4935,17 @@ fn switch_replay_save(
         }
         1 => {
             if move_cursor_horizontal_keys(title, input, 2, events) != 0 {
-                title.update_menu_selection(manager);
+                title.select_cursor_entry(manager);
             }
             let mut cancel_break = false;
             if input.word_06 & 0x000A != 0 {
                 if title.keyboard_selection == 0 {
-                    title.play_se(events, SOUND_BACK, 0);
+                    title.play_sound_now(events, SOUND_BACK, 0);
                     title.keyboard_selection = 1;
-                    title.update_menu_selection(manager);
+                    title.select_cursor_entry(manager);
                     cancel_break = true;
                 } else {
-                    title.play_se(events, SOUND_BACK, 0);
+                    title.play_sound_now(events, SOUND_BACK, 0);
                     title.state_timer = 0;
                     title.set_state(TITLE_SCREEN_START_MENU);
                     title.keyboard_selection = 0;
@@ -4962,7 +4962,7 @@ fn switch_replay_save(
             if !cancel_break && input.word_06 & 0x1001 != 0 {
                 let cancel = title.keyboard_selection == 1;
                 if cancel {
-                    title.play_se(events, SOUND_BACK, 0);
+                    title.play_sound_now(events, SOUND_BACK, 0);
                     title.state_timer = 0;
                     title.set_state(TITLE_SCREEN_START_MENU);
                     title.keyboard_selection = 0;
@@ -4985,11 +4985,11 @@ fn switch_replay_save(
         }
         2 => {
             if title.state_timer2 >= 6 {
-                if title.move_cursor_vertical(input, 25, events) != 0 {
-                    title.update_menu_selection(manager);
+                if title.move_menu_cursor(input, 25, events) != 0 {
+                    title.select_cursor_entry(manager);
                 }
                 if input.word_06 & 0x000A != 0 {
-                    title.play_se(events, SOUND_BACK, 0);
+                    title.play_sound_now(events, SOUND_BACK, 0);
                     title.keyboard_selection = 0;
                     title.state_timer2 = 0;
                     title.current_screen_state = 1;
@@ -4997,9 +4997,9 @@ fn switch_replay_save(
                     manager.execute_script_array(&mut title.vms, rng);
                     title.menu_vm_start = 125;
                     title.menu_item_count = 2;
-                    title.update_menu_selection(manager);
+                    title.select_cursor_entry(manager);
                 } else if input.word_06 & 0x1001 != 0 {
-                    title.play_se(events, SOUND_SELECT, 0);
+                    title.play_sound_now(events, SOUND_SELECT, 0);
                     title.selected_replay = title.keyboard_selection;
                     title.keyboard_selection = 0;
                     let occupied = title
@@ -5013,7 +5013,7 @@ fn switch_replay_save(
                         manager.execute_script_array(&mut title.vms, rng);
                         title.menu_vm_start = 129;
                         title.menu_item_count = 2;
-                        title.update_menu_selection(manager);
+                        title.select_cursor_entry(manager);
                     } else {
                         title.keyboard_selection = NAME_KEY_CONFIRM;
                         title.current_screen_state = 4;
@@ -5028,17 +5028,17 @@ fn switch_replay_save(
         3 => {
             if title.state_timer2 >= 10 {
                 if move_cursor_horizontal_keys(title, input, 2, events) != 0 {
-                    title.update_menu_selection(manager);
+                    title.select_cursor_entry(manager);
                 }
                 let flags = input.word_06;
                 if flags & 0x000A != 0 || (flags & 0x1001 != 0 && title.keyboard_selection == 1) {
-                    title.play_se(events, SOUND_BACK, 0);
+                    title.play_sound_now(events, SOUND_BACK, 0);
                     title.current_screen_state = 2;
                     title.keyboard_selection = 0;
                     manager.set_interrupt_array(&mut title.vms, 22);
                     manager.execute_script_array(&mut title.vms, rng);
                 } else if flags & 0x1001 != 0 {
-                    title.play_se(events, SOUND_SELECT, 0);
+                    title.play_sound_now(events, SOUND_SELECT, 0);
                     title.keyboard_selection = NAME_KEY_CONFIRM;
                     title.current_screen_state = 4;
                     manager.set_interrupt_array(&mut title.vms, 23);
@@ -5050,7 +5050,7 @@ fn switch_replay_save(
             name_keyboard_move(title, input, events);
             if input.word_06 & 0x1001 != 0 {
                 if title.keyboard_selection == NAME_KEY_CONFIRM {
-                    title.play_se(events, SOUND_SELECT, 0);
+                    title.play_sound_now(events, SOUND_SELECT, 0);
                     let path = format!(
                         "replay/th9_{:02}.rpy",
                         title.selected_replay.clamp(0, 49) + 1
@@ -5072,7 +5072,7 @@ fn switch_replay_save(
                     };
                     let cursor = title.replay_name_cursor.clamp(0, 8) as usize;
                     title.replay_name[cursor] = value;
-                    title.play_se(events, SOUND_SELECT, 0);
+                    title.play_sound_now(events, SOUND_SELECT, 0);
                     if title.replay_name_cursor < 7 {
                         title.replay_name_cursor += 1;
                     } else {
@@ -5082,7 +5082,7 @@ fn switch_replay_save(
                 }
             }
             if input.word_06 & 0x000A != 0 {
-                title.play_se(events, SOUND_BACK, 0);
+                title.play_sound_now(events, SOUND_BACK, 0);
                 if title.replay_name_cursor == 7 && title.replay_name[7] != b' ' {
                     title.replay_name[7] = b' ';
                 } else if title.replay_name_cursor > 0 {
