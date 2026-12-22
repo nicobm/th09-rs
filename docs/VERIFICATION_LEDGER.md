@@ -125,13 +125,13 @@ diagnostic; do not copy its output by hand into these tables.
 
 | Metric | Covered | Required | Coverage |
 | :--- | ---: | ---: | ---: |
-| Golden format / pipeline checks | 55 | 55 | 100.00% |
+| Golden format / pipeline checks | 69 | 69 | 100.00% |
 | Headless scenarios | 38 | 38 | 100.00% |
 | Live-asset scenarios | 8 | 8 | 100.00% |
 | All required scenarios | 46 | 46 | 100.00% |
 | Engineering guardrails | 3 | 3 | 100.00% |
 
-Detected Rust `#[test]` functions: 315.
+Detected Rust `#[test]` functions: 329.
 
 ### Engineering guardrails
 
@@ -202,6 +202,20 @@ Guardrails passing: 3 / 3 (100.00%).
 | GameWindow startup and shortcuts | engine | `test:src/platform/game_window.rs::instance_lock_and_startup_resolution` | covered | Abstract-socket instance lock, startup flag bit and .lnk resolution |
 | GameWindow Shell Link parser | engine | `test:src/platform/game_window.rs::shell_link_parser_and_shortcut_resolution` | covered | ANSI/Unicode LinkInfo, StringData relative path and destination buffer limit |
 | GameWindow render-state table | engine | `test:src/platform/game_window.rs::create_window_and_reset_render_state_tables` | covered | CreateGameWindow sizes/result and fixed TH09 D3D state-table defaults |
+| Supervisor config and option queries | engine | `test:src/core/supervisor.rs::constructor_config_queries_effects_and_critical_sections` | covered | Option-bit getters, speedhack/recording-FPS flags, critical sections and fog/render-state calls |
+| Supervisor config load and BGM probe | engine | `test:src/core/supervisor.rs::config_load_branches_bgm_probe_and_writeback` | covered | Config validation/defaults, thbgm version probe, enabled-option logs and writeback failure |
+| Supervisor timers play stats and version | engine | `test:src/core/supervisor.rs::timers_play_stats_and_version_checksum` | covered | Play/game time accumulation, TickTimer branches, .ver matching and executable checksum |
+| Supervisor D3D capabilities and init | engine | `test:src/core/supervisor.rs::d3d_capability_formatting_and_initialization` | covered | Capability line/report formatting and D3D interface failure/success |
+| Supervisor audio and music routing | engine | `test:src/core/supervisor.rs::audio_music_table_command_routing_and_unlocks` | covered | WAV/MIDI music table commands, fades, unlock flags and mode edge cases |
+| Supervisor viewports and loading VMs | engine | `test:src/core/supervisor.rs::viewports_camera_modes_and_shake_state` | covered | Camera/viewport math, side selection, loading VM setup/finish/hide, effect start and loading draw |
+| Supervisor snapshot and BMP encoding | engine | `test:src/core/supervisor.rs::snapshot_bmp_encoding_and_format_switch` | covered | X8R8G8B8 bottom-up BGR BMP encoding, pitch handling and 16-bit/unknown formats |
+| Supervisor DirectInput setup | engine | `test:src/core/supervisor.rs::dinput_setup_enumeration_and_error_paths` | covered | DirectInput keyboard/controller setup, enumeration callbacks, axis ranges and error paths |
+| Supervisor startup/added callbacks | engine | `test:src/core/supervisor.rs::startup_and_added_callbacks_loading_and_error_flows` | covered | Startup thread assets/audio/MIDI/volume/score, AddedCallback loading and error returns |
+| Supervisor FPS sampling | engine | `test:src/core/supervisor.rs::fps_calculation_and_check_fps_paths` | covered | Wall/QPC FPS averages, lag accumulation, display suppression and refresh probe thresholds |
+| Supervisor network service | engine | `test:src/core/supervisor.rs::network_service_update_flow_handshake_frames_sync_and_stop` | covered | Host/join phases, handshake/frame packets, prediction/prefill, queue sync waits and stop/reset |
+| Supervisor OnUpdate state machine | engine | `test:src/core/supervisor.rs::on_update_state_machine_transitions_and_failures` | covered | Title/game/ending transition table, loading gates, effect counter, version cadence and failure codes |
+| Supervisor lifecycle draw and deletion | engine | `test:src/core/supervisor.rs::startup_deleted_threads_draw_main_and_loading_fps_helpers` | covered | Threads start/close, DrawMain fading, DrawFps VM, startup errors, deletion cleanup and chain registration |
+| Supervisor network thunk and mapping | engine | `test:src/core/supervisor.rs::network_message_thunk_and_controller_mapping_conversion` | covered | Message thunk dispatch and config-to-replay-input binding copy |
 
 ### Required scenario coverage
 
