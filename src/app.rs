@@ -65,6 +65,10 @@ struct Running {
     window_state: GameWindow,
     window_flags: u32,
     window_cursor: CursorState,
+    /// Remaining frames allowed to re-request the windowed 1024x768 size.
+    /// Wayland ignores inner-size requests while the last configure is still
+    /// fullscreen; retrying until the compositor clears that state avoids
+    /// leaving a window at the monitor/fullscreen dimensions.
     windowed_resize_frames: u8,
     gameplay: Option<Gameplay>,
 }
@@ -363,7 +367,7 @@ impl App {
         self.fullscreen = on;
         if let Shell::Running(r) = &mut self.shell {
             r.fullscreen = on;
-            r.windowed_resize_frames = if on { 0 } else { 2 };
+            r.windowed_resize_frames = if on { 0 } else { 60 };
         }
         apply_window_mode(self.window(), on);
     }
@@ -456,7 +460,7 @@ fn frame(r: &mut Running) -> Frame {
                 TitleEvent::FullscreenChanged(fullscreen) => {
                     if !r.headless {
                         r.fullscreen = fullscreen;
-                        r.windowed_resize_frames = if fullscreen { 0 } else { 2 };
+                        r.windowed_resize_frames = if fullscreen { 0 } else { 60 };
                         apply_window_mode(&r.window, fullscreen);
                     }
                 }
@@ -516,12 +520,18 @@ fn frame(r: &mut Running) -> Frame {
             }
         }
     }
-    if r.windowed_resize_frames > 0
-        && !r.fullscreen
-        && r.window.fullscreen().is_none()
-    {
-        let _ = r.window.request_inner_size(default_windowed_size());
-        r.windowed_resize_frames -= 1;
+    let want_logical = default_windowed_size();
+    let scale = r.window.scale_factor();
+    let current = r.window.inner_size();
+    if r.windowed_resize_frames > 0 && !r.fullscreen {
+        if windowed_size_reached(current, scale) {
+            r.windowed_resize_frames = 0;
+        } else {
+            let _ = r.window.request_inner_size(want_logical);
+            r.windowed_resize_frames -= 1;
+        }
+    } else if r.fullscreen {
+        r.windowed_resize_frames = 0;
     }
     let size = r.window.inner_size();
     r.gfx.resize(size.width, size.height);
@@ -820,6 +830,14 @@ fn default_windowed_size() -> winit::dpi::LogicalSize<f64> {
     )
 }
 
+/// Whether the window's physical inner size currently corresponds to the
+/// 1024x768 logical windowed target (tolerant of fractional-scale rounding).
+fn windowed_size_reached(current: winit::dpi::PhysicalSize<u32>, scale: f64) -> bool {
+    let current = current.to_logical::<f64>(scale);
+    (current.width - f64::from(DEFAULT_WINDOWED_WIDTH)).abs() < 1.0
+        && (current.height - f64::from(DEFAULT_WINDOWED_HEIGHT)).abs() < 1.0
+}
+
 /// Port policy: every launch starts in borderless fullscreen regardless of
 /// the saved `th09.cfg` window-mode byte.
 fn force_launch_fullscreen(config: &mut GameConfig) {
@@ -831,6 +849,9 @@ fn apply_window_mode(window: &Window, fullscreen: bool) {
         window.set_fullscreen(Some(Fullscreen::Borderless(None)));
     } else {
         window.set_fullscreen(None);
+        // Some Wayland shells keep a maximized state across
+        // unset_fullscreen; clear it so request_inner_size is honored.
+        window.set_maximized(false);
     }
 }
 
@@ -902,5 +923,21 @@ mod tests {
         assert_eq!(config.windowed, 0);
         assert_eq!(default_windowed_size().width, f64::from(DEFAULT_WINDOWED_WIDTH));
         assert_eq!(default_windowed_size().height, f64::from(DEFAULT_WINDOWED_HEIGHT));
+        assert!(windowed_size_reached(
+            winit::dpi::PhysicalSize::new(1024, 768),
+            1.0
+        ));
+        assert!(windowed_size_reached(
+            winit::dpi::PhysicalSize::new(2048, 1536),
+            2.0
+        ));
+        assert!(!windowed_size_reached(
+            winit::dpi::PhysicalSize::new(1920, 1080),
+            1.0
+        ));
+        assert!(!windowed_size_reached(
+            winit::dpi::PhysicalSize::new(1920, 768),
+            1.0
+        ));
     }
 }
