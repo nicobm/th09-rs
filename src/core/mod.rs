@@ -28,6 +28,7 @@ pub mod game_manager;
 pub mod gameplay;
 pub mod input;
 pub mod player;
+pub mod replay_runtime;
 pub mod rng;
 pub mod screen_effect;
 pub mod stage_background;

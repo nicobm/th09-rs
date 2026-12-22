@@ -596,6 +596,17 @@ fn update_gameplay(r: &mut Running) -> GameplayStep {
 }
 
 fn start_gameplay(r: &mut Running, info: GameManagerState) -> anyhow::Result<()> {
+    let replay_file = if info.flags & 8 != 0 && !info.selected_replay_path.is_empty() {
+        let path = info.selected_replay_path.as_str();
+        if path.starts_with("demo/") {
+            r.data.archive.read(path).ok()
+        } else {
+            let relative = path.trim_start_matches("./");
+            std::fs::read(r.data.dir.join(relative)).ok()
+        }
+    } else {
+        None
+    };
     let gameplay = Gameplay::load(
         info,
         &r.data.archive,
@@ -603,6 +614,7 @@ fn start_gameplay(r: &mut Running, info: GameManagerState) -> anyhow::Result<()>
         &mut r.session.rng,
         &mut r.session.score,
         &r.session.config,
+        replay_file,
     )?;
     log::info!(
         "stage started: index {} ({}) mode {} difficulty {}",

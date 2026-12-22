@@ -35,6 +35,7 @@ use crate::core::player::{
     BulletCancelPayload, EffectPool, PlayerEvent, PlayerFrameInputs, PlayerRenderOrigin,
     PlayerState, PlayerVmTarget, PLAYER_SHOT_COUNT,
 };
+use crate::core::replay_runtime::ReplayManager;
 use crate::core::rng::Rng;
 use crate::core::screen_effect::{ScreenEffectKind, ScreenEffectManager};
 use crate::core::stage_background::StageBackground;
@@ -112,6 +113,7 @@ pub struct Gameplay {
     pub effects: [EffectManager; 2],
     pub shared_effects: EffectManager,
     pub screen_effects: ScreenEffectManager,
+    pub replay: ReplayManager,
     pub enemies: [EnemyManager; 2],
     pub enemy_ecl: [EclFile; 2],
     pub player_ecl: [EclFile; 2],
@@ -130,6 +132,7 @@ pub struct Gameplay {
     pub stage_index: i32,
     pub music_id: i32,
     pub focus_modes: [u8; 2],
+    pub recorded_fps: i32,
     pending_sounds: Vec<(i32, i32)>,
 }
 
@@ -143,8 +146,45 @@ impl Gameplay {
         rng: &mut Rng,
         score: &mut ScoreData,
         config: &GameConfig,
+        replay_file: Option<Vec<u8>>,
     ) -> Result<Self> {
-        prepare_game_manager(&mut selection, config, rng, score);
+        let mut gameplay_config = config.clone();
+        let is_replay =
+            selection.flags & 8 != 0 && !selection.selected_replay_path.is_empty();
+        let replay = if is_replay {
+            reset_game_manager_setup(&mut selection, &gameplay_config, rng);
+            let path = selection.selected_replay_path.clone();
+            let mut manager = ReplayManager::create(1, Some(path.clone()));
+            if let Some(bytes) = replay_file.as_ref() {
+                manager.replay_data = ReplayManager::load_replay_data(bytes);
+            }
+            let fallback_bytes = replay_file.clone();
+            if manager.begin_playback_stage(
+                &mut selection,
+                &mut gameplay_config,
+                rng,
+                |requested| {
+                    if requested == path {
+                        fallback_bytes.clone()
+                    } else {
+                        None
+                    }
+                },
+            ) != 0
+            {
+                bail!("cannot load replay {path}");
+            }
+            selection.select_opponent_configuration(rng, score, false);
+            apply_rank_setup(&mut selection);
+            manager
+        } else {
+            reset_game_manager_setup(&mut selection, &gameplay_config, rng);
+            selection.select_opponent_configuration(rng, score, false);
+            let mut manager = ReplayManager::create(0, None);
+            manager.begin_recording_stage(&selection, &gameplay_config);
+            apply_rank_setup(&mut selection);
+            manager
+        };
         let stage_index = selection.value_f4;
         let (world_anm, world_std) = stage_paths(stage_index);
         let mut anm = AnmManager::new();
@@ -347,6 +387,7 @@ impl Gameplay {
             effects,
             shared_effects,
             screen_effects,
+            replay,
             enemies,
             enemy_ecl,
             player_ecl,
@@ -364,7 +405,8 @@ impl Gameplay {
             defeated: false,
             stage_index,
             music_id: 2 + stage_index.clamp(0, 8),
-            focus_modes: config.side_focus_mode,
+            focus_modes: gameplay_config.side_focus_mode,
+            recorded_fps: 60,
             pending_sounds: Vec::new(),
         })
     }
@@ -409,6 +451,9 @@ impl Gameplay {
     ) {
         if self.paused {
             return;
+        }
+        if self.gm.flags & 8 != 0 {
+            self.replay.playback_input_and_fps(inputs, &self.gm, config);
         }
         self.frame = self.frame.wrapping_add(1);
         self.update_counters();
@@ -605,6 +650,10 @@ impl Gameplay {
             && matches!(self.players[0].get_update_state(), 0 | 3)
         {
             self.defeated = true;
+        }
+        if self.replay.replay_mode == 0 {
+            self.replay
+                .record_input_and_fps(inputs, &self.gm, self.recorded_fps);
         }
     }
 
@@ -2501,13 +2550,10 @@ pub fn enemy_anm_path(value_f4: i32) -> &'static str {
     }
 }
 
-/// Apply `GameManagerSetupLayout::OnUpdate` / `GameplaySetupThread` setup
-/// semantics to the title handoff snapshot.
-pub fn prepare_game_manager(
+fn reset_game_manager_setup(
     gm: &mut GameManagerState,
     config: &GameConfig,
-    rng: &mut Rng,
-    score: &mut ScoreData,
+    rng: &Rng,
 ) {
     gm.initialize_coordinate_bounds();
     gm.flags |= 4;
@@ -2534,9 +2580,11 @@ pub fn prepare_game_manager(
     gm.sides[0].runtime.value14 = 0;
     gm.sides[1].runtime.value00 = 0.0;
     gm.sides[1].runtime.value14 = 0;
-    gm.seed_copy = gm.seed;
-    gm.select_opponent_configuration(rng, score, false);
+    gm.seed = rng.seed;
+    gm.seed_copy = rng.seed;
+}
 
+fn apply_rank_setup(gm: &mut GameManagerState) {
     let game_mode2 = gm.game_mode == 2;
     let stage = gm.stage_number;
     match gm.difficulty {
@@ -2585,6 +2633,19 @@ pub fn prepare_game_manager(
     gm.rank_elapsed_frames = 0;
     gm.playtime_frames = 0;
     gm.replay_pause_recorded = 0;
+}
+
+/// Apply `GameManagerSetupLayout::OnUpdate` / `GameplaySetupThread` setup
+/// semantics to the title handoff snapshot.
+pub fn prepare_game_manager(
+    gm: &mut GameManagerState,
+    config: &GameConfig,
+    rng: &mut Rng,
+    score: &mut ScoreData,
+) {
+    reset_game_manager_setup(gm, config, rng);
+    gm.select_opponent_configuration(rng, score, false);
+    apply_rank_setup(gm);
 }
 
 fn draw_enemy(
@@ -2943,6 +3004,7 @@ mod tests {
             ],
             shared_effects: EffectManager::new(2, 4, 1),
             screen_effects: ScreenEffectManager::new(),
+            replay: ReplayManager::new(),
             enemies: [EnemyManager::new(0), EnemyManager::new(1)],
             enemy_ecl: [ecl.clone(), ecl.clone()],
             player_ecl: [ecl.clone(), ecl],
@@ -2961,6 +3023,7 @@ mod tests {
             stage_index: 0,
             music_id: 2,
             focus_modes: [0, 0],
+            recorded_fps: 60,
             pending_sounds: Vec::new(),
         });
         (

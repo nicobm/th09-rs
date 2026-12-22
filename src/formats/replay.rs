@@ -65,7 +65,7 @@ fn put_u16(b: &mut [u8], o: usize, v: u16) {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FrameHeader {
     pub value00: u32,
     pub stage_seed: u16,

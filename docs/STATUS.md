@@ -355,6 +355,11 @@ Milestone M0/M1/M2/M3 foundation — title menus/selection and a playable first-
       `data/endstaff.end`), NUL-terminated parameters, fades, text VMs, music
       events, play-stat unlock rules and real-asset host bridge; smoke run
       completed all 14 character ending scripts with real assets.
+- [x] `core::replay_runtime`: T9RP save USER metadata, linked recording
+      buffers with 30-frame FPS sampling and rollover, playback input/FPS
+      streams, frame-sync capture, focus aux counter, stage header/config/RNG
+      restore and `ControlPlaybackFrameAdvance`; gameplay records normal
+      sessions and plays selected/demo replays through loaded files.
 - [x] Renderer quad triangulation fix: `Gfx::do_quad` now uses the native D3D
       vertex-strip index order for ANM/stage/HUD quads (TL,TR,BL,BR) while
       rect/image/sprite paths emit matching anchored TL,TR,BL,BR corners,
@@ -372,7 +377,7 @@ Milestone M0/M1/M2/M3 foundation — title menus/selection and a playable first-
 - [x] Text rasteriser updated to TH09 `TextHelper` semantics (gentle falloff
       only for the shadowless path) and CJK font fallback order prefers static
       Regular faces (WenQuanYi / Droid) over Thin-default Noto VF.
-- [x] 227 unit tests + 5 ledger-tool tests + 12 CLI integration tests = 244
+- [x] 232 unit tests + 5 ledger-tool tests + 12 CLI integration tests = 249
       passing; clippy clean.
 - [x] Pure-Rust dependency audit: replaced `chrono` with `src/datetime.rs`
       (Gregorian civil conversion + TZif v1/v2/v3 local-offset parser),
