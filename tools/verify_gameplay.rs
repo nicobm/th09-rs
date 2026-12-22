@@ -7,9 +7,12 @@
 //! Visual cases launch the real Wayland/Vulkan binary hidden but headless
 //! (`TH09_HEADLESS=1`), fast-forwarding 60 Hz logic frames without rendering
 //! non-capture swapchain frames (`TH09_FAST_FRAMES=1`) and verifying its
-//! 640x480 offscreen captures. The normal game launch never sets those flags
-//! and remains visible fullscreen. Core cases load the same real archive into
-//! the translated gameplay/front/replay/ending/audio subsystems directly.
+//! 640x480 offscreen captures. Each app run uses a temporary sandbox with
+//! hardlinked/asset-linked `th09.dat`/`thbgm.dat` so `th09.cfg`, `score.dat`,
+//! logs or `replay/` writes never modify the user's assets directory. The
+//! normal game launch never sets headless/fast flags and remains visible
+//! fullscreen. Core cases load the same real archive into the translated
+//! gameplay/front/replay/ending/audio subsystems directly.
 
 #![forbid(unsafe_code)]
 #![allow(clippy::too_many_arguments)]
@@ -151,11 +154,78 @@ fn diff_pct(a: &Frame, b: &Frame) -> Result<f64> {
     Ok(100.0 * changed as f64 / pixels.max(1) as f64)
 }
 
-fn temp_png(tag: &str) -> Result<PathBuf> {
+fn temp_dir() -> Result<PathBuf> {
     let dir = env::temp_dir().join("th09-verify-gameplay");
     std::fs::create_dir_all(&dir)
         .map_err(|e| format!("create {}: {e}", dir.display()))?;
-    Ok(dir.join(format!("{tag}.png")))
+    Ok(dir)
+}
+
+fn temp_png(tag: &str) -> Result<PathBuf> {
+    Ok(temp_dir()?.join(format!("{tag}.png")))
+}
+
+fn link_asset(source: &Path, destination: &Path) -> Result<()> {
+    if destination.exists() {
+        std::fs::remove_file(destination)
+            .map_err(|e| format!("remove {}: {e}", destination.display()))?;
+    }
+    if std::fs::hard_link(source, destination).is_ok() {
+        return Ok(());
+    }
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(source, destination).map_err(|e| {
+            format!(
+                "link {} -> {}: {e}",
+                destination.display(),
+                source.display()
+            )
+        })
+    }
+    #[cfg(not(unix))]
+    {
+        std::fs::copy(source, destination)
+            .map(|_| ())
+            .map_err(|e| format!("copy {}: {e}", destination.display()))
+    }
+}
+
+fn make_assets_sandbox(real_assets: &Path, tag: &str) -> Result<PathBuf> {
+    let sandbox = temp_dir()?.join(format!("sandbox-{tag}"));
+    if sandbox.exists() {
+        std::fs::remove_dir_all(&sandbox)
+            .map_err(|e| format!("remove sandbox {}: {e}", sandbox.display()))?;
+    }
+    std::fs::create_dir_all(sandbox.join("replay"))
+        .map_err(|e| format!("create sandbox {}: {e}", sandbox.display()))?;
+    for name in ["th09.dat", "thbgm.dat", "th09.cfg", "score.dat"] {
+        let source = real_assets.join(name);
+        if source.is_file() {
+            let destination = sandbox.join(name);
+            if name == "th09.cfg" || name == "score.dat" {
+                // Keep writable saves out of the user's asset directory while
+                // preserving deterministic input configuration if present.
+                std::fs::copy(&source, &destination)
+                    .map_err(|e| format!("copy {}: {e}", destination.display()))?;
+            } else {
+                link_asset(&source, &destination)?;
+            }
+        }
+    }
+    if !sandbox.join("th09.dat").exists() {
+        return Err(format!(
+            "assets directory {} is missing th09.dat",
+            real_assets.display()
+        ));
+    }
+    if !sandbox.join("thbgm.dat").exists() {
+        return Err(format!(
+            "assets directory {} is missing thbgm.dat",
+            real_assets.display()
+        ));
+    }
+    Ok(sandbox)
 }
 
 fn run_app(
@@ -194,10 +264,11 @@ fn run_app_with_env(
     if png.exists() {
         std::fs::remove_file(&png).map_err(|e| format!("remove {}: {e}", png.display()))?;
     }
+    let sandbox = make_assets_sandbox(assets, tag)?;
     let mut cmd = Command::new(binary);
-    cmd.current_dir(assets)
+    cmd.current_dir(&sandbox)
         .arg("--assets")
-        .arg(assets)
+        .arg(&sandbox)
         .env("TH09_SEED", "12345")
         .env("TH09_HEADLESS", "1")
         .env("TH09_FAST_FRAMES", "1")
@@ -246,6 +317,7 @@ fn run_app_with_env(
     let output = cmd
         .output()
         .map_err(|e| format!("failed to run {}: {e}", binary.display()))?;
+    let _ = std::fs::remove_dir_all(&sandbox);
     let combined = format!(
         "{}\n{}",
         String::from_utf8_lossy(&output.stdout),

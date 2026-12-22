@@ -27,6 +27,26 @@
   collisions and edge cases. Tests must use synthetic/data-independent fixtures
   unless the user supplied real assets.
 
+## Verification-only headless / fast-forward policy
+
+- Normal development, live testing and interactive debugging must use the
+  visible Wayland window exactly as a player does. Never set
+  `TH09_HEADLESS` or `TH09_FAST_FRAMES` when a human is playing, watching the
+  screen, inspecting a bug or debugging interactively; the user must be able to
+  see and control the game window.
+- `TH09_HEADLESS=1` and `TH09_FAST_FRAMES=1` exist **only** for automated
+  Verification Ledger cases in `tools/verify_gameplay.rs` (scripted input,
+  real-asset PNG captures and assertions). They create a hidden non-fullscreen
+  window (`.with_visible(false)`, never `set_minimized(true)` as the primary
+  mechanism) and advance logic without real-time 60 Hz waits while rendering
+  only the capture frame offscreen.
+- The normal launch without those variables must remain unchanged: visible
+  fullscreen Wayland window and normal input. Do not use headless hooks for
+  gameplay behavior or manual playtests.
+- `verify_gameplay` writes `th09.cfg`, `score.dat`, logs or `replay/` only in a
+  temporary sandbox linked/copied from the real assets; never mutate the
+  user's asset folder during verification.
+
 ## Workflow
 
 - Read this file and inspect neighboring code and docs before editing.
