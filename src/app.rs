@@ -577,6 +577,10 @@ fn update_gameplay(r: &mut Running) -> GameplayStep {
     }
     let music_id = gameplay.music_id;
     let music_mode = r.session.config.music_mode;
+    let fade_out_music = gameplay.take_fade_out_music();
+    if fade_out_music {
+        r.audio.fade_out_bgm(3.0);
+    }
     let events = gameplay.take_ascii_events();
     let mut step = GameplayStep::Continue;
     for event in events {
@@ -653,9 +657,18 @@ fn start_gameplay(r: &mut Running, info: GameManagerState) -> anyhow::Result<()>
 }
 
 fn reset_to_title(r: &mut Running) {
+    let result_record = r.gameplay.as_mut().map(|gameplay| {
+        gameplay.gm.cut_chain();
+        let record = gameplay.finalize_result_record();
+        gameplay.gm.finalize_deleted();
+        record
+    });
     r.gameplay = None;
     r.audio.pause_bgm(false);
     r.title = TitleScreen::new();
+    if let Some(record) = result_record {
+        r.title.set_result_score_record(record);
+    }
     r.title.setup_after_anm(&mut r.manager, &mut r.session.rng);
     r.title_effects = ScreenEffectManager::new();
     r.title_effects.register(

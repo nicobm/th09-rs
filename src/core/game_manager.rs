@@ -185,6 +185,39 @@ impl GameManagerState {
         self.game_mode == 2
     }
 
+    /// `GameManagerSetupLayout::AdvanceTimedState`: award the timed gauge
+    /// extension below 7.0 (returns true when SOUND_EXTEND plays), advance the
+    /// phase counter and pin story/extra phases at 99999.
+    pub fn advance_timed_state(&mut self) -> bool {
+        let mut play_extend = false;
+        let state = &mut self.sides[0].runtime;
+        if state.value00 < 7.0 {
+            state.value00 += 1.0;
+            play_extend = true;
+        }
+        state.phase = (state.phase as u32).wrapping_add(1) as i32;
+        if self.game_mode == 1 {
+            if state.phase >= 8 {
+                state.phase = 99999;
+            }
+        } else if state.phase >= 5 {
+            state.phase = 99999;
+        }
+        play_extend
+    }
+
+    /// `GameManager_CutChain`: clamp final side scores to 999,999,999 and
+    /// publish them to the interpolated score word, restoring game speed.
+    pub fn cut_chain(&mut self) {
+        for side in &mut self.sides {
+            if side.runtime.score >= 1_000_000_000 {
+                side.runtime.score = 999_999_999;
+            }
+            side.runtime.value04 = side.runtime.score as u32;
+        }
+        self.speed = 1.0;
+    }
+
     /// `GameManagerSetupLayout::CleanupGameplayState` rank/state tail.
     pub fn cleanup_rank_state(&mut self) {
         if self.game_mode == 2 {
@@ -257,6 +290,35 @@ impl GameManagerState {
 
     pub fn has_flag_bit0(&self) -> bool {
         self.flags & 1 != 0
+    }
+
+    /// `SupervisorAudioGameManagerView::HasFlagBit1`: bit 1 of the
+    /// GameManager flags word.
+    pub fn has_flag_bit1(&self) -> bool {
+        (self.flags >> 1) & 1 != 0
+    }
+
+    /// `GameManagerSetupLayout::OnDraw`: promote the live pause flag to state
+    /// 2, then report whether the draw chain should continue.
+    pub fn setup_on_draw(&mut self, supervisor_state: i32) -> bool {
+        if self.in_game_menu != 0 {
+            self.in_game_menu = 2;
+        }
+        supervisor_state == 2
+            && self.flags & 0x60 != 0x20
+            && self.gameplay_setup_state == 0
+    }
+
+    /// `GameManagerSetupLayout::DeletedCallback` state publication side:
+    /// remember previous character selections/stage, clear the active chain
+    /// flag and reset the stage frame counter.
+    pub fn finalize_deleted(&mut self) {
+        for side in &mut self.sides {
+            side.previous_character_id = side.character_id;
+        }
+        self.value_f8 = self.value_f4;
+        self.flags &= !4;
+        self.stage_frame_count = 0;
     }
 
     /// `GameManagerValueCCView::SubtractSaturating` on `exGaugeBonus`.
@@ -1133,5 +1195,80 @@ mod tests {
         let mut rng = Rng::new(1);
         gm.select_opponent_configuration(&mut rng, &mut score, true);
         assert!(gm.selected_entry.character04 >= 0);
+    }
+
+    #[test]
+    fn advance_timed_state_and_cut_chain_match_native_limits() {
+        let mut gm = GameManagerState::default();
+        gm.game_mode = 0;
+        gm.sides[0].runtime.value00 = 5.0;
+        gm.sides[0].runtime.phase = 0;
+        assert!(gm.advance_timed_state());
+        assert_eq!(gm.sides[0].runtime.value00, 6.0);
+        assert_eq!(gm.sides[0].runtime.phase, 1);
+        assert!(gm.advance_timed_state());
+        assert_eq!(gm.sides[0].runtime.value00, 7.0);
+        assert_eq!(gm.sides[0].runtime.phase, 2);
+        // At 7.0 the extend sound no longer plays, but phase still advances
+        // and pins once it reaches the story limit of 5.
+        assert!(!gm.advance_timed_state());
+        assert_eq!(gm.sides[0].runtime.phase, 3);
+        for _ in 0..4 {
+            gm.advance_timed_state();
+        }
+        assert_eq!(gm.sides[0].runtime.phase, 99999);
+
+        // Extra mode pins at phase 8.
+        gm.game_mode = 1;
+        gm.sides[0].runtime.phase = 7;
+        assert!(!gm.advance_timed_state());
+        assert_eq!(gm.sides[0].runtime.phase, 99999);
+
+        // CutChain clamps 1e9+ scores and publishes value04 for both sides.
+        gm.sides[0].runtime.score = 1_234_567_890;
+        gm.sides[0].runtime.value04 = 7;
+        gm.sides[1].runtime.score = 42;
+        gm.sides[1].runtime.value04 = 9;
+        gm.speed = 0.25;
+        gm.cut_chain();
+        assert_eq!(gm.sides[0].runtime.score, 999_999_999);
+        assert_eq!(gm.sides[0].runtime.value04, 999_999_999);
+        assert_eq!(gm.sides[1].runtime.score, 42);
+        assert_eq!(gm.sides[1].runtime.value04, 42);
+        assert_eq!(gm.speed, 1.0);
+    }
+
+    #[test]
+    fn setup_draw_flag1_and_deleted_state_match_native() {
+        let mut gm = GameManagerState::default();
+        assert!(!gm.has_flag_bit1());
+        gm.flags = 2;
+        assert!(gm.has_flag_bit1());
+        gm.in_game_menu = 1;
+        assert!(gm.setup_on_draw(2));
+        assert_eq!(gm.in_game_menu, 2);
+        assert!(!gm.setup_on_draw(1));
+        gm.flags = 0x20;
+        assert!(!gm.setup_on_draw(2));
+        gm.flags = 0;
+        gm.gameplay_setup_state = 1;
+        assert!(!gm.setup_on_draw(2));
+        gm.gameplay_setup_state = 0;
+        assert!(gm.setup_on_draw(2));
+
+        gm.sides[0].character_id = 4;
+        gm.sides[1].character_id = 9;
+        gm.sides[0].previous_character_id = 0;
+        gm.sides[1].previous_character_id = 0;
+        gm.value_f4 = 6;
+        gm.value_f8 = 0;
+        gm.flags = 4;
+        gm.stage_frame_count = 17;
+        gm.finalize_deleted();
+        assert_eq!(gm.sides[0].previous_character_id, 4);
+        assert_eq!(gm.sides[1].previous_character_id, 9);
+        assert_eq!(gm.value_f8, 6);
+        assert_eq!(gm.flags & 4, 0);
+        assert_eq!(gm.stage_frame_count, 0);
     }
 }

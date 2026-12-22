@@ -39,7 +39,7 @@ slice, several modules are deliberately `partial`: pending areas include
 some 3D ANM draw paths, MIDI synthesis and netplay. The screen-effect chain,
 ending script runtime, replay recording/playback runtime, FrontFactory
 round/result transition flow and AsciiManager pause/game-over/retry menus are
-translated and tested, while remaining GameManager/Supervisor flow handoffs
+translated and tested, while remaining Supervisor flow handoffs
 are still being wired. Wholly pending
 modules use `partial` with
 `notes` explaining that they are not translated yet, since the schema has no
@@ -81,9 +81,9 @@ reference checkout (only `matches.csv` joined with `function-origins.csv` and
 | :--- | ---: | ---: |
 | C++ reference authored functions exact | 1036 / 1036 (100.00%) | 290,096 / 290,096 (100.00%) |
 | Rust implementation present (verified + ported + partial) | 1036 / 1036 (100.00%) | 290,096 / 290,096 (100.00%) |
-| Rust verified by module tests | 720 / 1036 (69.50%) | 221,286 / 290,096 (76.28%) |
+| Rust verified by module tests | 747 / 1036 (72.10%) | 227,116 / 290,096 (78.29%) |
 | Rust ported (not unit-verified per module) | 31 / 1036 (2.99%) | 4,431 / 290,096 (1.53%) |
-| Rust partial / approximate | 285 / 1036 (27.51%) | 64,379 / 290,096 (22.19%) |
+| Rust partial / approximate | 258 / 1036 (24.90%) | 58,549 / 290,096 (20.18%) |
 | Excluded (debug-only C++ code) | 0 / 1036 (0.00%) | 0 / 290,096 (0.00%) |
 
 ### Per-module ledger
@@ -103,7 +103,7 @@ reference checkout (only `matches.csv` joined with `function-origins.csv` and
 | `Background` | `src/core/background.rs`<br>`src/core/stage_background.rs`<br>`src/formats/std.rs` | verified | 17 | 9,352 | STD parser, 35-opcode stage script, camera/fog interpolation, projected object/instance rendering and ribbons |
 | `FrontSide` | `src/core/front_side.rs` | verified | 17 | 7,205 | Per-side front.anm HUD VM groups, score/charge/life digits, meter/marker/timing state, aux overlay scripts and transition triangles |
 | `AsciiManager` | `src/core/ascii.rs`<br>`src/core/title.rs`<br>`src/core/front_manager.rs`<br>`src/core/gameplay.rs` | verified | 26 | 6,664 | Glyph queue/flush, boss markers, scale/space/alpha, score-popup banks with rolling digits/movement/timer and distance alpha draws, PauseMenu/AsciiMenuState4/5 update/draw state machines with sound/resume/supervisor events, cleanup/restart handoffs and title/result ASCII screens wired into gameplay |
-| `GameManager` | `src/core/game_manager.rs`<br>`src/core/gameplay.rs`<br>`src/core/game.rs`<br>`src/formats/score.rs`<br>`src/datetime.rs` | partial | 27 | 5,830 | Runtime state, coordinate transforms, mode flags, score/gauge rules, opponent selection tables and playable setup translated; full GameManagerSetupLayout timed state machine, cleanup and result handoff remain simplified |
+| `GameManager` | `src/core/game_manager.rs`<br>`src/core/gameplay.rs`<br>`src/core/game.rs`<br>`src/formats/score.rs`<br>`src/datetime.rs` | verified | 27 | 5,830 | Runtime state, coordinate transforms, mode/flag helpers, score/gauge rules, opponent selection tables, playable setup/rank, pause and draw gating, cleanup, AdvanceTimedState, cut-chain/deleted-callback result record and date publication, ex-gauge lane reward spawns, timed/score counters and demo timer wired into Gameplay; chain registration and setup thread boot folded into app/Gameplay load and reset |
 | `ReplayManager` | `src/core/replay_runtime.rs`<br>`src/formats/replay.rs`<br>`src/core/input.rs`<br>`src/core/title.rs`<br>`src/app.rs`<br>`src/core/gameplay.rs` | verified | 14 | 5,658 | T9RP parse/write, recording link buffers and USER metadata, playback input/fps streams, frame-sync capture, focus aux counter, stage header/config/RNG restore, frame-advance gate and gameplay record/playback wiring |
 | `SoundPlayer` | `src/audio/audio.rs`<br>`src/audio/bgm.rs` | verified | 22 | 5,412 | SFX slot table, WAV loading, voice playback, BGM commands, fades and streaming mixer |
 | `Game` | `src/app.rs`<br>`src/startup.rs`<br>`src/render/gfx.rs`<br>`src/platform.rs` | partial | 4 | 4,422 | WinMain/D3D initialization replaced by Wayland/wgpu host startup and renderer; network input sampling path is not implemented |

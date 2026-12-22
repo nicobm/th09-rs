@@ -112,12 +112,12 @@ diagnostic; do not copy its output by hand into these tables.
 | Metric | Covered | Required | Coverage |
 | :--- | ---: | ---: | ---: |
 | Golden format / pipeline checks | 28 | 28 | 100.00% |
-| Headless scenarios | 36 | 36 | 100.00% |
+| Headless scenarios | 38 | 38 | 100.00% |
 | Live-asset scenarios | 0 | 8 | 0.00% |
-| All required scenarios | 36 | 44 | 81.82% |
+| All required scenarios | 38 | 46 | 82.61% |
 | Engineering guardrails | 3 | 3 | 100.00% |
 
-Detected Rust `#[test]` functions: 264.
+Detected Rust `#[test]` functions: 269.
 
 ### Engineering guardrails
 
@@ -197,6 +197,8 @@ Guardrails passing: 3 / 3 (100.00%).
 | front_pause_menu | headless | `test:src/core/gameplay.rs::gameplay_pause_menu_opens_blocks_and_resumes` | covered | Native pause open gate, sprite script init, resume/quit and BGM events |
 | gameover_retry_menus | headless | `test:src/core/ascii.rs::gameover_and_retry_menus_drive_transitions_and_cleanup_events` | covered | Game-over continue/quit and retry/title/save-replay menu transitions |
 | score_popup_boss_markers | headless | `test:src/core/gameplay.rs::gameplay_routes_score_popups_boss_markers_and_menu_cleanup` | covered | Score popup creation, boss marker events and game-over cleanup routing |
+| game_manager_timed_state | headless | `test:src/core/gameplay.rs::timed_state_and_result_record_handoff_work` | covered | Timed phase advance, SOUND_EXTEND and result record publication |
+| game_manager_ex_gauge_reward | headless | `test:src/core/gameplay.rs::ex_gauge_threshold_spawns_reward_lane_and_warning` | covered | Ex-gauge threshold lane reward spawns, warning sound and score clamp |
 | ending_runtime | headless | `test:src/core/ending.rs::update_handles_text_wait_skip_and_staff_switch` | covered | Ending script text wait, skip and staff ANM switch |
 | replay_runtime_playback | headless | `test:src/core/replay_runtime.rs::playback_restores_header_side_state_rng_and_input_streams` | covered | Replay runtime playback input/FPS restoration |
 | screen_effect_chain | headless | `test:src/core/screen_effect.rs::fade_hold_release_and_arcade_pulse` | covered | Screen effect hold release and arcade pulse progression |

@@ -353,7 +353,10 @@ Milestone M0/M1/M2/M3 foundation — title menus/selection and a playable first-
       supervisor-state handoffs, score-popup and boss-marker routing. The
       original Slow/Charge focus-mode semantics are verified: default Slow
       taps fire/holds charge, Charge mode holds Z/J to autofire with Shift
-      charging.
+      charging. GameManager setup counters advance timed phases with SOUND_EXTEND,
+      accumulate rank/ex-gauge bonuses, spawn threshold lane-reward enemies on
+      both sides with warning sound/front resets, clamp and publish result
+      records on exit, and drive the game-over cleanup/pause gating.
 - [x] `core::screen_effect`: screen-effect chain callbacks and draw passes for
       full fade-in/out/hold, split fade, arcade fade/pulse, shake and shake
       envelope, with camera/ANM shake outputs; title fade-in and dialogue
@@ -394,8 +397,8 @@ Milestone M0/M1/M2/M3 foundation — title menus/selection and a playable first-
       `scenarios.tsv`, `docs/VERIFICATION_LEDGER.md` and README section track
       golden format/pipeline tests, headless scenarios, honest `-` live-asset
       gaps and Rust-only/lint guardrails from real repository evidence.
-- [x] 242 unit tests + 5 port-ledger + 5 verify-ledger + 12 CLI integration
-      tests = 264 passing; clippy clean.
+- [x] 247 unit tests + 5 port-ledger + 5 verify-ledger + 12 CLI integration
+      tests = 269 passing; clippy clean.
 - [x] Pure-Rust dependency audit: replaced `chrono` with `src/datetime.rs`
       (Gregorian civil conversion + TZif v1/v2/v3 local-offset parser),
       `directories` with `src/xdg.rs`, `env_logger` with `src/logging.rs` and

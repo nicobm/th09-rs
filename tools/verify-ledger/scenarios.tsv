@@ -30,6 +30,8 @@ front_result_transition	headless	test:src/core/front_manager.rs::transition_fram
 front_pause_menu	headless	test:src/core/gameplay.rs::gameplay_pause_menu_opens_blocks_and_resumes	Native pause open gate, sprite script init, resume/quit and BGM events
 gameover_retry_menus	headless	test:src/core/ascii.rs::gameover_and_retry_menus_drive_transitions_and_cleanup_events	Game-over continue/quit and retry/title/save-replay menu transitions
 score_popup_boss_markers	headless	test:src/core/gameplay.rs::gameplay_routes_score_popups_boss_markers_and_menu_cleanup	Score popup creation, boss marker events and game-over cleanup routing
+game_manager_timed_state	headless	test:src/core/gameplay.rs::timed_state_and_result_record_handoff_work	Timed phase advance, SOUND_EXTEND and result record publication
+game_manager_ex_gauge_reward	headless	test:src/core/gameplay.rs::ex_gauge_threshold_spawns_reward_lane_and_warning	Ex-gauge threshold lane reward spawns, warning sound and score clamp
 ending_runtime	headless	test:src/core/ending.rs::update_handles_text_wait_skip_and_staff_switch	Ending script text wait, skip and staff ANM switch
 replay_runtime_playback	headless	test:src/core/replay_runtime.rs::playback_restores_header_side_state_rng_and_input_streams	Replay runtime playback input/FPS restoration
 screen_effect_chain	headless	test:src/core/screen_effect.rs::fade_hold_release_and_arcade_pulse	Screen effect hold release and arcade pulse progression

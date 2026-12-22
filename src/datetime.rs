@@ -241,6 +241,24 @@ pub fn format_local_now() -> String {
     format_civil(local_time_now())
 }
 
+/// Format a civil time exactly like `FormatCurrentDateString`:
+/// `strftime(buffer, 10, "%y/%m/%d", localtime(&now))`. Returns the 10-byte
+/// native record span (8 characters plus terminating NUL and padding).
+pub fn format_short_date(time: CivilTime) -> [u8; 10] {
+    let year = time.year.rem_euclid(100);
+    let text = format!("{year:02}/{:02}/{:02}", time.month, time.day);
+    let mut out = [0u8; 10];
+    let bytes = text.as_bytes();
+    let count = bytes.len().min(8);
+    out[..count].copy_from_slice(&bytes[..count]);
+    out
+}
+
+/// `FormatCurrentDateString` for the current local civil date.
+pub fn format_current_date_bytes() -> [u8; 10] {
+    format_short_date(local_time_now())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -328,6 +346,30 @@ mod tests {
         );
         assert_eq!(format_civil(civil_from_unix(0)), "1970-01-01 00:00:00");
         assert_eq!(civil_from_unix(-1).second, 59);
+    }
+
+    #[test]
+    fn format_short_date_matches_strftime_layout() {
+        let time = CivilTime {
+            year: 2005,
+            month: 3,
+            day: 9,
+            hour: 10,
+            minute: 20,
+            second: 30,
+        };
+        let bytes = format_short_date(time);
+        assert_eq!(&bytes[..8], b"05/03/09");
+        assert_eq!(&bytes[8..], &[0, 0]);
+        let wrapped = format_short_date(CivilTime {
+            year: 2099,
+            month: 12,
+            day: 31,
+            ..time
+        });
+        assert_eq!(&wrapped[..8], b"99/12/31");
+        let current = format_current_date_bytes();
+        assert_eq!(current[8], 0);
     }
 
     #[test]

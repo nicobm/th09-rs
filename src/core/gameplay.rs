@@ -44,10 +44,13 @@ use crate::formats::archive::Archive;
 use crate::formats::cfg::GameConfig;
 use crate::formats::ecl::EclFile;
 use crate::formats::frontmsg::MessageFile;
-use crate::formats::score::ScoreData;
+use crate::formats::score::{ScoreData, ScoreRecord};
 use crate::formats::sht::ShtFile;
 use crate::formats::std::Std;
 use crate::out::drawlist::{Blend, Recorder, SCREEN_H, SCREEN_W, Vertex};
+
+pub const SOUND_EXTEND: i32 = 28;
+pub const SOUND_WARNING: i32 = 51;
 
 pub const PLAYER_ANM_SLOTS: [usize; 2] = [5, 6];
 pub const WORLD_ANM_SLOT: usize = 4;
@@ -137,8 +140,10 @@ pub struct Gameplay {
     pub background_transition_modes: [i32; 2],
     pub background_transition_frames: [i32; 2],
     pub background_tints: [u32; 2],
+    pub result_date: [u8; 10],
     pending_sounds: Vec<(i32, i32)>,
     ascii_events: Vec<AsciiEvent>,
+    fade_out_music_pending: bool,
 }
 
 impl Gameplay {
@@ -336,6 +341,15 @@ impl Gameplay {
             } else {
                 selection.side1_life_setting.max(1)
             };
+            let rank_stat = match selection.difficulty {
+                0 | 1 => 1,
+                2 => 4,
+                3 => 8,
+                4 => 10,
+                _ => 0,
+            };
+            player.header.state7c = rank_stat;
+            player.header.state80 = rank_stat;
             players.push(player);
         }
         let players: [PlayerState; 2] = players
@@ -427,8 +441,10 @@ impl Gameplay {
             background_transition_modes: [0; 2],
             background_transition_frames: [0; 2],
             background_tints: [0; 2],
+            result_date: crate::datetime::format_current_date_bytes(),
             pending_sounds: Vec::new(),
             ascii_events: Vec::new(),
+            fade_out_music_pending: false,
         })
     }
 
@@ -485,6 +501,28 @@ impl Gameplay {
 
     pub fn take_ascii_events(&mut self) -> Vec<AsciiEvent> {
         std::mem::take(&mut self.ascii_events)
+    }
+
+    pub fn take_fade_out_music(&mut self) -> bool {
+        std::mem::take(&mut self.fade_out_music_pending)
+    }
+
+    /// `GameManagerSetupLayout::DeletedCallback` score-record publication:
+    /// copy the first side's final score/digit/category and the setup date
+    /// into a fresh `TitleScoreRecord` for the result/name-entry flow.
+    pub fn finalize_result_record(&self) -> ScoreRecord {
+        let mut record = ScoreRecord::default_for(
+            self.gm.sides[0].character_id.clamp(0, 15) as u8,
+            self.gm.difficulty.clamp(0, 4) as u8,
+            0,
+        );
+        record.score = self.gm.sides[0].runtime.score as u32;
+        record.score_digit = self.gm.sides[0].runtime.value14 as i8;
+        record.value_10 = 0.0;
+        record.unknown_17 = 0;
+        record.date.copy_from_slice(&self.result_date[..6]);
+        record.unknown_27.copy_from_slice(&self.result_date[6..10]);
+        record
     }
 
     pub fn push_sound(&mut self, id: i32, pan: i32) {
@@ -563,6 +601,30 @@ impl Gameplay {
             });
         }
         self.gm.playtime_frames = self.gm.playtime_frames.wrapping_add(1);
+        if self.gm.flags & 2 != 0 {
+            if shared_input.word_06 != 0 {
+                self.ascii_events
+                    .push(AsciiEvent::SetSupervisorState(1));
+            }
+            self.gm.demo_frame_count = self.gm.demo_frame_count.wrapping_add(1);
+            if self.gm.demo_frame_count == 6000 {
+                let _ = self.screen_effects.register(
+                    ScreenEffectKind::FullFadeOut,
+                    120,
+                    0,
+                    0,
+                    0,
+                    0x23,
+                    2,
+                );
+                self.fade_out_music_pending = true;
+            }
+            if self.gm.demo_frame_count == 6120 {
+                self.ascii_events
+                    .push(AsciiEvent::SetSupervisorState(1));
+                return;
+            }
+        }
         if self.gm.in_game_menu != 0
             || self.gm.menu_state_97c8_active != 0
             || self.gm.menu_state_a7a8_active != 0
@@ -573,7 +635,7 @@ impl Gameplay {
             self.replay.playback_input_and_fps(inputs, &self.gm, config);
         }
         self.frame = self.frame.wrapping_add(1);
-        self.update_counters();
+        self.update_counters(rng);
         if self.gm.flags & 0x1800 == 0 {
             for side in 0..2 {
                 if self.background_transition_modes[side] != 0 {
@@ -827,24 +889,48 @@ impl Gameplay {
         }
     }
 
-    fn update_counters(&mut self) {
-        if self.gm.flags & 0x1800 != 0 || self.front_manager.is_blocked() {
-            return;
-        }
-        self.gm.active_frames = self.gm.active_frames.wrapping_add(1);
-        self.gm.stage_frame_count = self.gm.stage_frame_count.wrapping_add(1);
-        let interval = self.gm.rank_step_interval.max(1);
-        self.gm.rank_elapsed_frames = self.gm.rank_elapsed_frames.wrapping_add(1);
-        if self.gm.rank_elapsed_frames % interval == interval - 1 {
-            self.gm.rank_level = self
-                .gm
-                .rank_level
-                .wrapping_add(1)
-                .min(self.gm.rank_max);
-        }
-        self.gm.rank_tier_frames = self.gm.rank_tier_frames.wrapping_add(1);
-        if self.gm.rank_tier < 6 && self.gm.rank_tier_frames % 720 == 719 {
-            self.gm.rank_tier = self.gm.rank_tier.wrapping_add(1);
+    fn update_counters(&mut self, rng: &mut Rng) {
+        if !self.front_manager.is_blocked() {
+            self.gm.active_frames = self.gm.active_frames.wrapping_add(1);
+            let interval = self.gm.rank_step_interval.max(1);
+            self.gm.rank_elapsed_frames = self.gm.rank_elapsed_frames.wrapping_add(1);
+            if self.gm.rank_elapsed_frames % interval == interval - 1 {
+                self.gm.rank_level = self.gm.rank_level.wrapping_add(1);
+                if self.gm.rank_level > self.gm.rank_max {
+                    self.gm.rank_level = self.gm.rank_max;
+                }
+            }
+            self.gm.rank_tier_frames = self.gm.rank_tier_frames.wrapping_add(1);
+            if self.gm.rank_elapsed_frames % 3600 == 3599 {
+                for player in &mut self.players {
+                    if player.header.state7c < 16 {
+                        player.header.state7c = player.header.state7c.wrapping_add(1);
+                    }
+                    if player.header.state80 < 16 {
+                        player.header.state80 = player.header.state80.wrapping_add(1);
+                    }
+                }
+            }
+            if self.gm.rank_tier < 6 && self.gm.rank_tier_frames % 720 == 719 {
+                self.gm.rank_tier = self.gm.rank_tier.wrapping_add(1);
+            }
+            if self.gm.flags & 0x1800 == 0 && self.gm.sides[0].flags & 1 == 0 {
+                let elapsed = self.gm.rank_elapsed_frames;
+                let increase = if elapsed < 1800 {
+                    3
+                } else if elapsed < 3600 {
+                    4
+                } else if elapsed < 5400 {
+                    6
+                } else {
+                    7
+                };
+                self.gm.ex_gauge_bonus = (self.gm.ex_gauge_bonus as u32)
+                    .wrapping_add(increase) as i32;
+            }
+            if self.gm.ex_gauge_bonus > 10000 {
+                self.spawn_ex_gauge_reward(rng);
+            }
         }
         for side in &mut self.gm.sides {
             let mut target = side.runtime.score as u32;
@@ -869,6 +955,77 @@ impl Gameplay {
                     side.runtime.value04 = target;
                 }
             }
+        }
+        if self.gm.game_mode == 0 {
+            let phase = self.gm.sides[0].runtime.phase as u32;
+            let threshold = 2_000_000u32
+                .wrapping_mul(phase)
+                .wrapping_add(1_000_000);
+            if self.gm.sides[0].runtime.value04 >= threshold
+                && self.gm.advance_timed_state()
+            {
+                self.push_sound(SOUND_EXTEND, 0);
+            }
+        }
+        if self.gm.game_mode == 1 {
+            let phase = self.gm.sides[0].runtime.phase as u32;
+            let threshold = 500_000u32.wrapping_mul(phase.wrapping_add(1));
+            if self.gm.sides[0].runtime.value04 >= threshold
+                && self.gm.advance_timed_state()
+            {
+                self.push_sound(SOUND_EXTEND, 0);
+            }
+        }
+        self.gm.stage_frame_count = self.gm.stage_frame_count.wrapping_add(1);
+    }
+
+    fn spawn_ex_gauge_reward(&mut self, rng: &mut Rng) {
+        let lane_sample = rng.next_u16() % 4;
+        let mut lane = i32::from(lane_sample);
+        if lane == self.gm.last_spawn_lane {
+            lane += 1;
+            if lane >= 4 {
+                lane = 0;
+            }
+        }
+        self.gm.ex_gauge_bonus = self.gm.ex_gauge_bonus.wrapping_sub(10000);
+        let position = Float3::new(0.0, -32.0, 0.0);
+        self.gm.last_spawn_lane = lane;
+        let timing = EclTiming {
+            framerate_multiplier: self.gm.speed,
+            volatile_flags: 0,
+        };
+        let spawn = EnemyTimelineSpawn {
+            opcode: 0,
+            subroutine: 19,
+            position,
+            life: 830,
+            defeat_token_type: -2,
+            score: 10000,
+            mirror_movement_x: 0,
+            use_opposing_ecl_manager: 0,
+            item_drop_count: None,
+            item_drop_extra_count: None,
+            set_movement_flag: false,
+        };
+        for side in 0..2 {
+            let index = self.enemies[side].spawn_enemy_record(
+                &mut self.enemy_ecl[side],
+                &mut self.gm,
+                rng,
+                timing,
+                &spawn,
+            );
+            if let Some(index) = index
+                && let Some(enemy) = self.enemies[side].enemies.get_mut(index)
+            {
+                enemy.runtime.item_drop_type = lane;
+                enemy.runtime.secondary_flags |= 0x2000;
+            }
+        }
+        self.push_sound(SOUND_WARNING, 0);
+        for side in 0..2 {
+            self.front_sides[side].clear_state(1, &mut self.anm, rng);
         }
     }
 
@@ -2413,9 +2570,7 @@ impl Gameplay {
     /// Draw the split-screen playfield, stages, entities, bullets, effects,
     /// HUD and pause/defeat overlays into the shared recorder.
     pub fn draw(&mut self, rec: &mut Recorder) {
-        if self.gm.in_game_menu != 0 {
-            self.gm.in_game_menu = 2;
-        }
+        let _ = self.gm.setup_on_draw(2);
         rec.set_viewport(crate::out::drawlist::FULLSCREEN);
         rec.rect(0.0, 0.0, SCREEN_W, SCREEN_H, [5, 7, 13, 255]);
         let palette = STAGE_PALETTES
@@ -3204,8 +3359,10 @@ mod tests {
             background_transition_modes: [0; 2],
             background_transition_frames: [0; 2],
             background_tints: [0; 2],
+            result_date: *b"00/00/00\0\0",
             pending_sounds: Vec::new(),
             ascii_events: Vec::new(),
+            fade_out_music_pending: false,
         });
         (
             gameplay,
@@ -3279,6 +3436,90 @@ mod tests {
         let (_, std_path) = stage_paths(gm.value_f4);
         assert!(std_path.starts_with("world"));
         assert!(std_path.ends_with(".std"));
+    }
+
+    fn test_enemy_program() -> EclFile {
+        let mut data = Vec::new();
+        data.extend_from_slice(&crate::formats::ecl::VERSION.to_le_bytes());
+        data.extend_from_slice(&20i16.to_le_bytes());
+        data.extend_from_slice(&0i16.to_le_bytes());
+        let code_offset = 8u32 + 20 * 4;
+        for _ in 0..20 {
+            data.extend_from_slice(&code_offset.to_le_bytes());
+        }
+        // time 0: SET_INT local0 = 1 (stride 20)
+        data.extend_from_slice(&0i32.to_le_bytes());
+        data.extend_from_slice(&6i16.to_le_bytes());
+        data.extend_from_slice(&20u16.to_le_bytes());
+        data.push(0);
+        data.push(0xff);
+        data.extend_from_slice(&1u16.to_le_bytes());
+        data.extend_from_slice(&10000u32.to_le_bytes());
+        data.extend_from_slice(&1u32.to_le_bytes());
+        // time 5: TERMINATE (stride 12)
+        data.extend_from_slice(&5i32.to_le_bytes());
+        data.extend_from_slice(&1i16.to_le_bytes());
+        data.extend_from_slice(&12u16.to_le_bytes());
+        data.push(0);
+        data.push(0xff);
+        data.extend_from_slice(&0u16.to_le_bytes());
+        EclFile::parse(data).expect("enemy program")
+    }
+
+    #[test]
+    fn timed_state_and_result_record_handoff_work() {
+        let (mut gameplay, mut inputs, mut rng, cfg) = test_gameplay();
+        gameplay.gm.game_mode = 0;
+        gameplay.gm.sides[0].runtime.phase = 0;
+        gameplay.gm.sides[0].runtime.value00 = 0.0;
+        gameplay.gm.sides[0].runtime.score = 2_000_000;
+        gameplay.gm.sides[0].runtime.value04 = 2_000_000;
+        gameplay.update(&mut inputs, &mut rng, &cfg);
+        assert_eq!(gameplay.gm.sides[0].runtime.value00, 1.0);
+        assert_eq!(gameplay.gm.sides[0].runtime.phase, 1);
+        assert!(gameplay.take_sounds().contains(&(SOUND_EXTEND, 0)));
+        assert_eq!(gameplay.gm.stage_frame_count, 1);
+
+        gameplay.result_date = *b"05/03/09\0\0";
+        gameplay.gm.sides[0].character_id = 3;
+        gameplay.gm.difficulty = 2;
+        gameplay.gm.sides[0].runtime.score = 123_456;
+        gameplay.gm.sides[0].runtime.value14 = 2;
+        let record = gameplay.finalize_result_record();
+        assert_eq!(record.category0, 3);
+        assert_eq!(record.category1, 2);
+        assert_eq!(record.score, 123_456);
+        assert_eq!(record.score_digit, 2);
+        assert_eq!(&record.date, b"05/03/");
+        assert_eq!(&record.unknown_27, b"09\0\0");
+    }
+
+    #[test]
+    fn ex_gauge_threshold_spawns_reward_lane_and_warning() {
+        let (mut gameplay, mut inputs, mut rng, cfg) = test_gameplay();
+        let program = test_enemy_program();
+        gameplay.enemy_ecl = [program.clone(), program];
+        gameplay.gm.last_spawn_lane = -1;
+        gameplay.gm.ex_gauge_bonus = 10_000;
+        gameplay.gm.sides[0].runtime.score = 0;
+        gameplay.gm.sides[0].runtime.value04 = 0;
+        gameplay.update(&mut inputs, &mut rng, &cfg);
+        let lane = gameplay.gm.last_spawn_lane;
+        assert!((0..4).contains(&lane));
+        assert_eq!(gameplay.gm.ex_gauge_bonus, 3);
+        assert!(gameplay.take_sounds().contains(&(SOUND_WARNING, 0)));
+        for manager in &gameplay.enemies {
+            let enemy = manager
+                .enemies
+                .iter()
+                .find(|enemy| enemy.is_active())
+                .expect("reward enemy spawned");
+            assert_eq!(enemy.runtime.item_drop_type, lane);
+            assert_eq!(enemy.runtime.secondary_flags & 0x2000, 0x2000);
+            assert_eq!(enemy.runtime.life, 830);
+            assert_eq!(enemy.runtime.score, 10000);
+            assert_eq!(enemy.runtime.position, Float3::new(0.0, -32.0, 0.0));
+        }
     }
 
     #[test]
