@@ -198,6 +198,7 @@ impl Gameplay {
         let stage_index = selection.value_f4;
         let (world_anm, world_std) = stage_paths(stage_index);
         let mut anm = AnmManager::new();
+        anm.setup_vertex_buffer();
         load_anm(&mut anm, ASCII_ANM_SLOT, "ascii.anm", archive, rec)?;
         if archive.contains("capture.anm") {
             load_anm(
@@ -662,6 +663,7 @@ impl Gameplay {
             self.gm.speed,
             &mut stage_events,
         );
+        self.anm.set_all_camera_sources(&self.camera);
         self.background
             .update(&mut self.anm, rng, self.gm.speed);
         let frame_inputs = [self.build_player_inputs(0), self.build_player_inputs(1)];
@@ -2578,11 +2580,14 @@ impl Gameplay {
             .copied()
             .unwrap_or(STAGE_PALETTES[0]);
         for side in 0..2 {
+            self.anm.configure_gameplay_viewport(side);
             self.draw_stage_panel(side, palette, rec);
         }
         for side in 0..2 {
+            self.anm.configure_gameplay_viewport(side);
             self.draw_side(side, rec);
         }
+        self.anm.configure_screen_viewport(2);
         self.draw_hud(rec);
         let player_positions = [self.players[0].position, self.players[1].position];
         self.ascii
@@ -2594,6 +2599,7 @@ impl Gameplay {
             self.origins,
             rec,
         );
+        self.anm.flush_vertex_buffer(rec);
         self.screen_effects.draw(rec);
     }
 
@@ -2695,6 +2701,7 @@ impl Gameplay {
             let _ = manager.draw(&self.gm, origin, &self.anm, rec);
             std::mem::take(&mut manager.events)
         };
+        self.anm.flush_vertex_buffer(rec);
         draw_effect_events(&self.effects[side], &events, rec);
 
         // Player sprite and tails.
@@ -2705,6 +2712,7 @@ impl Gameplay {
             if self.anm.sprite_has_texture(&player.main_vm) {
                 self.anm.draw_2d(&player.main_vm, rec);
             } else {
+                self.anm.flush_vertex_buffer(rec);
                 draw_player_fallback(player, screen_x, screen_y, rec);
             }
             for tail in &mut player.tail_states {
@@ -2725,6 +2733,7 @@ impl Gameplay {
             let _ = manager.draw_bullet_layer_effects(&self.gm, origin, &self.anm, rec);
             std::mem::take(&mut manager.events)
         };
+        self.anm.flush_vertex_buffer(rec);
         draw_effect_events(&self.effects[side], &events, rec);
 
         // CardAttack presentation VMs and centered spell-cut-in text.
@@ -2755,6 +2764,7 @@ impl Gameplay {
                 }
             }
         }
+        self.anm.flush_vertex_buffer(rec);
     }
 
     fn draw_hud(&mut self, rec: &mut Recorder) {
@@ -2790,7 +2800,9 @@ impl Gameplay {
                 .draw_shared(&self.gm, self.origins[0], &self.anm, rec);
             std::mem::take(&mut self.shared_effects.events)
         };
+        self.anm.flush_vertex_buffer(rec);
         draw_effect_events(&self.shared_effects, &events, rec);
+        self.anm.flush_vertex_buffer(rec);
     }
 }
 

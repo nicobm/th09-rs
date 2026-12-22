@@ -122,6 +122,7 @@ async fn load(
 
     let mut rec = Recorder::new();
     let mut manager = AnmManager::new();
+    manager.setup_vertex_buffer();
     for (slot, path) in [
         (TEXT_ANM_SLOT, "text.anm"),
         (ASCII_ANM_SLOT, "ascii.anm"),

@@ -81,9 +81,9 @@ reference checkout (only `matches.csv` joined with `function-origins.csv` and
 | :--- | ---: | ---: |
 | C++ reference authored functions exact | 1036 / 1036 (100.00%) | 290,096 / 290,096 (100.00%) |
 | Rust implementation present (verified + ported + partial) | 1036 / 1036 (100.00%) | 290,096 / 290,096 (100.00%) |
-| Rust verified by module tests | 747 / 1036 (72.10%) | 227,116 / 290,096 (78.29%) |
+| Rust verified by module tests | 841 / 1036 (81.18%) | 253,163 / 290,096 (87.27%) |
 | Rust ported (not unit-verified per module) | 31 / 1036 (2.99%) | 4,431 / 290,096 (1.53%) |
-| Rust partial / approximate | 258 / 1036 (24.90%) | 58,549 / 290,096 (20.18%) |
+| Rust partial / approximate | 164 / 1036 (15.83%) | 32,502 / 290,096 (11.20%) |
 | Excluded (debug-only C++ code) | 0 / 1036 (0.00%) | 0 / 290,096 (0.00%) |
 
 ### Per-module ledger
@@ -93,7 +93,7 @@ reference checkout (only `matches.csv` joined with `function-origins.csv` and
 | `TitleScreen` | `src/core/title.rs`<br>`src/core/gameplay.rs`<br>`src/app.rs` | verified | 53 | 31,475 | Title menus, options/key config, music room, replay browser/save, result/name entry, character/stage selection and shared draw callbacks |
 | `Player` | `src/core/player/mod.rs`<br>`src/core/player/shots.rs`<br>`src/core/player/collision.rs`<br>`src/core/player/owner.rs`<br>`src/core/player/lifecycle.rs`<br>`src/core/player/pattern.rs`<br>`src/core/player/callbacks.rs`<br>`src/core/gameplay.rs` | verified | 128 | 27,680 | Movement/options, SHT spawn/update/draw callbacks, charge attack, collision queries/damage, owner rewards/tails, death/bomb states, selector AI and position/enemy callbacks |
 | `ExAttackController` | `src/core/ex_attack.rs` | verified | 62 | 26,798 | ExAttack record pool, per-character limits, spawn/update/draw scheduling and all 27 template callback families |
-| `AnmManager` | `src/core/anm_manager.rs`<br>`src/core/anmvm.rs`<br>`src/formats/anm.rs`<br>`src/render/gfx.rs`<br>`src/render/text.rs` | partial | 94 | 26,047 | ANM VM execution, 2D/no-rotation/text/surface paths and texture loading translated; 3D/camera-facing projection, capture requests and vertex-buffer batching remain approximated or pending |
+| `AnmManager` | `src/core/anm_manager.rs`<br>`src/core/anmvm.rs`<br>`src/core/matrix.rs`<br>`src/formats/anm.rs`<br>`src/render/gfx.rs`<br>`src/render/text.rs` | verified | 94 | 26,047 | ANM VM execution, 2D/3D/camera-facing projection and matrix caches, primitives, texture strips, sprite vertex batching, captures, render-state/mix-color tracking, text/surface paths and synchronous texture loading translated and tested; Direct3D surface pairs map to one core captured texture |
 | `EclManager` | `src/core/ecl_runtime.rs`<br>`src/core/ecl_vm.rs`<br>`src/formats/ecl.rs`<br>`src/core/enemy_timeline.rs`<br>`src/core/enemy_manager.rs` | verified | 23 | 22,768 | ECL container, tagged stack/operand resolution, RunEcl timing loop, opcode families, remote/spawn, ExInstruction and post-ECL callbacks |
 | `Effect` | `src/core/effect.rs` | verified | 51 | 15,755 | EffectManager pools, 38 template rows, initialize/update/draw callbacks, draw groups and typed bridge events |
 | `Supervisor` | `src/app.rs`<br>`src/core/game.rs`<br>`src/core/gameplay.rs`<br>`src/core/front_manager.rs`<br>`src/audio/audio.rs`<br>`src/platform.rs`<br>`src/pacer.rs`<br>`src/render/gfx.rs` | partial | 79 | 14,920 | App lifecycle, startup/config load, viewports, pacing, audio/music control and screen state wiring mapped onto Wayland/wgpu/oxisound; Windows D3D/DirectInput/thread/snapshot/FPS debug paths and network service updates not reproduced |

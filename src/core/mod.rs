@@ -27,6 +27,7 @@ pub mod game;
 pub mod game_manager;
 pub mod gameplay;
 pub mod input;
+pub mod matrix;
 pub mod player;
 pub mod replay_runtime;
 pub mod rng;

@@ -590,6 +590,7 @@ impl FrontSide {
         }
 
         if self.aux_transition != 0 {
+            anm.flush_vertex_buffer(rec);
             self.draw_aux_transition(gm, origin, rec);
         }
     }

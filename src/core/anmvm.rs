@@ -6,6 +6,7 @@
 
 use std::sync::Arc;
 
+use crate::core::matrix::Mat4;
 use crate::core::rng::Rng;
 use crate::core::timer::ZunTimer;
 use crate::core::types::{Float2, Float3, PI, wrap_add};
@@ -157,6 +158,11 @@ pub struct AnmVm {
     pub float_vars: [f32; 4],
     pub counter_vars: [i32; 2],
     pub uv_scroll_vel: Float2,
+    /// Native `matrix1`/`matrix2`/`matrix3` slots (0x130/0x170/0x1B0).
+    /// Boxed to keep `AnmVm` compact on the stack in large VM arrays.
+    pub matrix1: Box<Mat4>,
+    pub matrix2: Box<Mat4>,
+    pub matrix3: Box<Mat4>,
     pub color1: [u8; 4],
     pub color2: [u8; 4],
     pub flags: u32,
@@ -212,6 +218,9 @@ impl Default for AnmVm {
             float_vars: [0.0; 4],
             counter_vars: [0; 2],
             uv_scroll_vel: Float2::default(),
+            matrix1: Box::new(Mat4::zero()),
+            matrix2: Box::new(Mat4::zero()),
+            matrix3: Box::new(Mat4::zero()),
             color1: [255; 4],
             color2: [0; 4],
             flags: 0,
@@ -275,6 +284,9 @@ impl AnmVm {
         self.float_vars = [0.0; 4];
         self.counter_vars = [0; 2];
         self.uv_scroll_vel = Float2::default();
+        *self.matrix1 = Mat4::identity();
+        *self.matrix2 = Mat4::zero();
+        *self.matrix3 = Mat4::zero();
         self.color1 = [255; 4];
         self.color2 = [0; 4];
         self.flags = F_VISIBLE | F_DRAW_ENABLED | F_UPDATE_ROT;
@@ -289,9 +301,70 @@ impl AnmVm {
             self.loaded_sprite = Some(*s);
             self.sprite_size = Float2::new(s.width_px, s.height_px);
             self.has_sprite = true;
+            // `AnmLoaded::SetSprite`: matrix1 scales the 256-unit quad to the
+            // sprite size, matrix3 maps unit UVs to the sprite's texel span and
+            // matrix2 starts as the unscaled/rotated copy of matrix1.
+            *self.matrix1 = Mat4::identity();
+            *self.matrix3 = Mat4::identity();
+            self.matrix1.m[0][0] = self.sprite_size.x / 256.0;
+            self.matrix1.m[1][1] = self.sprite_size.y / 256.0;
+            let texture_width = s.texture_width.max(1.0);
+            let texture_height = s.texture_height.max(1.0);
+            self.matrix3.m[0][0] = s.scale_x / texture_width * self.sprite_size.x;
+            self.matrix3.m[1][1] = s.scale_y / texture_height * self.sprite_size.y;
+            *self.matrix2 = *self.matrix1;
         } else {
             self.has_sprite = false;
         }
+    }
+
+    /// Common 3D world-matrix cache update shared by `Draw3D` and
+    /// `Project3DQuad`: scale/rotation flags rebuild `matrix2` from `matrix1`
+    /// unless flag16 (bit 16) forces the caller-managed matrix.
+    pub fn update_3d_matrix(&mut self) {
+        if self.flags & F_FLAG16 == 0 && self.flags & (F_UPDATE_ROT | F_UPDATE_SCALE) != 0 {
+            *self.matrix2 = *self.matrix1;
+            self.matrix2.m[0][0] *= self.scale.x;
+            self.matrix2.m[1][1] *= self.scale.y;
+            self.flags &= !F_UPDATE_SCALE;
+            if self.rotation.x != 0.0 {
+                *self.matrix2 = self
+                    .matrix2
+                    .multiply(Mat4::rotation_x(self.rotation.x));
+            }
+            if self.rotation.y != 0.0 {
+                *self.matrix2 = self
+                    .matrix2
+                    .multiply(Mat4::rotation_y(self.rotation.y));
+            }
+            if self.rotation.z != 0.0 {
+                *self.matrix2 = self
+                    .matrix2
+                    .multiply(Mat4::rotation_z(self.rotation.z));
+            }
+            self.flags &= !F_UPDATE_ROT;
+        }
+    }
+
+    /// World transform carrying position, anchor adjustment and optional
+    /// screen-shake offset (`Project3DQuad` / `Draw3D`).
+    pub fn world_matrix(&self, shakes: [f32; 2]) -> Mat4 {
+        let mut world = *self.matrix2;
+        let anchor = self.flags >> 11;
+        if anchor & 1 == 0 {
+            world.m[3][0] = self.pos.x;
+        } else {
+            world.m[3][0] = (self.sprite_size.x * self.scale.x / 2.0).abs() + self.pos.x;
+        }
+        if anchor & 2 == 0 {
+            world.m[3][1] = self.pos.y;
+        } else {
+            world.m[3][1] = (self.sprite_size.y * self.scale.y / 2.0).abs() + self.pos.y;
+        }
+        world.m[3][0] += shakes[0];
+        world.m[3][1] += shakes[1];
+        world.m[3][2] = self.pos.z;
+        world
     }
 
     /// `AnmVm::SetZRotation` / `PlayerAnmVm::SetZRotation`: store Z rotation

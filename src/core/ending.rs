@@ -144,6 +144,7 @@ impl EndingHost for EndingAnmHost<'_> {
         width: i32,
         height: i32,
     ) {
+        self.anm.flush_vertex_buffer(self.rec);
         self.anm.copy_surface_to_backbuffer2(
             slot, rect_x, rect_y, rect_left, rect_top, width, height, self.rec,
         );
@@ -161,13 +162,16 @@ impl EndingHost for EndingAnmHost<'_> {
 
     fn draw_vm(&mut self, vm: &AnmVm) {
         self.anm.draw_2d(vm, self.rec);
+        self.anm.flush_vertex_buffer(self.rec);
     }
 
     fn draw_square(&mut self, rect: ScreenEffectRect, color: u32) {
+        self.anm.flush_vertex_buffer(self.rec);
         draw_square(self.rec, rect, color);
     }
 
     fn clear_screen(&mut self, color: u32) {
+        self.anm.flush_vertex_buffer(self.rec);
         let color = crate::core::screen_effect::d3d_to_rgba(color);
         self.rec.set_viewport(crate::out::drawlist::FULLSCREEN);
         self.rec.clear_viewport(color);

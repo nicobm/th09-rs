@@ -870,6 +870,7 @@ impl EffectManager {
             }
             current = next;
         }
+        anm.flush_vertex_buffer(rec);
         1
     }
 

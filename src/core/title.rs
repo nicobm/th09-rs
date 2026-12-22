@@ -795,6 +795,7 @@ impl TitleScreen {
         if self.current_screen == TITLE_SCREEN_REPLAY_SAVE {
             draw_replay_save(self);
         }
+        manager.flush_vertex_buffer(rec);
         if !self.ascii.strings.is_empty() {
             self.ascii.draw(manager, rec);
         }

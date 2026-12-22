@@ -125,13 +125,13 @@ diagnostic; do not copy its output by hand into these tables.
 
 | Metric | Covered | Required | Coverage |
 | :--- | ---: | ---: | ---: |
-| Golden format / pipeline checks | 28 | 28 | 100.00% |
+| Golden format / pipeline checks | 32 | 32 | 100.00% |
 | Headless scenarios | 38 | 38 | 100.00% |
 | Live-asset scenarios | 8 | 8 | 100.00% |
 | All required scenarios | 46 | 46 | 100.00% |
 | Engineering guardrails | 3 | 3 | 100.00% |
 
-Detected Rust `#[test]` functions: 269.
+Detected Rust `#[test]` functions: 285.
 
 ### Engineering guardrails
 
@@ -161,6 +161,10 @@ Guardrails passing: 3 / 3 (100.00%).
 | BGM PCM ring | audio | `test:src/audio/bgm.rs::pcm_writer_blocks_cut_and_pad` | covered | Streaming PCM block publication and padding |
 | ANM entry/texture layout | anm | `test:src/formats/anm.rs::decode_covers_signature_table` | covered | THTX signature table and ANM entry layout |
 | ANM VM execution | anm | `test:src/core/anmvm.rs::anim_format_ins_api_is_exercised` | covered | ANM opcode/interpolation execution API |
+| ANM 3D projection and draws | anm | `test:src/core/anm_manager.rs::draw_3d_uses_matrix2_texture_matrix_mix_and_camera_state` | covered | D3DXVec3Project derivatives, VM matrix cache, texture transform, mix color and camera-mode projection state |
+| ANM camera-facing projection | anm | `test:src/core/anm_manager.rs::camera_facing_projection_uses_camera_right_and_depth_rejection` | covered | Camera-right screen scale, rotation/anchor placement and depth-range rejection |
+| ANM sprite batching and captures | anm | `test:src/core/anm_manager.rs::captures_queue_service_texture_and_surface_rectangles` | covered | Queue/surface capture requests, texture capture rectangles and pending-batch flush |
+| ANM primitives and texture strips | anm | `test:src/core/anm_manager.rs::primitives_draw_vertices_sprite_quad_strip_fan_and_textured_fan` | covered | DrawVertices/QueueSpriteQuad/strip/fan primitives and horizontal/vertical texture strips |
 | ECL container parser | ecl | `test:src/formats/ecl.rs::parse_header_and_instructions` | covered | ECL header, subroutine/timeline tables and instruction offsets |
 | ECL VM execution | ecl | `test:src/core/ecl_vm.rs::timing_runs_matching_time_and_advances_clock` | covered | RunEcl timing gate, instruction dispatch and clock advance |
 | STD stage layout | stage | `test:src/formats/std.rs::parses_minimal_stage` | covered | STD header, object/instance/quad and script parsing |

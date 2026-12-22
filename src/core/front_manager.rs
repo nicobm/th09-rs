@@ -893,6 +893,7 @@ impl FrontManager {
                 Vertex::screen(right, bottom, 0.0, [0.0, 0.0], bottom_color),
                 Vertex::screen(left, bottom, 0.0, [0.0, 0.0], bottom_color),
             ];
+            anm.flush_vertex_buffer(rec);
             rec.fan(Blend::Alpha, &vertices);
         }
         for vm in &self.text_vms {
@@ -919,6 +920,7 @@ impl FrontManager {
         for vm in &self.marker_vms {
             anm.draw_no_rotation(vm, rec);
         }
+        anm.flush_vertex_buffer(rec);
         for vertices in &self.panel_vertices {
             Self::draw_panel_strip(vertices, rec);
         }
@@ -1000,6 +1002,7 @@ impl FrontManager {
         anm.draw_no_rotation(&self.vm106b4, rec);
         anm.draw_no_rotation(&self.result_vms_eac[0], rec);
         anm.draw_no_rotation(&self.result_vms_eac[1], rec);
+        anm.flush_vertex_buffer(rec);
     }
 }
 
