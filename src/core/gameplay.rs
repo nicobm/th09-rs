@@ -36,6 +36,7 @@ use crate::core::player::{
     PlayerState, PlayerVmTarget, PLAYER_SHOT_COUNT,
 };
 use crate::core::rng::Rng;
+use crate::core::screen_effect::{ScreenEffectKind, ScreenEffectManager};
 use crate::core::stage_background::StageBackground;
 use crate::core::types::Float3;
 use crate::formats::archive::Archive;
@@ -110,6 +111,7 @@ pub struct Gameplay {
     pub etamas: [EtamaController; 2],
     pub effects: [EffectManager; 2],
     pub shared_effects: EffectManager,
+    pub screen_effects: ScreenEffectManager,
     pub enemies: [EnemyManager; 2],
     pub enemy_ecl: [EclFile; 2],
     pub player_ecl: [EclFile; 2],
@@ -331,6 +333,9 @@ impl Gameplay {
         );
         let mut ex_attack = ExAttackController::new();
         ex_attack.added_callback(&selection);
+        let mut screen_effects = ScreenEffectManager::new();
+        // GameplaySetupThread ends with g_ScreenEffectCounter = 2.
+        screen_effects.counter = 2;
         let background = StageBackground::new(&stage, &mut anm, rng);
 
         Ok(Self {
@@ -341,6 +346,7 @@ impl Gameplay {
             etamas,
             effects,
             shared_effects,
+            screen_effects,
             enemies,
             enemy_ecl,
             player_ecl,
@@ -406,6 +412,7 @@ impl Gameplay {
         }
         self.frame = self.frame.wrapping_add(1);
         self.update_counters();
+        self.screen_effects.update(&self.gm, rng);
         let shared_input = inputs.shared().clone();
 
         let mut stage_events = Vec::new();
@@ -541,11 +548,25 @@ impl Gameplay {
                         front.load_script67(&mut self.anm, rng);
                     }
                 }
+                FrontManagerEvent::StartScreenFade {
+                    duration,
+                    color,
+                    countdown: _,
+                } => {
+                    let _ = self.screen_effects.register(
+                        ScreenEffectKind::FullFadeHold,
+                        duration,
+                        color as i32,
+                        0,
+                        0,
+                        35,
+                        2,
+                    );
+                }
                 FrontManagerEvent::PlayMusic { .. }
                 | FrontManagerEvent::StopMusic
                 | FrontManagerEvent::FadeOutMusic { .. }
                 | FrontManagerEvent::InitializeResultBonus
-                | FrontManagerEvent::StartScreenFade { .. }
                 | FrontManagerEvent::SetSupervisorState { .. }
                 | FrontManagerEvent::SetPendingStageLabel { .. } => {}
             }
@@ -2170,6 +2191,7 @@ impl Gameplay {
         if self.paused || self.defeated {
             self.draw_overlay(rec);
         }
+        self.screen_effects.draw(rec);
     }
 
     fn draw_stage_panel(
@@ -2920,6 +2942,7 @@ mod tests {
                 EffectManager::new(1, 4, 1),
             ],
             shared_effects: EffectManager::new(2, 4, 1),
+            screen_effects: ScreenEffectManager::new(),
             enemies: [EnemyManager::new(0), EnemyManager::new(1)],
             enemy_ecl: [ecl.clone(), ecl.clone()],
             player_ecl: [ecl.clone(), ecl],

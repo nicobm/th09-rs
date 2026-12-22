@@ -10,6 +10,7 @@ use crate::core::ascii::ASCII_ANM_SLOT;
 use crate::core::game::Session;
 use crate::core::game_manager::GameManagerState;
 use crate::core::gameplay::Gameplay;
+use crate::core::screen_effect::{ScreenEffectKind, ScreenEffectManager};
 use crate::core::title::{
     RESULT_TEXT_ANM_SLOT, TEXT_ANM_SLOT, TITLE_ANM_SLOT, TitleEvent, TitleScreen,
 };
@@ -52,6 +53,7 @@ struct Running {
     manager: AnmManager,
     title: TitleScreen,
     input_script: Option<InputScript>,
+    title_effects: ScreenEffectManager,
     windowed_resize_frames: u8,
     gameplay: Option<Gameplay>,
 }
@@ -155,6 +157,16 @@ async fn load(
     let mut gfx = Gfx::new(window.clone(), display).await?;
     gfx.set_font(settings.font.as_deref());
 
+    let mut title_effects = ScreenEffectManager::new();
+    title_effects.register(
+        ScreenEffectKind::FullFadeIn,
+        70,
+        0x00FF_FFFF,
+        0,
+        0,
+        35,
+        2,
+    );
     Ok(Box::new(Running {
         window,
         fullscreen: true,
@@ -170,6 +182,7 @@ async fn load(
         manager,
         title,
         input_script,
+        title_effects,
         windowed_resize_frames: 0,
         gameplay: None,
     }))
@@ -350,6 +363,7 @@ fn frame(r: &mut Running) -> Frame {
             }
             continue;
         }
+        r.title_effects.update(&r.title.gm, &mut r.session.rng);
         let mut events = Vec::new();
         {
             let Session {
@@ -445,6 +459,7 @@ fn frame(r: &mut Running) -> Frame {
         gameplay.draw(&mut r.rec);
     } else {
         r.title.draw(&r.manager, &r.session.score, &mut r.rec);
+        r.title_effects.draw(&mut r.rec);
     }
     if capture {
         let image = r.gfx.capture(&mut r.rec, None);
@@ -611,6 +626,16 @@ fn reset_to_title(r: &mut Running) {
     r.audio.pause_bgm(false);
     r.title = TitleScreen::new();
     r.title.setup_after_anm(&mut r.manager, &mut r.session.rng);
+    r.title_effects = ScreenEffectManager::new();
+    r.title_effects.register(
+        ScreenEffectKind::FullFadeIn,
+        70,
+        0x00FF_FFFF,
+        0,
+        0,
+        35,
+        2,
+    );
     match r.data.read("title/title00.png") {
         Ok(bytes) => {
             if let Err(e) = r

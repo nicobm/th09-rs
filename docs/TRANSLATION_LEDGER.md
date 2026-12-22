@@ -35,8 +35,10 @@ percentage is a measure of translated C++ source, not a proof of identical
 runtime behavior; correctness still relies on `cargo test`, real-asset checks,
 and gameplay verification. Because the TH09 port is an in-progress vertical
 slice, several modules are deliberately `partial`: pending areas include
-endings, replay recording/playback, netplay, full screen effects, some 3D ANM
-draw paths and MIDI synthesis. Wholly pending modules use `partial` with
+ending/result transition wiring, replay recording/playback, netplay, some 3D
+ANM draw paths and MIDI synthesis. The screen-effect chain and ending script
+runtime are now translated and tested, while their remaining game-flow call
+sites are still being wired. Wholly pending modules use `partial` with
 `notes` explaining that they are not translated yet, since the schema has no
 separate `unported` state; their presence in the `implementation present` row
 does not mean the feature is playable. Those pending modules still measure C++
@@ -93,7 +95,7 @@ reference checkout (only `matches.csv` joined with `function-origins.csv` and
 | `Effect` | `src/core/effect.rs` | verified | 51 | 15,755 | EffectManager pools, 38 template rows, initialize/update/draw callbacks, draw groups and typed bridge events |
 | `Supervisor` | `src/app.rs`<br>`src/core/game.rs`<br>`src/core/gameplay.rs`<br>`src/core/front_manager.rs`<br>`src/audio/audio.rs`<br>`src/platform.rs`<br>`src/pacer.rs`<br>`src/render/gfx.rs` | partial | 79 | 14,920 | App lifecycle, startup/config load, viewports, pacing, audio/music control and screen state wiring mapped onto Wayland/wgpu/oxisound; Windows D3D/DirectInput/thread/snapshot/FPS debug paths and network service updates not reproduced |
 | `EnemyManager` | `src/core/enemy_manager.rs`<br>`src/core/enemy_timeline.rs`<br>`src/core/ecl_vm.rs`<br>`src/core/gameplay.rs` | verified | 41 | 12,578 | Enemy pool/spawn templates, schedule timeline, active update loop, movement/facing, death modes/rewards, draw groups and gameplay integration |
-| `Front` | `src/core/front_manager.rs`<br>`src/core/front_message.rs`<br>`src/formats/frontmsg.rs`<br>`src/core/gameplay.rs` | partial | 22 | 11,101 | FrontFactory top panel, markers, labels, message VM/input interpreter and spell cut-ins translated; round/result transition flow remains pending |
+| `Front` | `src/core/front_manager.rs`<br>`src/core/front_message.rs`<br>`src/formats/frontmsg.rs`<br>`src/core/gameplay.rs` | partial | 22 | 11,101 | FrontFactory top panel, markers, labels, message VM/input interpreter, screen-fade events and spell cut-ins translated; round/result transition flow and result-bonus handoff remain pending |
 | `BulletManager` | `src/core/etama.rs`<br>`src/core/bullet.rs`<br>`src/core/gameplay.rs` | verified | 42 | 10,606 | Etama primary/secondary/laser pools, spawn patterns, 18-record transform program, graze/collision, draw buckets and bullet events |
 | `Background` | `src/core/background.rs`<br>`src/core/stage_background.rs`<br>`src/formats/std.rs` | verified | 17 | 9,352 | STD parser, 35-opcode stage script, camera/fog interpolation, projected object/instance rendering and ribbons |
 | `FrontSide` | `src/core/front_side.rs` | verified | 17 | 7,205 | Per-side front.anm HUD VM groups, score/charge/life digits, meter/marker/timing state, aux overlay scripts and transition triangles |
@@ -105,11 +107,11 @@ reference checkout (only `matches.csv` joined with `function-origins.csv` and
 | `SoundManager` | `src/audio/audio.rs`<br>`src/audio/bgm.rs`<br>`src/formats/thbgm.rs` | ported | 25 | 4,004 | DirectSound sound/wave streaming objects replaced by the pure-Rust mixer, PCM ring decoder and thbgm format reader |
 | `Midi` | `src/audio/audio.rs`<br>`src/app.rs` | partial | 34 | 3,990 | MIDI mode selection exists but the original MIDI device/timer parser and synth playback path are not reproduced |
 | `EffectManager` | `src/core/effect.rs` | verified | 22 | 3,843 | Dynamic effect pools, fixed slots, initialization/update/draw passes and shared/bullet-layer draw scheduling |
-| `Ending` | `src/core/title.rs`<br>`src/core/gameplay.rs` | partial | 11 | 3,566 | Ending script VM, text rows and fade banks are not yet translated; only title result/name-entry screens and gameplay stage flow exist |
+| `Ending` | `src/core/ending.rs`<br>`src/core/anm_manager.rs`<br>`src/core/title.rs`<br>`src/core/gameplay.rs` | partial | 11 | 3,566 | Ending script VM, NUL-terminated parameters, text VMs, fades, music events, play-stat unlocks and host bridge translated; real end00..end13 smoke run passes; supervisor/result transition handoff still pending |
 | `SupervisorNetwork` | `src/core/game_manager.rs`<br>`src/core/input.rs`<br>`src/app.rs` | partial | 14 | 3,421 | DirectPlay-style session, packet and message handling are not ported; only network-active gating and the network input hook exist |
 | `Enemy` | `src/core/ecl_vm.rs`<br>`src/core/enemy_manager.rs` | verified | 3 | 2,949 | Enemy ECL float operand resolution and post-ECL movement/shot/ANM update helpers folded into EclRuntime and enemy runtime |
 | `TextHelper` | `src/render/text.rs`<br>`src/core/anm_manager.rs` | partial | 18 | 2,885 | Text is rasterized through ab_glyph and uploaded as VM overlays instead of the original Direct3D texture glyph pipeline; falloff/inversion helpers ported |
-| `ScreenEffect` | `src/core/front_manager.rs`<br>`src/core/front_message.rs`<br>`src/core/gameplay.rs` | partial | 19 | 2,865 | Dialogue/front emit StartScreenFade events but the fade/square/shake/pulse effect chain and chain callbacks are still pending |
+| `ScreenEffect` | `src/core/screen_effect.rs`<br>`src/core/gameplay.rs`<br>`src/core/front_manager.rs`<br>`src/core/front_message.rs`<br>`src/app.rs` | partial | 19 | 2,865 | Fade-in/out/hold, arcade fade/pulse, shake and shake-envelope callbacks plus draw passes translated and tested; dialogue screen fade and title fade-in are wired; remaining C++ call sites (round transition shakes, demo fade, supervisor loading effect) and renderer use of shake outputs still pending |
 | `CardAttack` | `src/core/card_attack.rs` | verified | 19 | 2,804 | Per-side CardAttack state, callback rows, start/update/draw/destroy, category-3 expiry, presentation scripts and centered spell text |
 | `GameWindow` | `src/app.rs`<br>`src/pacer.rs`<br>`src/render/gfx.rs`<br>`src/platform.rs` | partial | 10 | 2,759 | Wayland/wgpu host replaces Win32 window creation, render/present and timestamp paths; shortcut resolution and single-instance checks are not ported |
 | `ScoreData` | `src/formats/score.rs`<br>`src/core/title.rs`<br>`src/app.rs` | verified | 17 | 2,683 | TH9K score/profile layout, encryption/checksum, records, last name, play stats, unlock helpers, table insertion and persistence |

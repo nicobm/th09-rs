@@ -125,6 +125,71 @@ impl AnmManager {
         self.surfaces.get(slot).and_then(|s| *s)
     }
 
+    /// `AnmManager::ReleaseAnm`: drop a loaded ANM slot.
+    pub fn release_anm(&mut self, slot: usize) {
+        if let Some(entry) = self.slots.get_mut(slot) {
+            *entry = None;
+        }
+    }
+
+    /// `AnmManager::ReleaseSurface`: drop a standalone image surface.
+    pub fn release_surface(&mut self, slot: usize) {
+        if let Some(entry) = self.surfaces.get_mut(slot) {
+            *entry = None;
+        }
+    }
+
+    /// `CopySurfaceToBackbuffer2`: copy the clipped source rectangle
+    /// `(rect_left, rect_top, width, height)` of a surface to
+    /// `(rect_x, rect_y)` on the 640×480 frame.
+    #[allow(clippy::too_many_arguments)]
+    pub fn copy_surface_to_backbuffer2(
+        &self,
+        slot: usize,
+        rect_x: i32,
+        rect_y: i32,
+        rect_left: i32,
+        rect_top: i32,
+        width: i32,
+        height: i32,
+        rec: &mut Recorder,
+    ) {
+        let Some(surface) = self.surface(slot) else {
+            return;
+        };
+        let (sw, sh) = (surface.width as i32, surface.height as i32);
+        if sw <= 0 || sh <= 0 || width <= 0 || height <= 0 {
+            return;
+        }
+        let x0 = rect_left.max(0).min(sw);
+        let y0 = rect_top.max(0).min(sh);
+        let x1 = rect_left.saturating_add(width).max(0).min(sw);
+        let y1 = rect_top.saturating_add(height).max(0).min(sh);
+        if x1 <= x0 || y1 <= y0 {
+            return;
+        }
+        let dst_x = rect_x + (x0 - rect_left);
+        let dst_y = rect_y + (y0 - rect_top);
+        let dst_w = x1 - x0;
+        let dst_h = y1 - y0;
+        let u0 = x0 as f32 / surface.width as f32;
+        let v0 = y0 as f32 / surface.height as f32;
+        let u1 = x1 as f32 / surface.width as f32;
+        let v1 = y1 as f32 / surface.height as f32;
+        rec.sprite(
+            surface.tex,
+            Blend::Alpha,
+            crate::out::drawlist::Rect::new(
+                dst_x as f32,
+                dst_y as f32,
+                dst_w as f32,
+                dst_h as f32,
+            ),
+            [u0, v0, u1, v1],
+            [255; 4],
+        );
+    }
+
     /// `CopySurfaceToBackbuffer`: draw the whole surface at `(x, y)`.
     pub fn draw_surface(&self, slot: usize, rec: &mut Recorder) {
         if let Some(s) = self.surface(slot) {
