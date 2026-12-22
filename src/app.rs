@@ -19,6 +19,10 @@ use crate::formats::replay::Replay;
 use crate::formats::score::ScoreData;
 use crate::out::drawlist::{Recorder, Renderer as _};
 use crate::pacer::{Pacer, Tick};
+use crate::platform::game_window::{
+    CursorState, GameWindow, WindowFrameMetrics, WM_ACTIVATEAPP, WM_CLOSE,
+    activate_game_window, check_for_running_game_instance, create_game_window,
+};
 use crate::platform::{AppHost, Storage};
 use crate::render::gfx::Gfx;
 use crate::settings::{InputScript, Settings};
@@ -58,6 +62,9 @@ struct Running {
     title_effects: ScreenEffectManager,
     network: crate::core::supervisor_network::SupervisorNetworkState,
     network_host: crate::core::supervisor_network::NetworkHost,
+    window_state: GameWindow,
+    window_flags: u32,
+    window_cursor: CursorState,
     windowed_resize_frames: u8,
     gameplay: Option<Gameplay>,
 }
@@ -173,6 +180,9 @@ async fn load(
         35,
         2,
     );
+    let (mut window_state, _, _, _) =
+        create_game_window(Some(1), false, WindowFrameMetrics::default());
+    window_state.init_performance_frequency();
     Ok(Box::new(Running {
         window,
         fullscreen: true,
@@ -193,6 +203,12 @@ async fn load(
         title_effects,
         network: crate::core::supervisor_network::SupervisorNetworkState::new(),
         network_host: crate::core::supervisor_network::NetworkHost::default(),
+        window_state,
+        window_flags: 0,
+        window_cursor: CursorState {
+            visible: true,
+            arrow: true,
+        },
         windowed_resize_frames: 0,
         gameplay: None,
     }))
@@ -207,6 +223,7 @@ impl ApplicationHandler<UserEvent> for App {
             el.create_window(window_attrs(self.setup.headless, self.fullscreen))
                 .expect("create Wayland window"),
         );
+        activate_game_window(&window);
         self.window = Some(window.clone());
         let display = el.owned_display_handle();
         let dir = self.game_dir.clone();
@@ -542,6 +559,15 @@ fn frame(r: &mut Running) -> Frame {
 fn game_event(el: &ActiveEventLoop, r: &mut Running, window: &Arc<Window>, ev: &WindowEvent) {
     match ev {
         &WindowEvent::CloseRequested => {
+            let _ = r.window_state.handle_message(
+                WM_CLOSE,
+                0,
+                0,
+                false,
+                &mut r.window_flags,
+                &mut r.window_cursor,
+                None,
+            );
             save_on_exit(r);
             el.exit();
         }
@@ -555,6 +581,15 @@ fn game_event(el: &ActiveEventLoop, r: &mut Running, window: &Arc<Window>, ev: &
             window.request_redraw();
         }
         &WindowEvent::Focused(f) => {
+            let _ = r.window_state.handle_message(
+                WM_ACTIVATEAPP,
+                usize::from(f),
+                0,
+                false,
+                &mut r.window_flags,
+                &mut r.window_cursor,
+                None,
+            );
             r.host.input.set_focus(f);
         }
         WindowEvent::KeyboardInput { event, .. } => {
@@ -812,6 +847,14 @@ fn window_attrs(headless: bool, fullscreen: bool) -> winit::window::WindowAttrib
 }
 
 pub fn run(dir: PathBuf, settings: Settings) {
+    let mut window_state = GameWindow::new();
+    let mut window_flags = 0u32;
+    let instance = check_for_running_game_instance(&mut window_state, &mut window_flags);
+    if instance.result != 0 {
+        log::error!("another game instance is already running");
+        return;
+    }
+    let _instance_lock = instance.lock;
     let el = EventLoop::<UserEvent>::with_user_event()
         .build()
         .expect("event loop");

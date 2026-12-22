@@ -47,3 +47,10 @@ SupervisorNetwork frame queues	engine	test:src/core/supervisor_network.rs::frame
 SupervisorNetwork session and messages	engine	test:src/core/supervisor_network.rs::session_state_send_message_and_prefill_flow	Peer/session state, send gating, callback events, handshake prefill and reset
 SupervisorNetwork title mode-4 switch	ui	test:src/core/title.rs::mode_select_network_option_emits_prepare_network	Network mode selection emits PrepareNetwork and sets fixed difficulty/characters
 TextHelper buffer and alpha inversion	ui	test:src/render/text.rs::text_helper_invert_alpha_formats_and_gentle_falloff	Format masks, buffer allocation/fallback/copy and alpha inversion variants
+TextHelper texture render and destructor	ui	test:src/render/text.rs::text_helper_destructor_and_texture_render_paths	Destructor release, RenderTextToTexture(Bold) dest-rect copy, clipping and invalid extents
+GameWindow timing frameskip and present	engine	test:src/platform/game_window.rs::render_timing_frameskip_present_and_calc_exit_paths	Timestamp branch, frame-time advance, calc exit codes, wrapping redraw counter and chain ordering
+GameWindow present snapshot and countdown	engine	test:src/platform/game_window.rs::present_snapshot_countdown_and_failed_device_reset	Failed-present reset effects, snapshot slot search, volatile gating and countdown decrement
+GameWindow messages and state	engine	test:src/platform/game_window.rs::window_messages_cursor_and_close_state	WM_SETCURSOR cursor state, activation flags, MIDI header done and close flag
+GameWindow startup and shortcuts	engine	test:src/platform/game_window.rs::instance_lock_and_startup_resolution	Abstract-socket instance lock, startup flag bit and .lnk resolution
+GameWindow Shell Link parser	engine	test:src/platform/game_window.rs::shell_link_parser_and_shortcut_resolution	ANSI/Unicode LinkInfo, StringData relative path and destination buffer limit
+GameWindow render-state table	engine	test:src/platform/game_window.rs::create_window_and_reset_render_state_tables	CreateGameWindow sizes/result and fixed TH09 D3D state-table defaults

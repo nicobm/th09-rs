@@ -57,9 +57,9 @@ function snapshot and the Rust module ledger.
 | :--- | ---: | ---: |
 | C++ reference authored functions exact | 1036 / 1036 (100.00%) | 290,096 / 290,096 (100.00%) |
 | Rust implementation present (verified + ported + partial) | 1036 / 1036 (100.00%) | 290,096 / 290,096 (100.00%) |
-| Rust verified by module tests | 929 / 1036 (89.67%) | 269,532 / 290,096 (92.91%) |
+| Rust verified by module tests | 939 / 1036 (90.64%) | 272,291 / 290,096 (93.86%) |
 | Rust ported (not unit-verified per module) | 0 / 1036 (0.00%) | 0 / 290,096 (0.00%) |
-| Rust partial / approximate | 107 / 1036 (10.33%) | 20,564 / 290,096 (7.09%) |
+| Rust partial / approximate | 97 / 1036 (9.36%) | 17,805 / 290,096 (6.14%) |
 | Excluded (debug-only C++ code) | 0 / 1036 (0.00%) | 0 / 290,096 (0.00%) |
 <!-- PORT-LEDGER:END -->
 
@@ -73,7 +73,7 @@ required runtime scenario rows and repository guardrails.
 <!-- VERIFY-LEDGER:START -->
 | Metric | Covered | Required | Coverage |
 | :--- | ---: | ---: | ---: |
-| Golden format / pipeline checks | 48 | 48 | 100.00% |
+| Golden format / pipeline checks | 55 | 55 | 100.00% |
 | Headless scenarios | 38 | 38 | 100.00% |
 | Live-asset scenarios | 8 | 8 | 100.00% |
 | All required scenarios | 46 | 46 | 100.00% |

@@ -176,6 +176,38 @@ impl Raster {
         let mask = self.mask(s, (2 * size - 2) as f32, 2.0 * x, 0.0, w2, h2);
         finish(&mask, color, w, size, outline)
     }
+
+    /// Glyph rendering for `TextHelper::RenderTextToTexture(Bold)`: the
+    /// GDI font height comes from `font_width * 2`, while the destination
+    /// region height is `font_height`. The pure raster output is resampled
+    /// when those differ.
+    #[allow(clippy::too_many_arguments)]
+    pub fn render_scaled(
+        &mut self,
+        s: &str,
+        color: [u8; 3],
+        w: usize,
+        font_width: usize,
+        font_height: usize,
+        x: f32,
+        outline: i32,
+    ) -> Vec<u8> {
+        if w == 0 || font_width == 0 || font_height == 0 {
+            return Vec::new();
+        }
+        let src = self.render_outline(s, color, w, font_width, x, outline);
+        if font_width == font_height {
+            return src;
+        }
+        let mut out = vec![0u8; w * font_height * 4];
+        for y in 0..font_height {
+            // Nearest-row resample, then the exact target row copy.
+            let sy = (y * font_width) / font_height;
+            out[y * w * 4..(y + 1) * w * 4]
+                .copy_from_slice(&src[sy * w * 4..(sy + 1) * w * 4]);
+        }
+        out
+    }
 }
 
 // The 2× work rect: a fresh 1024-wide A1R5G5B5 DIB per call, copied as (0, 0, min(2w, 1024), 2·size) (10 §6).
@@ -408,6 +440,53 @@ pub struct TextBufferSurface {
     pub bytes: Vec<u8>,
 }
 
+/// Destination texture for `RenderTextToTexture(Bold)`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TextTexture {
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Vec<u8>,
+}
+
+impl TextTexture {
+    pub fn new(width: u32, height: u32) -> Self {
+        let len = usize::try_from(width)
+            .ok()
+            .and_then(|w| {
+                usize::try_from(height)
+                    .ok()
+                    .and_then(|h| w.checked_mul(h))
+            })
+            .and_then(|n| n.checked_mul(4))
+            .unwrap_or(0);
+        Self {
+            width,
+            height,
+            rgba: vec![0; len],
+        }
+    }
+
+    pub fn pixel(&self, x: u32, y: u32) -> Option<[u8; 4]> {
+        if x >= self.width || y >= self.height {
+            return None;
+        }
+        let i = (usize::try_from(y).ok()? * self.width as usize
+            + usize::try_from(x).ok()?)
+            * 4;
+        self.rgba
+            .get(i..i + 4)
+            .map(|p| [p[0], p[1], p[2], p[3]])
+    }
+}
+
+fn colorref_to_rgb(color: u32) -> [u8; 3] {
+    [
+        (color & 0xff) as u8,
+        ((color >> 8) & 0xff) as u8,
+        ((color >> 16) & 0xff) as u8,
+    ]
+}
+
 static TEXT_BUFFER_SURFACE: std::sync::Mutex<Option<TextBufferSurface>> =
     std::sync::Mutex::new(None);
 
@@ -426,6 +505,13 @@ pub struct TextHelper {
 impl Default for TextHelper {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+impl Drop for TextHelper {
+    /// `TextHelper::~TextHelper`: destructor tail thunk to `ReleaseBuffer`.
+    fn drop(&mut self) {
+        let _ = self.release_buffer();
     }
 }
 
@@ -711,6 +797,175 @@ impl TextHelper {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()
     }
+
+    #[allow(clippy::too_many_arguments)]
+    fn render_text_to_texture_impl(
+        raster: &mut Raster,
+        x: i32,
+        y: i32,
+        width: i32,
+        font_width: i32,
+        font_height: i32,
+        text_color: u32,
+        outline_color: u32,
+        text: &str,
+        out_texture: &mut TextTexture,
+        bold: bool,
+    ) {
+        let (Ok(width), Ok(font_width), Ok(font_height)) = (
+            usize::try_from(width),
+            usize::try_from(font_width),
+            usize::try_from(font_height),
+        ) else {
+            return;
+        };
+        if width == 0 || font_width == 0 || font_height == 0 {
+            return;
+        }
+        // The native path allocates a 1024×64 A1R5G5B5 work buffer and
+        // inverts alpha before/after GDI TextOut. Our glyph rasteriser
+        // produces the final RGBA directly, but the work-buffer lifecycle
+        // and pre/post alpha inversion still follow the original flow.
+        let mut helper = TextHelper::new();
+        let surface_width = 1024usize;
+        let surface_height = 64usize;
+        if !helper.allocate_buffer_with_fallback(
+            surface_width as i32,
+            surface_height as i32,
+            TextFormat::A1R5G5B5,
+        ) {
+            return;
+        }
+        let pre_invert_width = if bold {
+            width.saturating_mul(2).min(surface_width)
+        } else {
+            surface_width
+        };
+        let _ = helper.invert_alpha(
+            0,
+            0,
+            pre_invert_width as i32,
+            font_width.saturating_mul(2).saturating_add(6) as i32,
+            false,
+        );
+
+        let gentle = outline_color == 0xffff_ffff;
+        let outline = if gentle { -1 } else { 0 };
+        let color = colorref_to_rgb(text_color);
+        let rgba = raster.render_scaled(
+            text,
+            color,
+            width,
+            font_width,
+            font_height,
+            x as f32,
+            outline,
+        );
+        let _ = helper.invert_alpha(
+            0,
+            0,
+            width.saturating_mul(2) as i32,
+            font_width.saturating_mul(2).saturating_add(6) as i32,
+            gentle,
+        );
+        let helper_pitch = helper.get_image_width_in_bytes();
+        let mut copy = helper.buffer.clone();
+        let _ = helper.copy_text_to_surface(
+            &mut copy,
+            TextFormat::A1R5G5B5,
+            helper_pitch,
+        );
+
+        // D3DXLoadSurfaceFromSurface writes the width×fontHeight region at
+        // (0, y) into the destination texture.
+        if y < 0 || out_texture.width == 0 || out_texture.height == 0 {
+            return;
+        }
+        let dst_y = usize::try_from(y).unwrap_or(0);
+        let copy_w = width.min(out_texture.width as usize);
+        let copy_h = font_height.min(out_texture.height as usize - dst_y.min(out_texture.height as usize));
+        let tex_width = out_texture.width as usize;
+        for row in 0..copy_h {
+            let dy = dst_y + row;
+            if dy >= out_texture.height as usize {
+                break;
+            }
+            let src_row = row * width * 4;
+            let dst_row = (dy * tex_width) * 4;
+            let bytes = copy_w * 4;
+            if let (Some(src), Some(dst)) = (
+                rgba.get(src_row..src_row.checked_add(bytes).unwrap_or(src_row)),
+                out_texture
+                    .rgba
+                    .get_mut(dst_row..dst_row.checked_add(bytes).unwrap_or(dst_row)),
+            ) {
+                dst.copy_from_slice(src);
+            }
+        }
+    }
+
+    /// `TextHelper::RenderTextToTextureBold`: 2× glyph work surface for the
+    /// bold text path (`AnmManager::DrawTextInner` when fontWidth > 8).
+    #[allow(clippy::too_many_arguments)]
+    pub fn render_text_to_texture_bold(
+        raster: &mut Raster,
+        x: i32,
+        y: i32,
+        width: i32,
+        height: i32,
+        font_width: i32,
+        font_height: i32,
+        text_color: u32,
+        outline_color: u32,
+        text: &str,
+        out_texture: &mut TextTexture,
+    ) {
+        let _ = height;
+        Self::render_text_to_texture_impl(
+            raster,
+            x,
+            y,
+            width,
+            font_width,
+            font_height,
+            text_color,
+            outline_color,
+            text,
+            out_texture,
+            true,
+        );
+    }
+
+    /// `TextHelper::RenderTextToTexture`: 8×8 small-font path.
+    #[allow(clippy::too_many_arguments)]
+    pub fn render_text_to_texture(
+        raster: &mut Raster,
+        x: i32,
+        y: i32,
+        width: i32,
+        height: i32,
+        font_width: i32,
+        font_height: i32,
+        text_color: u32,
+        outline_color: u32,
+        text: &str,
+        out_texture: &mut TextTexture,
+    ) {
+        let _ = height;
+        Self::render_text_to_texture_impl(
+            raster,
+            x,
+            y,
+            width,
+            font_width,
+            font_height,
+            text_color,
+            outline_color,
+            text,
+            out_texture,
+            false,
+        );
+    }
 }
 
 #[cfg(test)]
@@ -806,6 +1061,76 @@ mod tests {
         assert_eq!(surface.bytes.len(), 1024 * 64 * 2);
         TextHelper::release_text_buffer();
         assert!(TextHelper::text_buffer_surface().is_none());
+    }
+
+    #[test]
+    fn text_helper_destructor_and_texture_render_paths() {
+        assert!(std::mem::needs_drop::<TextHelper>());
+        let mut helper = TextHelper::new();
+        assert!(helper.try_allocate_buffer(4, 2, TextFormat::A1R5G5B5));
+        drop(helper);
+
+        let mut raster = Raster::default();
+        let mut out = TextTexture::new(64, 64);
+        out.rgba.fill(0x11);
+        TextHelper::render_text_to_texture(
+            &mut raster,
+            0,
+            8,
+            20,
+            10,
+            10,
+            15,
+            0x00_33_66_99,
+            0xffff_ffff,
+            "test",
+            &mut out,
+        );
+        // Destination rect (0, y) .. (width, y + fontHeight) is overwritten;
+        // everything outside stays untouched.
+        assert_eq!(out.pixel(0, 8), Some([0, 0, 0, 0]));
+        assert_eq!(out.pixel(19, 22), Some([0, 0, 0, 0]));
+        assert_eq!(out.pixel(20, 8), Some([0x11; 4]));
+        assert_eq!(out.pixel(0, 7), Some([0x11; 4]));
+        assert_eq!(out.pixel(0, 23), Some([0x11; 4]));
+
+        let mut bold_out = TextTexture::new(32, 32);
+        bold_out.rgba.fill(0x22);
+        TextHelper::render_text_to_texture_bold(
+            &mut raster,
+            0,
+            6,
+            24,
+            12,
+            15,
+            12,
+            0x00_12_34_56,
+            0,
+            "bold",
+            &mut bold_out,
+        );
+        assert_eq!(bold_out.pixel(23, 17), Some([0, 0, 0, 0]));
+        assert_eq!(bold_out.pixel(24, 6), Some([0x22; 4]));
+
+        // Clipping at the bottom and width; invalid/negative extents are ignored.
+        let mut clipped = TextTexture::new(8, 10);
+        clipped.rgba.fill(0x33);
+        TextHelper::render_text_to_texture(
+            &mut raster, 0, 8, 100, 10, 8, 8, 0, 0, "x", &mut clipped,
+        );
+        assert_eq!(clipped.pixel(0, 8), Some([0, 0, 0, 0]));
+        assert_eq!(clipped.pixel(7, 9), Some([0, 0, 0, 0]));
+        let before = clipped.clone();
+        TextHelper::render_text_to_texture(
+            &mut raster, 0, -1, 10, 10, 8, 8, 0, 0, "x", &mut clipped,
+        );
+        TextHelper::render_text_to_texture(
+            &mut raster, 0, 0, 0, 10, 8, 8, 0, 0, "x", &mut clipped,
+        );
+        TextHelper::render_text_to_texture_bold(
+            &mut raster, 0, 0, 10, 10, 0, 8, 0, 0, "x", &mut clipped,
+        );
+        assert_eq!(clipped, before);
     }
 
     #[test]

@@ -125,13 +125,13 @@ diagnostic; do not copy its output by hand into these tables.
 
 | Metric | Covered | Required | Coverage |
 | :--- | ---: | ---: | ---: |
-| Golden format / pipeline checks | 48 | 48 | 100.00% |
+| Golden format / pipeline checks | 55 | 55 | 100.00% |
 | Headless scenarios | 38 | 38 | 100.00% |
 | Live-asset scenarios | 8 | 8 | 100.00% |
 | All required scenarios | 46 | 46 | 100.00% |
 | Engineering guardrails | 3 | 3 | 100.00% |
 
-Detected Rust `#[test]` functions: 307.
+Detected Rust `#[test]` functions: 315.
 
 ### Engineering guardrails
 
@@ -195,6 +195,13 @@ Guardrails passing: 3 / 3 (100.00%).
 | SupervisorNetwork session and messages | engine | `test:src/core/supervisor_network.rs::session_state_send_message_and_prefill_flow` | covered | Peer/session state, send gating, callback events, handshake prefill and reset |
 | SupervisorNetwork title mode-4 switch | ui | `test:src/core/title.rs::mode_select_network_option_emits_prepare_network` | covered | Network mode selection emits PrepareNetwork and sets fixed difficulty/characters |
 | TextHelper buffer and alpha inversion | ui | `test:src/render/text.rs::text_helper_invert_alpha_formats_and_gentle_falloff` | covered | Format masks, buffer allocation/fallback/copy and alpha inversion variants |
+| TextHelper texture render and destructor | ui | `test:src/render/text.rs::text_helper_destructor_and_texture_render_paths` | covered | Destructor release, RenderTextToTexture(Bold) dest-rect copy, clipping and invalid extents |
+| GameWindow timing frameskip and present | engine | `test:src/platform/game_window.rs::render_timing_frameskip_present_and_calc_exit_paths` | covered | Timestamp branch, frame-time advance, calc exit codes, wrapping redraw counter and chain ordering |
+| GameWindow present snapshot and countdown | engine | `test:src/platform/game_window.rs::present_snapshot_countdown_and_failed_device_reset` | covered | Failed-present reset effects, snapshot slot search, volatile gating and countdown decrement |
+| GameWindow messages and state | engine | `test:src/platform/game_window.rs::window_messages_cursor_and_close_state` | covered | WM_SETCURSOR cursor state, activation flags, MIDI header done and close flag |
+| GameWindow startup and shortcuts | engine | `test:src/platform/game_window.rs::instance_lock_and_startup_resolution` | covered | Abstract-socket instance lock, startup flag bit and .lnk resolution |
+| GameWindow Shell Link parser | engine | `test:src/platform/game_window.rs::shell_link_parser_and_shortcut_resolution` | covered | ANSI/Unicode LinkInfo, StringData relative path and destination buffer limit |
+| GameWindow render-state table | engine | `test:src/platform/game_window.rs::create_window_and_reset_render_state_tables` | covered | CreateGameWindow sizes/result and fixed TH09 D3D state-table defaults |
 
 ### Required scenario coverage
 
