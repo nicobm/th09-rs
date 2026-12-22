@@ -125,13 +125,13 @@ diagnostic; do not copy its output by hand into these tables.
 
 | Metric | Covered | Required | Coverage |
 | :--- | ---: | ---: | ---: |
-| Golden format / pipeline checks | 78 | 78 | 100.00% |
+| Golden format / pipeline checks | 81 | 81 | 100.00% |
 | Headless scenarios | 39 | 39 | 100.00% |
 | Live-asset scenarios | 8 | 8 | 100.00% |
 | All required scenarios | 47 | 47 | 100.00% |
 | Engineering guardrails | 3 | 3 | 100.00% |
 
-Detected Rust `#[test]` functions: 341.
+Detected Rust `#[test]` functions: 344.
 
 ### Engineering guardrails
 
@@ -171,6 +171,9 @@ Guardrails passing: 3 / 3 (100.00%).
 | ANM sprite batching and captures | anm | `test:src/core/anm_manager.rs::captures_queue_service_texture_and_surface_rectangles` | covered | Queue/surface capture requests, texture capture rectangles and pending-batch flush |
 | D3D8 half-pixel screen vertices | anm | `test:src/out/drawlist.rs::screen_vertices_apply_d3d8_to_wgpu_half_pixel_shift` | covered | Screen-space vertices shift D3D8 pixel centres onto wgpu half-pixel centres |
 | Windowed fill vs fullscreen letterbox | ui | `test:src/render/gfx.rs::frame_rect_fills_windowed_and_letterboxes_fullscreen` | covered | Windowed mode fills its window; fullscreen keeps centred 4:3 pillarboxing |
+| Final presentation linear ClampToEdge | ui | `test:src/render/gfx.rs::final_present_sampler_is_linear_clamp_to_edge` | covered | Final 640x480 frame blit uses linear filtering and ClampToEdge, no point/sharp-bilinear filters |
+| ANM sub-sprite exact UV rectangle | anm | `test:src/core/anmvm.rs::loaded_sprite_uvs_use_exact_source_rect_without_inset` | covered | Loaded sprite UVs use the exact normalized source rectangle with no half-texel inset |
+| In-range sprite UV clamp sampler | ui | `test:src/render/gfx.rs::in_range_uvs_select_clamp_and_out_of_range_keep_repeat` | covered | Sprite batches with UVs inside [0,1] select linear ClampToEdge; out-of-range tiling keeps Repeat |
 | ANM primitives and texture strips | anm | `test:src/core/anm_manager.rs::primitives_draw_vertices_sprite_quad_strip_fan_and_textured_fan` | covered | DrawVertices/QueueSpriteQuad/strip/fan primitives and horizontal/vertical texture strips |
 | ECL container parser | ecl | `test:src/formats/ecl.rs::parse_header_and_instructions` | covered | ECL header, subroutine/timeline tables and instruction offsets |
 | ECL VM execution | ecl | `test:src/core/ecl_vm.rs::timing_runs_matching_time_and_advances_clock` | covered | RunEcl timing gate, instruction dispatch and clock advance |

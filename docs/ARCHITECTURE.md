@@ -199,7 +199,7 @@ modelled after the original DirectSound streaming ring with loop points from
 frame, hardware texture sampling/alpha blending/additive blending, depth state,
 viewport scissor, texture copy/readback, software text rasterization uploaded
 via `ResCmd::Text`, and full rebuild of pipelines/textures after device loss.
-The window blits the 640×480 frame scaled and centered (4:3 letterboxed in fullscreen; windowed mode fills its 1024×768 window and point-samples the upscale for crisp pixel art).
+The window blits the 640×480 frame scaled and centered (4:3 letterboxed in fullscreen; windowed mode fills its 1024×768 window) with linear filtering and ClampToEdge, matching the original smooth fullscreen scaling. Sprite textures use linear Repeat for tiling; batches whose UVs all lie inside [0,1] use the linear ClampToEdge sampler instead, preventing neighbour-texel bleed without shrinking UVs.
 
 ## ANM manager and title runtime
 

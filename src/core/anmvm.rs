@@ -1390,6 +1390,52 @@ mod tests {
     }
 
     #[test]
+    fn loaded_sprite_uvs_use_exact_source_rect_without_inset() {
+        let chunk = Chunk {
+            name: "sub.anm".into(),
+            width: 4,
+            height: 4,
+            sprites: vec![Sprite {
+                id: 0,
+                x: 1.0,
+                y: 1.0,
+                w: 2.0,
+                h: 2.0,
+            }],
+            scripts: Vec::new(),
+            has_texture: true,
+        };
+        let file = AnmRuntimeFile::from_chunks_with_texture_sizes("sub.anm", &[chunk], &[(4, 4)]);
+        let sprite = file.sprites[0];
+        assert_eq!(sprite.uv, [0.25, 0.25, 0.75, 0.75]);
+        assert_eq!((sprite.start_x, sprite.start_y), (1.0, 1.0));
+        assert_eq!((sprite.width_px, sprite.height_px), (2.0, 2.0));
+
+        // A texture larger than the logical record still yields the exact
+        // scaled source rectangle, with no half-texel inset.
+        let scaled = Chunk {
+            name: "scaled.anm".into(),
+            width: 2,
+            height: 2,
+            sprites: vec![Sprite {
+                id: 0,
+                x: 0.5,
+                y: 0.5,
+                w: 1.0,
+                h: 1.0,
+            }],
+            scripts: Vec::new(),
+            has_texture: true,
+        };
+        let file =
+            AnmRuntimeFile::from_chunks_with_texture_sizes("scaled.anm", &[scaled], &[(4, 4)]);
+        let sprite = file.sprites[0];
+        assert_eq!(sprite.uv, [0.25, 0.25, 0.75, 0.75]);
+        assert_eq!((sprite.start_x, sprite.start_y), (1.0, 1.0));
+        assert_eq!((sprite.width_px, sprite.height_px), (1.0, 1.0));
+    }
+
+    #[test]
     fn sprite_alpha_pos_and_interpolation() {
         let script = mk_script(&[
             (3, 0, 0, &[0]),

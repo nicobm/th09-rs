@@ -15,6 +15,12 @@ pub use crate::out::drawlist::{
 #[expect(clippy::cast_sign_loss, reason = "640.0 / 480.0 exactly")]
 const FRAME: (u32, u32) = (SCREEN_W as u32, SCREEN_H as u32);
 
+// Final presentation of the 640×480 frame to the window: linear filtering
+// with ClampToEdge (no point sampling/sharp-bilinear), matching the original
+// fullscreen scaling and th10-rs b0cacec..6fff2b8.
+const PRESENT_FILTER: wgpu::FilterMode = wgpu::FilterMode::Linear;
+const PRESENT_ADDRESS: wgpu::AddressMode = wgpu::AddressMode::ClampToEdge;
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Kind {
     Draw,
@@ -52,6 +58,8 @@ pub struct Texture {
     pub width: u32,
     pub height: u32,
     bind: wgpu::BindGroup,
+    // ClampToEdge variant used when a batch's UVs all lie inside [0,1].
+    bind_clamp: wgpu::BindGroup,
     tex: wgpu::Texture,
     label: Option<LogTex>,
 }
@@ -123,6 +131,7 @@ struct Batch {
     tex: TexId,
     key: PipeKey,
     clip: Rect,
+    clamp: bool,
     start: u32,
     end: u32,
 }
@@ -132,12 +141,11 @@ struct Gpu {
     pipes: Vec<wgpu::RenderPipeline>,
     tex_layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
+    // ClampToEdge + Linear variant for sprites whose UVs stay in [0,1].
+    sampler_clamp: wgpu::Sampler,
     // The original renders at 640x480; the window shows that image scaled (05 §12.4).
     frame: wgpu::Texture,
     frame_bind: wgpu::BindGroup,
-    // Point-filtered bind used when presenting the frame to the window so
-    // 640x480 pixel art keeps crisp edges when upscaled.
-    present_bind: wgpu::BindGroup,
     blit: wgpu::RenderPipeline,
     // Filtered sub-rect copy of the frame into an Rgba8Unorm texture (texture capture, 12 §3).
     crop: wgpu::RenderPipeline,
@@ -245,6 +253,14 @@ fn shader(device: &wgpu::Device, src: &str) -> wgpu::ShaderModule {
 
 fn view(t: &wgpu::Texture) -> wgpu::TextureView {
     t.create_view(&wgpu::TextureViewDescriptor::default())
+}
+
+// True when every vertex UV is inside the [0,1] unit square: such batches use
+// ClampToEdge (linear) to avoid wrapping neighbour texels at sprite edges;
+// tiling/scrolling UVs outside the square keep Repeat.
+fn uvs_within_unit_square(v: &[Vertex; 4]) -> bool {
+    v.iter()
+        .all(|vertex| (0.0..=1.0).contains(&vertex.uv[0]) && (0.0..=1.0).contains(&vertex.uv[1]))
 }
 
 // `[x, y, w, h]` blit destination on a w×h target.
@@ -357,28 +373,31 @@ impl Gpu {
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
+        let sampler_clamp = device.create_sampler(&wgpu::SamplerDescriptor {
+            address_mode_u: PRESENT_ADDRESS,
+            address_mode_v: PRESENT_ADDRESS,
+            mag_filter: PRESENT_FILTER,
+            min_filter: PRESENT_FILTER,
+            ..Default::default()
+        });
         let blit = Self::blit_pipe(device, &layout, format, BLIT);
         let crop = Self::crop_pipe(device, &layout);
         let frame = frame_texture(device, format);
         let blit_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
+            address_mode_u: PRESENT_ADDRESS,
+            address_mode_v: PRESENT_ADDRESS,
+            mag_filter: PRESENT_FILTER,
+            min_filter: PRESENT_FILTER,
             ..Default::default()
         });
         let frame_bind = bind_group(device, &tex_layout, &view(&frame), &blit_sampler);
-        let present_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            mag_filter: wgpu::FilterMode::Nearest,
-            min_filter: wgpu::FilterMode::Nearest,
-            ..Default::default()
-        });
-        let present_bind = bind_group(device, &tex_layout, &view(&frame), &present_sampler);
         Self {
             pipes,
             tex_layout,
             sampler,
+            sampler_clamp,
             frame,
             frame_bind,
-            present_bind,
             blit,
             crop,
         }
@@ -592,10 +611,12 @@ impl Gpu {
             &rgba,
         );
         let bind = bind_group(device, &self.tex_layout, &view(&tex), &self.sampler);
+        let bind_clamp = bind_group(device, &self.tex_layout, &view(&tex), &self.sampler_clamp);
         Texture {
             width,
             height,
             bind,
+            bind_clamp,
             tex,
             label: None,
         }
@@ -725,7 +746,8 @@ impl Gfx {
     }
 
     /// Fill the whole target in windowed mode (no pillarbox bars if the
-    /// compositor gave a non-4:3 window size). No effect on the offscreen
+    /// compositor gave a non-4:3 window size). The final blit always uses
+    /// linear filtering with ClampToEdge; this has no effect on the offscreen
     /// 640x480 frame itself.
     pub fn set_fill_target(&mut self, fill: bool) {
         self.fill_target = fill;
@@ -1297,16 +1319,25 @@ impl Gfx {
                 log.push(rec);
             }
         }
+        let clamp = uvs_within_unit_square(&v);
         let base = self.verts.len() as u32;
         self.verts.extend(v);
         let start = self.indices.len() as u32;
         self.indices.extend(idx.map(|i| base + i));
         match self.batches.last_mut() {
-            Some(b) if b.tex == tex && b.key == key && b.clip == self.viewport => b.end += 6,
+            Some(b)
+                if b.tex == tex
+                    && b.key == key
+                    && b.clip == self.viewport
+                    && b.clamp == clamp =>
+            {
+                b.end += 6;
+            }
             _ => self.batches.push(Batch {
                 tex,
                 key,
                 clip: self.viewport,
+                clamp,
                 start,
                 end: start + 6,
             }),
@@ -1493,7 +1524,9 @@ impl Gfx {
                 }
                 pass.set_scissor_rect(x0, y0, x1 - x0, y1 - y0);
                 pass.set_pipeline(&self.gpu.pipes[b.key.index()]);
-                pass.set_bind_group(0, &self.tex(b.tex).bind, &[]);
+                let tex = self.tex(b.tex);
+                let bind = if b.clamp { &tex.bind_clamp } else { &tex.bind };
+                pass.set_bind_group(0, bind, &[]);
                 pass.draw_indexed(b.start..b.end, 0, 0..1);
             }
         }
@@ -1524,6 +1557,7 @@ impl Gfx {
 
     // The frame rect `[x, y, w, h]` of a w×h target: fills it in windowed
     // mode, otherwise scales and centres the 4:3 frame with letterboxing.
+    // The final blit always uses linear filtering with ClampToEdge.
     pub fn frame_rect(&self, w: u32, h: u32) -> [f32; 4] {
         frame_rect_for(w, h, self.fill_target)
     }
@@ -1546,7 +1580,7 @@ impl Gfx {
         let [x, y, vw, vh] = self.frame_rect(w, h);
         pass.set_viewport(x, y, vw, vh, 0.0, 1.0);
         pass.set_pipeline(&self.gpu.blit);
-        pass.set_bind_group(0, &self.gpu.present_bind, &[]);
+        pass.set_bind_group(0, &self.gpu.frame_bind, &[]);
         pass.draw(0..3, 0..1);
     }
 
@@ -1971,6 +2005,29 @@ mod tests {
         let full = super::frame_rect_for(1920, 1080, false);
         assert_eq!(full, [240.0, 0.0, 1440.0, 1080.0]);
         assert_eq!(super::frame_rect_for(1920, 1080, true), [0.0, 0.0, 1920.0, 1080.0]);
+    }
+
+    #[test]
+    fn final_present_sampler_is_linear_clamp_to_edge() {
+        assert_eq!(super::PRESENT_FILTER, wgpu::FilterMode::Linear);
+        assert_eq!(super::PRESENT_ADDRESS, wgpu::AddressMode::ClampToEdge);
+    }
+
+    #[test]
+    fn in_range_uvs_select_clamp_and_out_of_range_keep_repeat() {
+        let inside = [
+            Vertex::screen(0.0, 0.0, 0.0, [0.0, 0.0], [255; 4]),
+            Vertex::screen(1.0, 0.0, 0.0, [1.0, 0.0], [255; 4]),
+            Vertex::screen(0.0, 1.0, 0.0, [0.0, 1.0], [255; 4]),
+            Vertex::screen(1.0, 1.0, 0.0, [1.0, 1.0], [255; 4]),
+        ];
+        assert!(super::uvs_within_unit_square(&inside));
+        let mut tiled = inside;
+        tiled[1].uv[0] = 2.0;
+        assert!(!super::uvs_within_unit_square(&tiled));
+        let mut negative = inside;
+        negative[3].uv[1] = -0.25;
+        assert!(!super::uvs_within_unit_square(&negative));
     }
 
     #[test]
