@@ -65,11 +65,13 @@ struct Running {
     window_state: GameWindow,
     window_flags: u32,
     window_cursor: CursorState,
-    /// Remaining frames allowed to re-request the windowed 1024x768 size.
-    /// Wayland ignores inner-size requests while the last configure is still
-    /// fullscreen; retrying until the compositor clears that state avoids
-    /// leaving a window at the monitor/fullscreen dimensions.
-    windowed_resize_frames: u8,
+    /// Remaining frames allowed to keep re-asserting the windowed 1024x768
+    /// size. Wayland ignores inner-size requests while the last configure is
+    /// still fullscreen/maximized, and winit updates its cached size
+    /// optimistically, so retries wait for a real configure confirmation.
+    windowed_resize_frames: u16,
+    /// Set by a real `WindowEvent::Resized` matching the 1024x768 target.
+    windowed_size_confirmed: bool,
     gameplay: Option<Gameplay>,
 }
 
@@ -214,6 +216,7 @@ async fn load(
             arrow: true,
         },
         windowed_resize_frames: 0,
+        windowed_size_confirmed: false,
         gameplay: None,
     }))
 }
@@ -367,7 +370,8 @@ impl App {
         self.fullscreen = on;
         if let Shell::Running(r) = &mut self.shell {
             r.fullscreen = on;
-            r.windowed_resize_frames = if on { 0 } else { 60 };
+            r.windowed_size_confirmed = on;
+            r.windowed_resize_frames = if on { 0 } else { 180 };
         }
         apply_window_mode(self.window(), on);
     }
@@ -462,7 +466,8 @@ fn frame(r: &mut Running) -> Frame {
                 TitleEvent::FullscreenChanged(fullscreen) => {
                     if !r.headless {
                         r.fullscreen = fullscreen;
-                        r.windowed_resize_frames = if fullscreen { 0 } else { 60 };
+                        r.windowed_size_confirmed = fullscreen;
+                        r.windowed_resize_frames = if fullscreen { 0 } else { 180 };
                         apply_window_mode(&r.window, fullscreen);
                     }
                 }
@@ -527,21 +532,25 @@ fn frame(r: &mut Running) -> Frame {
     }
     let want = default_windowed_size();
     if r.windowed_resize_frames > 0 && !r.fullscreen {
-        if r.window.inner_size() == want {
+        let now = r.window.inner_size();
+        if r.windowed_size_confirmed && now == want {
             r.windowed_resize_frames = 0;
         } else {
-            // Re-assert constraints as well as the size request: some
-            // compositors still have the window maximized/fullscreen for a
-            // few configure rounds and ignore a bare request_inner_size.
-            apply_windowed_constraints(&r.window);
-            let _ = r.window.request_inner_size(want);
+            if !r.windowed_size_confirmed && r.windowed_resize_frames.is_multiple_of(15) {
+                // Re-assert constraints as well as the size request: some
+                // compositors still have the window maximized/fullscreen for
+                // several configure rounds and ignore a bare request.
+                apply_windowed_constraints(&r.window);
+                let _ = r.window.request_inner_size(want);
+            }
             r.windowed_resize_frames -= 1;
             if r.windowed_resize_frames == 0 {
                 let actual = r.window.inner_size();
                 log::warn!(
-                    "windowed mode size {}x{} does not match requested {}x{}",
+                    "windowed mode size {}x{} (confirmed={}) differs from requested {}x{}",
                     actual.width,
                     actual.height,
+                    r.windowed_size_confirmed,
                     want.width,
                     want.height
                 );
@@ -550,6 +559,7 @@ fn frame(r: &mut Running) -> Frame {
     } else if r.fullscreen {
         r.windowed_resize_frames = 0;
     }
+    r.gfx.set_fill_target(!r.fullscreen);
     let size = r.window.inner_size();
     r.gfx.resize(size.width, size.height);
     let capture = r
@@ -600,6 +610,13 @@ fn game_event(el: &ActiveEventLoop, r: &mut Running, window: &Arc<Window>, ev: &
         }
         &WindowEvent::Resized(s) => {
             log::debug!("window resized to {}x{}", s.width, s.height);
+            if !r.fullscreen && !r.headless {
+                let want = default_windowed_size();
+                r.windowed_size_confirmed = s == want;
+                if r.windowed_size_confirmed {
+                    r.windowed_resize_frames = 0;
+                }
+            }
             r.gfx.resize(s.width, s.height);
             r.wake = Some(Instant::now());
             window.request_redraw();

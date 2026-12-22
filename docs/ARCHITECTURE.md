@@ -199,7 +199,7 @@ modelled after the original DirectSound streaming ring with loop points from
 frame, hardware texture sampling/alpha blending/additive blending, depth state,
 viewport scissor, texture copy/readback, software text rasterization uploaded
 via `ResCmd::Text`, and full rebuild of pipelines/textures after device loss.
-The window blits the 640×480 frame scaled and centered (4:3 letterboxed).
+The window blits the 640×480 frame scaled and centered (4:3 letterboxed in fullscreen; windowed mode fills its 1024×768 window and point-samples the upscale for crisp pixel art).
 
 ## ANM manager and title runtime
 

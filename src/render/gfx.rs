@@ -135,6 +135,9 @@ struct Gpu {
     // The original renders at 640x480; the window shows that image scaled (05 §12.4).
     frame: wgpu::Texture,
     frame_bind: wgpu::BindGroup,
+    // Point-filtered bind used when presenting the frame to the window so
+    // 640x480 pixel art keeps crisp edges when upscaled.
+    present_bind: wgpu::BindGroup,
     blit: wgpu::RenderPipeline,
     // Filtered sub-rect copy of the frame into an Rgba8Unorm texture (texture capture, 12 §3).
     crop: wgpu::RenderPipeline,
@@ -176,6 +179,9 @@ pub struct Gfx {
     pub persistent: bool,
     // Verification harness only: skip surface acquisition/present on logical frames.
     fast_frames: bool,
+    // Windowed mode stretches the 640x480 frame to the whole window instead of
+    // adding side bars if the compositor did not grant an exact 4:3 size.
+    fill_target: bool,
     // `ResCmd::Text` rasteriser (10 §6), made with `font` at the first text command.
     text: Option<crate::render::text::Raster>,
     font: Option<String>,
@@ -239,6 +245,17 @@ fn shader(device: &wgpu::Device, src: &str) -> wgpu::ShaderModule {
 
 fn view(t: &wgpu::Texture) -> wgpu::TextureView {
     t.create_view(&wgpu::TextureViewDescriptor::default())
+}
+
+// `[x, y, w, h]` blit destination on a w×h target.
+fn frame_rect_for(w: u32, h: u32, fill: bool) -> [f32; 4] {
+    if fill {
+        return [0.0, 0.0, w as f32, h as f32];
+    }
+    let (wf, hf) = (w as f32, h as f32);
+    let scale = (wf / SCREEN_W).min(hf / SCREEN_H);
+    let (vw, vh) = ((SCREEN_W * scale).round(), (SCREEN_H * scale).round());
+    [((wf - vw) / 2.0).floor(), ((hf - vh) / 2.0).floor(), vw, vh]
 }
 
 // The 640×480 frame target.
@@ -349,12 +366,19 @@ impl Gpu {
             ..Default::default()
         });
         let frame_bind = bind_group(device, &tex_layout, &view(&frame), &blit_sampler);
+        let present_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            mag_filter: wgpu::FilterMode::Nearest,
+            min_filter: wgpu::FilterMode::Nearest,
+            ..Default::default()
+        });
+        let present_bind = bind_group(device, &tex_layout, &view(&frame), &present_sampler);
         Self {
             pipes,
             tex_layout,
             sampler,
             frame,
             frame_bind,
+            present_bind,
             blit,
             crop,
         }
@@ -681,6 +705,7 @@ impl Gfx {
             log_fog: None,
             persistent: false,
             fast_frames: false,
+            fill_target: false,
             text: None,
             font: None,
         };
@@ -697,6 +722,13 @@ impl Gfx {
     // Verification harness only: non-capture logical frames execute records but do not touch the swapchain.
     pub fn set_fast_frames(&mut self, fast_frames: bool) {
         self.fast_frames = fast_frames;
+    }
+
+    /// Fill the whole target in windowed mode (no pillarbox bars if the
+    /// compositor gave a non-4:3 window size). No effect on the offscreen
+    /// 640x480 frame itself.
+    pub fn set_fill_target(&mut self, fill: bool) {
+        self.fill_target = fill;
     }
 
     // Port debug: destroys the device as a driver reset would; the next submit rebuilds (manual check of the loss path).
@@ -1490,12 +1522,10 @@ impl Gfx {
         self.clear_batches();
     }
 
-    // The letterboxed frame rect `[x, y, w, h]` of a w×h target, scaled and centred.
+    // The frame rect `[x, y, w, h]` of a w×h target: fills it in windowed
+    // mode, otherwise scales and centres the 4:3 frame with letterboxing.
     pub fn frame_rect(&self, w: u32, h: u32) -> [f32; 4] {
-        let (wf, hf) = (w as f32, h as f32);
-        let scale = (wf / SCREEN_W).min(hf / SCREEN_H);
-        let (vw, vh) = ((SCREEN_W * scale).round(), (SCREEN_H * scale).round());
-        [((wf - vw) / 2.0).floor(), ((hf - vh) / 2.0).floor(), vw, vh]
+        frame_rect_for(w, h, self.fill_target)
     }
 
     // Letterboxed, scaled copy of the 640x480 frame into the safe rect of a w×h target.
@@ -1516,7 +1546,7 @@ impl Gfx {
         let [x, y, vw, vh] = self.frame_rect(w, h);
         pass.set_viewport(x, y, vw, vh, 0.0, 1.0);
         pass.set_pipeline(&self.gpu.blit);
-        pass.set_bind_group(0, &self.gpu.frame_bind, &[]);
+        pass.set_bind_group(0, &self.gpu.present_bind, &[]);
         pass.draw(0..3, 0..1);
     }
 
@@ -1931,6 +1961,16 @@ mod tests {
             [255; 4],
         );
         gfx.capture(rec, None)
+    }
+
+    #[test]
+    fn frame_rect_fills_windowed_and_letterboxes_fullscreen() {
+        assert_eq!(super::frame_rect_for(1024, 768, false), [0.0, 0.0, 1024.0, 768.0]);
+        assert_eq!(super::frame_rect_for(1024, 768, true), [0.0, 0.0, 1024.0, 768.0]);
+        // 16:9 fullscreen keeps 4:3 pillarboxing; windowed mode fills it.
+        let full = super::frame_rect_for(1920, 1080, false);
+        assert_eq!(full, [240.0, 0.0, 1440.0, 1080.0]);
+        assert_eq!(super::frame_rect_for(1920, 1080, true), [0.0, 0.0, 1920.0, 1080.0]);
     }
 
     #[test]

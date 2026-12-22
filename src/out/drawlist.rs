@@ -21,7 +21,12 @@ pub struct Vertex {
 
 impl Vertex {
     // Pre-transformed (D3D rhw = 1) vertex in screen pixels; no fog.
+    // D3D8 screen coordinates place pixel centres on integer coordinates,
+    // while wgpu rasterises pixel centres at +0.5; the half-pixel shift keeps
+    // 1:1 sprites on texel centres (crisp output, no neighbour-row bleed).
     pub fn screen(x: f32, y: f32, z: f32, uv: [f32; 2], color: [u8; 4]) -> Self {
+        let x = x + 0.5;
+        let y = y + 0.5;
         Self {
             pos: [x / 320.0 - 1.0, 1.0 - y / 240.0, z, 1.0],
             uv,
@@ -830,6 +835,17 @@ mod tests {
         assert_eq!(r.capture_screen("x"), TexId(1));
         assert_eq!(r.texture(TexId(1)).width, 640);
         assert_eq!(r.create_texture(1, 1, &[0; 4]), TexId(3));
+    }
+
+    #[test]
+    fn screen_vertices_apply_d3d8_to_wgpu_half_pixel_shift() {
+        let v = Vertex::screen(320.0, 240.0, 0.0, [0.0, 0.0], [255; 4]);
+        assert!((v.pos[0] - (320.5 / 320.0 - 1.0)).abs() < 1e-6);
+        assert!((v.pos[1] - (1.0 - 240.5 / 240.0)).abs() < 1e-6);
+        // Screen (0, 0) maps to the centre of the first wgpu pixel.
+        let corner = Vertex::screen(0.0, 0.0, 0.0, [0.0, 0.0], [255; 4]);
+        assert!(corner.pos[0] > -1.0);
+        assert!(corner.pos[1] < 1.0);
     }
 
     // Resource commands remember their position among the draws.

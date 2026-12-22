@@ -125,13 +125,13 @@ diagnostic; do not copy its output by hand into these tables.
 
 | Metric | Covered | Required | Coverage |
 | :--- | ---: | ---: | ---: |
-| Golden format / pipeline checks | 76 | 76 | 100.00% |
+| Golden format / pipeline checks | 78 | 78 | 100.00% |
 | Headless scenarios | 39 | 39 | 100.00% |
 | Live-asset scenarios | 8 | 8 | 100.00% |
 | All required scenarios | 47 | 47 | 100.00% |
 | Engineering guardrails | 3 | 3 | 100.00% |
 
-Detected Rust `#[test]` functions: 339.
+Detected Rust `#[test]` functions: 341.
 
 ### Engineering guardrails
 
@@ -169,6 +169,8 @@ Guardrails passing: 3 / 3 (100.00%).
 | ANM 3D projection and draws | anm | `test:src/core/anm_manager.rs::draw_3d_uses_matrix2_texture_matrix_mix_and_camera_state` | covered | D3DXVec3Project derivatives, VM matrix cache, texture transform, mix color and camera-mode projection state |
 | ANM camera-facing projection | anm | `test:src/core/anm_manager.rs::camera_facing_projection_uses_camera_right_and_depth_rejection` | covered | Camera-right screen scale, rotation/anchor placement and depth-range rejection |
 | ANM sprite batching and captures | anm | `test:src/core/anm_manager.rs::captures_queue_service_texture_and_surface_rectangles` | covered | Queue/surface capture requests, texture capture rectangles and pending-batch flush |
+| D3D8 half-pixel screen vertices | anm | `test:src/out/drawlist.rs::screen_vertices_apply_d3d8_to_wgpu_half_pixel_shift` | covered | Screen-space vertices shift D3D8 pixel centres onto wgpu half-pixel centres |
+| Windowed fill vs fullscreen letterbox | ui | `test:src/render/gfx.rs::frame_rect_fills_windowed_and_letterboxes_fullscreen` | covered | Windowed mode fills its window; fullscreen keeps centred 4:3 pillarboxing |
 | ANM primitives and texture strips | anm | `test:src/core/anm_manager.rs::primitives_draw_vertices_sprite_quad_strip_fan_and_textured_fan` | covered | DrawVertices/QueueSpriteQuad/strip/fan primitives and horizontal/vertical texture strips |
 | ECL container parser | ecl | `test:src/formats/ecl.rs::parse_header_and_instructions` | covered | ECL header, subroutine/timeline tables and instruction offsets |
 | ECL VM execution | ecl | `test:src/core/ecl_vm.rs::timing_runs_matching_time_and_advances_clock` | covered | RunEcl timing gate, instruction dispatch and clock advance |

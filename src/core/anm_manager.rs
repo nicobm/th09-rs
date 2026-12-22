@@ -2775,7 +2775,7 @@ mod tests {
             panic!("expected raw batch draw");
         };
         assert_eq!(v[3].color, [0xFF; 4]);
-        assert_close(v[1].pos[0], 30.0 / 320.0 - 1.0);
+        assert_close(v[1].pos[0], 30.5 / 320.0 - 1.0);
 
         // Invisible VMs are rejected by the gated primitive paths.
         vm.flags = F_DRAW_ENABLED;
