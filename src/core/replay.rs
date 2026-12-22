@@ -458,7 +458,7 @@ impl ReplayManager {
 
     /// `ReplayManager::SaveReplay`: materialize recorded links into a T9RP
     /// image including the Shift-JIS USER metadata section.
-    pub fn save_replay_bytes(
+    pub fn save_replay(
         &mut self,
         replay_name: &[u8],
         date: &[u8],
@@ -728,7 +728,7 @@ mod tests {
         }
         let mut rng = TestRng(7);
         let bytes = manager
-            .save_replay_bytes(b"TESTER\0", b"07/04/12", &gm, &mut rng)
+            .save_replay(b"TESTER\0", b"07/04/12", &gm, &mut rng)
             .expect("save replay");
         let parsed = Replay::parse(&bytes).expect("parse saved replay");
         assert_eq!(&parsed.payload.player_name[..6], b"TESTER");

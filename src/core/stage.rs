@@ -271,7 +271,7 @@ fn v3(ins: &ScriptIns) -> Float3 {
 
 impl StageScriptState {
     /// `Background::ApplyPendingStageLabel`.
-    pub fn apply_pending_stage_label(&mut self, script: &[ScriptIns]) {
+    pub fn jump_to_wait_label(&mut self, script: &[ScriptIns]) {
         let pending = self.pending_stage_label;
         if pending == 0 {
             return;
@@ -295,7 +295,7 @@ impl StageScriptState {
     /// `BackgroundRunStageScriptPhase`: run instructions due at the current
     /// script timer, then advance camera/fog/sway interpolation.
     #[allow(clippy::while_let_loop)]
-    pub fn run_phase(
+    pub fn run_script(
         &mut self,
         camera: &mut CameraState,
         script: &[ScriptIns],
@@ -597,15 +597,15 @@ impl StageScriptState {
 
     /// Background `OnUpdate`: apply pending label, run the phase, then tick
     /// the script clock unless the current instruction is WAIT_FOR_STAGE_LABEL.
-    pub fn update(
+    pub fn on_update(
         &mut self,
         camera: &mut CameraState,
         script: &[ScriptIns],
         game_speed: f32,
         events: &mut Vec<StageScriptEvent>,
     ) {
-        self.apply_pending_stage_label(script);
-        self.run_phase(camera, script, game_speed, events);
+        self.jump_to_wait_label(script);
+        self.run_script(camera, script, game_speed, events);
         let opcode = script
             .get(self.instruction_index)
             .map_or(-1, |ins| ins.opcode);
@@ -646,7 +646,7 @@ mod tests {
         st.target_fov = 0.5;
         st.interpolation_duration[3] = 5;
         st.interpolation_modes[3] = INTERP_LINEAR;
-        st.run_phase(&mut cam, &[], 1.0, &mut events);
+        st.run_script(&mut cam, &[], 1.0, &mut events);
         assert!((cam.position.x - 10.0).abs() < 0.001);
         assert!((cam.fov - 0.9).abs() < 0.001);
         // Direct set path: zero duration updates immediately.
@@ -659,7 +659,7 @@ mod tests {
         let mut st2 = StageScriptState::default();
         let mut cam2 = CameraState::default();
         let mut ev = Vec::new();
-        st2.run_phase(&mut cam2, &script2, 1.0, &mut ev);
+        st2.run_script(&mut cam2, &script2, 1.0, &mut ev);
         assert_eq!(cam2.position, Float3::new(3.0, 4.0, 5.0));
         assert_eq!(cam2.position_offset, Float3::new(1.0, 2.0, 3.0));
         assert_eq!(ev, [StageScriptEvent::SetVmScript { vm: 0, script: 7 }]);
@@ -680,11 +680,11 @@ mod tests {
         let mut cam = CameraState::default();
         let mut events = Vec::new();
         st.pending_stage_label = 5;
-        st.apply_pending_stage_label(&script);
+        st.jump_to_wait_label(&script);
         assert_eq!(st.instruction_index, 2);
         assert_eq!(st.script_timer.current, 10);
         // run at frame 10: set fog, start interp, jump back to frame 0/timer 7
-        st.run_phase(&mut cam, &script, 1.0, &mut events);
+        st.run_script(&mut cam, &script, 1.0, &mut events);
         assert_eq!(st.fog.color, 0x0011_2233);
         assert_eq!(st.fog.near, 100.0);
         st.fog_initial = st.fog;
@@ -696,7 +696,7 @@ mod tests {
         st.fog_interp_duration = 4;
         st.fog_interp_timer = ZunTimer::new();
         for _ in 0..4 {
-            st.run_phase(&mut cam, &[], 1.0, &mut events);
+            st.run_script(&mut cam, &[], 1.0, &mut events);
         }
         assert_eq!(st.fog_interp_duration, 0);
         let b = st.fog.color.to_le_bytes();

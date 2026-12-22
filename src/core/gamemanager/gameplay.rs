@@ -657,7 +657,7 @@ impl Gameplay {
         self.screen_effects.update(&self.gm, rng);
 
         let mut stage_events = Vec::new();
-        self.stage_script.update(
+        self.stage_script.on_update(
             &mut self.camera,
             &self.stage.script,
             self.gm.speed,
