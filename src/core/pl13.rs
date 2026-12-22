@@ -18,4 +18,5 @@ pub const PROFILE: CharacterProfile = CharacterProfile {
     enemy_bullet_speed_scale: 1.0,
     effect_enemy_direction_range: 5,
     enemy_special_shot_count: 1,
+    special_attack_threshold: 160,
 };

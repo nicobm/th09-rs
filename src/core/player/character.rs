@@ -29,6 +29,7 @@ pub struct CharacterProfile {
     pub enemy_bullet_speed_scale: f32,
     pub effect_enemy_direction_range: u32,
     pub enemy_special_shot_count: i16,
+    pub special_attack_threshold: i32,
 }
 
 impl CharacterProfile {

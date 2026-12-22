@@ -267,7 +267,7 @@ impl EnemyManager {
             .delay_timer0c
             .set_current(ENEMY_TIMELINE_INITIAL_DELAY);
         self.schedule_runtime.instruction_offset = offset;
-        self.special_attack_threshold = if side_character_id == 5 { 200 } else { 160 };
+        self.special_attack_threshold = crate::core::player::character_profile(side_character_id).special_attack_threshold;
     }
 
     /// Manager-side schedule update: run the active timeline and consume its
