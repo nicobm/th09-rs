@@ -145,7 +145,7 @@ impl ReplayManager {
     }
 
     /// `ReplayManager::Create`: mode 0 records, mode 1 plays back `replay_path`.
-    pub fn create(replay_mode: i32, replay_path: Option<String>) -> Self {
+    pub fn register_chain(replay_mode: i32, replay_path: Option<String>) -> Self {
         let mut manager = Self::new();
         manager.replay_mode = replay_mode;
         manager.replay_path = replay_path;
@@ -158,7 +158,7 @@ impl ReplayManager {
     }
 
     /// `ReplayManager::BeginRecordingStage`.
-    pub fn begin_recording_stage(&mut self, gm: &GameManager, config: &GameConfig) {
+    pub fn record_added_callback(&mut self, gm: &GameManager, config: &GameConfig) {
         self.frame_counter = 0;
         self.unknown110 = 0;
         if self.replay_data.is_none() {
@@ -208,7 +208,7 @@ impl ReplayManager {
 
     /// `ReplayManager::RecordInputAndFps`: store one frame of the three input
     /// words and sampled FPS, rolling the buffer link at 3598 frames.
-    pub fn record_input_and_fps(
+    pub fn record_on_update(
         &mut self,
         inputs: &InputStates,
         gm: &GameManager,
@@ -271,7 +271,7 @@ impl ReplayManager {
 
     /// `ReplayManager::PlaybackInputAndFps`: feed recorded input histories
     /// into the three `ReplayInputState` records and sample playback FPS.
-    pub fn playback_input_and_fps(
+    pub fn play_on_update(
         &mut self,
         inputs: &mut InputStates,
         gm: &GameManager,
@@ -329,7 +329,7 @@ impl ReplayManager {
 
     /// `ReplayManager::BeginPlaybackStage`: load (if needed) and restore the
     /// stage frame header, side states, configuration snapshot and RNG seed.
-    pub fn begin_playback_stage(
+    pub fn play_added_callback(
         &mut self,
         gm: &mut GameManager,
         config: &mut GameConfig,
@@ -441,7 +441,7 @@ impl ReplayManager {
 
     /// `ReplayManager::ControlPlaybackFrameAdvance`: return 6 to hold the
     /// gameplay calc chain on blocked playback frames except every third one.
-    pub fn control_playback_frame_advance(
+    pub fn play_on_update2(
         &self,
         gm: &GameManager,
         front_blocked: bool,
@@ -547,10 +547,10 @@ impl ReplayManager {
     ) -> i32 {
         match replay_mode {
             0 => {
-                self.begin_recording_stage(gm, config);
+                self.record_added_callback(gm, config);
                 0
             }
-            1 => self.begin_playback_stage(gm, config, rng, read_file),
+            1 => self.play_added_callback(gm, config, rng, read_file),
             _ => 0,
         }
     }
@@ -714,15 +714,15 @@ mod tests {
         gm.sides[1].runtime.score = 2345;
         gm.sides[1].runtime.value00 = 2.0;
 
-        let mut manager = ReplayManager::create(0, None);
-        manager.begin_recording_stage(&gm, &config);
+        let mut manager = ReplayManager::register_chain(0, None);
+        manager.record_added_callback(&gm, &config);
         let mut inputs = InputStates::new();
         for frame in 0..31u16 {
             inputs.states[0].history_current = 0x100 + frame;
             inputs.states[1].history_current = 0x200 + frame;
             inputs.states[2].history_current = 0x300 + frame;
             assert_eq!(
-                manager.record_input_and_fps(&inputs, &gm, 60 + i32::from(frame)),
+                manager.record_on_update(&inputs, &gm, 60 + i32::from(frame)),
                 1
             );
         }
@@ -812,7 +812,7 @@ mod tests {
         let mut rng = TestRng(9);
         let bytes = replay.encode(&mut rng);
 
-        let mut manager = ReplayManager::create(1, Some("demo/test.rpy".to_owned()));
+        let mut manager = ReplayManager::register_chain(1, Some("demo/test.rpy".to_owned()));
         let mut gm = GameManager::default();
         gm.flags = 4;
         gm.stage_number = 2;
@@ -821,7 +821,7 @@ mod tests {
         gm.sides[0].character_id = 9;
         let mut play_config = GameConfig::initialize();
         let mut game_rng = Rng::new(1);
-        let status = manager.begin_playback_stage(
+        let status = manager.play_added_callback(
             &mut gm,
             &mut play_config,
             &mut game_rng,
@@ -849,7 +849,7 @@ mod tests {
         assert_eq!(game_rng.seed, 0x5678);
 
         let mut inputs = InputStates::new();
-        manager.playback_input_and_fps(&mut inputs, &gm, &play_config);
+        manager.play_on_update(&mut inputs, &gm, &play_config);
         assert_eq!(inputs.states[0].history_current, 0x100);
         assert_eq!(inputs.states[1].history_current, 0x200);
         assert_eq!(inputs.states[2].history_current, 0x300);
@@ -901,14 +901,14 @@ mod tests {
         for frame in 0..3 {
             manager.frame_counter = frame;
             assert_eq!(
-                manager.control_playback_frame_advance(&gm, true),
+                manager.play_on_update2(&gm, true),
                 if frame == 2 { 1 } else { 6 }
             );
         }
         gm.flags |= 0x200;
-        assert_eq!(manager.control_playback_frame_advance(&gm, true), 1);
+        assert_eq!(manager.play_on_update2(&gm, true), 1);
         gm.flags = 4;
-        assert_eq!(manager.control_playback_frame_advance(&gm, false), 1);
+        assert_eq!(manager.play_on_update2(&gm, false), 1);
     }
 
     #[test]
@@ -917,11 +917,11 @@ mod tests {
         let mut gm = GameManager::default();
         gm.flags = 4;
         gm.stage_number = 0;
-        let mut manager = ReplayManager::create(0, None);
-        manager.begin_recording_stage(&gm, &config);
+        let mut manager = ReplayManager::register_chain(0, None);
+        manager.record_added_callback(&gm, &config);
         let inputs = InputStates::new();
         for _ in 0..LINK_ROLLOVER_FRAMES {
-            manager.record_input_and_fps(&inputs, &gm, 0);
+            manager.record_on_update(&inputs, &gm, 0);
         }
         let recording = manager.stage_buffers[0].as_ref().expect("stage");
         assert_eq!(recording.links.len(), 2);
@@ -936,7 +936,7 @@ mod tests {
             stage_number: 0,
             ..GameManager::default()
         };
-        playback.playback_input_and_fps(&mut empty, &gm_play, &config);
+        playback.play_on_update(&mut empty, &gm_play, &config);
         assert_eq!(empty.states[0].history_current, 0);
         assert_eq!(empty.states[1].history_current, 0);
         assert_eq!(empty.states[2].history_current, 0);

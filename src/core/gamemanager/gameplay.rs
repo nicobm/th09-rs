@@ -164,12 +164,12 @@ impl Gameplay {
         let replay = if is_replay {
             reset_game_manager_setup(&mut selection, &gameplay_config, rng);
             let path = selection.selected_replay_path.clone();
-            let mut manager = ReplayManager::create(1, Some(path.clone()));
+            let mut manager = ReplayManager::register_chain(1, Some(path.clone()));
             if let Some(bytes) = replay_file.as_ref() {
                 manager.replay_data = ReplayManager::load_replay_data(bytes);
             }
             let fallback_bytes = replay_file.clone();
-            if manager.begin_playback_stage(
+            if manager.play_added_callback(
                 &mut selection,
                 &mut gameplay_config,
                 rng,
@@ -190,8 +190,8 @@ impl Gameplay {
         } else {
             reset_game_manager_setup(&mut selection, &gameplay_config, rng);
             selection.select_opponent_configuration(rng, score);
-            let mut manager = ReplayManager::create(0, None);
-            manager.begin_recording_stage(&selection, &gameplay_config);
+            let mut manager = ReplayManager::register_chain(0, None);
+            manager.record_added_callback(&selection, &gameplay_config);
             apply_rank_setup(&mut selection);
             manager
         };
@@ -633,7 +633,7 @@ impl Gameplay {
             return;
         }
         if self.gm.flags & 8 != 0 {
-            self.replay.playback_input_and_fps(inputs, &self.gm, config);
+            self.replay.play_on_update(inputs, &self.gm, config);
         }
         self.frame = self.frame.wrapping_add(1);
         self.update_counters(rng);
@@ -887,7 +887,7 @@ impl Gameplay {
         }
         if self.replay.replay_mode == 0 {
             self.replay
-                .record_input_and_fps(inputs, &self.gm, self.recorded_fps);
+                .record_on_update(inputs, &self.gm, self.recorded_fps);
         }
     }
 
