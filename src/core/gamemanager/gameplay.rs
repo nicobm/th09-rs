@@ -184,12 +184,12 @@ impl Gameplay {
             {
                 bail!("cannot load replay {path}");
             }
-            selection.select_opponent_configuration(rng, score);
+            selection.pick_opponent(rng, score);
             apply_rank_setup(&mut selection);
             manager
         } else {
             reset_game_manager_setup(&mut selection, &gameplay_config, rng);
-            selection.select_opponent_configuration(rng, score);
+            selection.pick_opponent(rng, score);
             let mut manager = ReplayManager::register_chain(0, None);
             manager.record_added_callback(&selection, &gameplay_config);
             apply_rank_setup(&mut selection);
@@ -609,7 +609,7 @@ impl Gameplay {
             }
             self.gm.demo_frame_count = self.gm.demo_frame_count.wrapping_add(1);
             if self.gm.demo_frame_count == 6000 {
-                let _ = self.screen_effects.register(
+                let _ = self.screen_effects.start_effect(
                     ScreenEffectKind::FullFadeOut,
                     120,
                     0,
@@ -797,7 +797,7 @@ impl Gameplay {
                     color,
                     countdown: _,
                 } => {
-                    let _ = self.screen_effects.register(
+                    let _ = self.screen_effects.start_effect(
                         ScreenEffectKind::FullFadeHold,
                         duration,
                         color as i32,
@@ -824,7 +824,7 @@ impl Gameplay {
                     primary,
                     context,
                 } => {
-                    let _ = self.screen_effects.register(
+                    let _ = self.screen_effects.start_effect(
                         ScreenEffectKind::Shake,
                         duration,
                         primary,
@@ -1628,7 +1628,7 @@ impl Gameplay {
                     self.ascii.set_boss_marker_interrupt(slot, state as i16);
                 }
                 EclHostEvent::BossMarkerPosition { slot, position } => {
-                    self.ascii.set_boss_marker_position(slot, position);
+                    self.ascii.set_boss_marker_pos(slot, position);
                 }
                 EclHostEvent::SetBossSlot { .. }
                 | EclHostEvent::ResetBulletsForTimeStop { .. }
@@ -2987,7 +2987,7 @@ pub fn prepare_game_manager(
     score: &mut ScoreData,
 ) {
     reset_game_manager_setup(gm, config, rng);
-    gm.select_opponent_configuration(rng, score);
+    gm.pick_opponent(rng, score);
     apply_rank_setup(gm);
 }
 

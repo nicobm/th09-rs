@@ -165,7 +165,7 @@ impl ScreenEffectManager {
 
     /// `ScreenEffect::RegisterChain`.
     #[allow(clippy::too_many_arguments)]
-    pub fn register(
+    pub fn start_effect(
         &mut self,
         kind: ScreenEffectKind,
         duration_frames: i32,
@@ -529,7 +529,7 @@ mod tests {
         let gm = GameManager::default();
         let mut rng = Rng::new(7);
         let mut manager = ScreenEffectManager::new();
-        let handle = manager.register(ScreenEffectKind::FullFadeIn, 2, 0x00FF_FFFF, 0, 0, 35, 2);
+        let handle = manager.start_effect(ScreenEffectKind::FullFadeIn, 2, 0x00FF_FFFF, 0, 0, 35, 2);
         manager.on_update(&gm, &mut rng);
         let effect = manager.effect(handle).expect("fade in");
         assert_eq!(effect.overlay_alpha, 255);
@@ -541,13 +541,13 @@ mod tests {
         manager.on_update(&gm, &mut rng);
         assert!(manager.effect(handle).is_none());
 
-        let handle = manager.register(ScreenEffectKind::FullFadeOut, 4, 0, 0, 0, 35, 2);
+        let handle = manager.start_effect(ScreenEffectKind::FullFadeOut, 4, 0, 0, 0, 35, 2);
         manager.counter = 1;
         manager.on_update(&gm, &mut rng);
         // CalcFadeOut removes immediately while g_ScreenEffectCounter != 0.
         assert!(manager.effect(handle).is_none());
 
-        let handle = manager.register(ScreenEffectKind::FullFadeOut, 4, 0, 0, 0, 35, 2);
+        let handle = manager.start_effect(ScreenEffectKind::FullFadeOut, 4, 0, 0, 0, 35, 2);
         manager.on_update(&gm, &mut rng);
         let effect = manager.effect(handle).expect("fade out");
         assert_eq!(effect.overlay_alpha, 0);
@@ -561,7 +561,7 @@ mod tests {
         let gm = GameManager::default();
         let mut rng = Rng::new(1);
         let mut manager = ScreenEffectManager::new();
-        let hold = manager.register(ScreenEffectKind::FullFadeHold, 4, 0x00FF_FFFF, 0, 0, 35, 2);
+        let hold = manager.start_effect(ScreenEffectKind::FullFadeHold, 4, 0x00FF_FFFF, 0, 0, 35, 2);
         manager.on_update(&gm, &mut rng);
         assert_eq!(manager.effect(hold).expect("hold").overlay_alpha, 0);
         for _ in 0..4 {
@@ -576,7 +576,7 @@ mod tests {
         assert_eq!(effect.timer, 1);
         assert_eq!(effect.overlay_alpha, 128);
 
-        let pulse = manager.register(
+        let pulse = manager.start_effect(
             ScreenEffectKind::ArcadePulse,
             4,
             2,
@@ -601,7 +601,7 @@ mod tests {
     fn shake_uses_rng_axis_choices_and_respects_gates() {
         let mut gm = GameManager::default();
         let mut manager = ScreenEffectManager::new();
-        let shake = manager.register(ScreenEffectKind::Shake, 4, 16, 0, 0, 35, 0);
+        let shake = manager.start_effect(ScreenEffectKind::Shake, 4, 16, 0, 0, 35, 0);
         let mut expected_rng = Rng::new(0x1234);
         let mut rng = expected_rng;
         let mx = expected_rng.u32_mod(3);
@@ -634,7 +634,7 @@ mod tests {
     #[test]
     fn draw_callbacks_fill_expected_rects_and_colors() {
         let mut manager = ScreenEffectManager::new();
-        let hold = manager.register(
+        let hold = manager.start_effect(
             ScreenEffectKind::FullFadeHold,
             4,
             0x00FF_FFFF,
@@ -643,7 +643,7 @@ mod tests {
             10,
             2,
         );
-        let split = manager.register(
+        let split = manager.start_effect(
             ScreenEffectKind::SplitFadeHold,
             4,
             0x00FF_FFFF,
@@ -652,7 +652,7 @@ mod tests {
             20,
             2,
         );
-        let pulse = manager.register(
+        let pulse = manager.start_effect(
             ScreenEffectKind::ArcadePulse,
             4,
             0,

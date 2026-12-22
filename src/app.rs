@@ -182,7 +182,7 @@ async fn load(
     gfx.set_fast_frames(settings.fast_frames);
 
     let mut title_effects = ScreenEffectManager::new();
-    title_effects.register(
+    title_effects.start_effect(
         ScreenEffectKind::FullFadeIn,
         70,
         0x00FF_FFFF,
@@ -863,7 +863,7 @@ fn reset_to_title(r: &mut Running) {
     }
     r.title.loading_thread(&mut r.manager, &mut r.session.rng);
     r.title_effects = ScreenEffectManager::new();
-    r.title_effects.register(
+    r.title_effects.start_effect(
         ScreenEffectKind::FullFadeIn,
         70,
         0x00FF_FFFF,

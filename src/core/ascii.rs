@@ -1032,7 +1032,7 @@ impl AsciiText {
         }
     }
 
-    pub fn set_boss_marker_position(&mut self, slot: i32, position: Float3) {
+    pub fn set_boss_marker_pos(&mut self, slot: i32, position: Float3) {
         if let Ok(index) = usize::try_from(slot)
             && let Some(vm) = self.boss_marker_vms.get_mut(index)
         {
@@ -1404,7 +1404,7 @@ mod tests {
 
         ascii.set_boss_marker_state(2, 7);
         ascii.set_boss_marker_interrupt(1, 3);
-        ascii.set_boss_marker_position(3, Float3::new(4.0, 5.0, 6.0));
+        ascii.set_boss_marker_pos(3, Float3::new(4.0, 5.0, 6.0));
         assert_eq!(ascii.boss_marker_states[2], 7);
         assert_eq!(ascii.boss_marker_vms[1].pending_interrupt, 3);
         assert_eq!(ascii.boss_marker_vms[3].pos, Float3::new(4.0, 5.0, 6.0));
