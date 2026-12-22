@@ -37,9 +37,10 @@ runtime behavior; correctness still relies on `cargo test`, real-asset checks,
 and gameplay verification. Because the TH09 port is an in-progress vertical
 slice, several modules are deliberately `partial`: pending areas include
 some 3D ANM draw paths, MIDI synthesis and netplay. The screen-effect chain,
-ending script runtime, replay recording/playback runtime and FrontFactory
-round/result transition flow are translated and tested, while remaining
-GameManager/Supervisor flow handoffs are still being wired. Wholly pending
+ending script runtime, replay recording/playback runtime, FrontFactory
+round/result transition flow and AsciiManager pause/game-over/retry menus are
+translated and tested, while remaining GameManager/Supervisor flow handoffs
+are still being wired. Wholly pending
 modules use `partial` with
 `notes` explaining that they are not translated yet, since the schema has no
 separate `unported` state; their presence in the `implementation present` row
@@ -80,9 +81,9 @@ reference checkout (only `matches.csv` joined with `function-origins.csv` and
 | :--- | ---: | ---: |
 | C++ reference authored functions exact | 1036 / 1036 (100.00%) | 290,096 / 290,096 (100.00%) |
 | Rust implementation present (verified + ported + partial) | 1036 / 1036 (100.00%) | 290,096 / 290,096 (100.00%) |
-| Rust verified by module tests | 694 / 1036 (66.99%) | 214,622 / 290,096 (73.98%) |
+| Rust verified by module tests | 720 / 1036 (69.50%) | 221,286 / 290,096 (76.28%) |
 | Rust ported (not unit-verified per module) | 31 / 1036 (2.99%) | 4,431 / 290,096 (1.53%) |
-| Rust partial / approximate | 311 / 1036 (30.02%) | 71,043 / 290,096 (24.49%) |
+| Rust partial / approximate | 285 / 1036 (27.51%) | 64,379 / 290,096 (22.19%) |
 | Excluded (debug-only C++ code) | 0 / 1036 (0.00%) | 0 / 290,096 (0.00%) |
 
 ### Per-module ledger
@@ -101,7 +102,7 @@ reference checkout (only `matches.csv` joined with `function-origins.csv` and
 | `BulletManager` | `src/core/etama.rs`<br>`src/core/bullet.rs`<br>`src/core/gameplay.rs` | verified | 42 | 10,606 | Etama primary/secondary/laser pools, spawn patterns, 18-record transform program, graze/collision, draw buckets and bullet events |
 | `Background` | `src/core/background.rs`<br>`src/core/stage_background.rs`<br>`src/formats/std.rs` | verified | 17 | 9,352 | STD parser, 35-opcode stage script, camera/fog interpolation, projected object/instance rendering and ribbons |
 | `FrontSide` | `src/core/front_side.rs` | verified | 17 | 7,205 | Per-side front.anm HUD VM groups, score/charge/life digits, meter/marker/timing state, aux overlay scripts and transition triangles |
-| `AsciiManager` | `src/core/ascii.rs`<br>`src/core/title.rs`<br>`src/core/front_manager.rs`<br>`src/core/gameplay.rs` | partial | 26 | 6,664 | Glyph queue, marker state, replay/result ASCII screens and pause/defeat overlay translated; score-popup pool and full PauseMenu/AsciiMenuState4/5 update logic remain simplified or folded into title/gameplay overlays |
+| `AsciiManager` | `src/core/ascii.rs`<br>`src/core/title.rs`<br>`src/core/front_manager.rs`<br>`src/core/gameplay.rs` | verified | 26 | 6,664 | Glyph queue/flush, boss markers, scale/space/alpha, score-popup banks with rolling digits/movement/timer and distance alpha draws, PauseMenu/AsciiMenuState4/5 update/draw state machines with sound/resume/supervisor events, cleanup/restart handoffs and title/result ASCII screens wired into gameplay |
 | `GameManager` | `src/core/game_manager.rs`<br>`src/core/gameplay.rs`<br>`src/core/game.rs`<br>`src/formats/score.rs`<br>`src/datetime.rs` | partial | 27 | 5,830 | Runtime state, coordinate transforms, mode flags, score/gauge rules, opponent selection tables and playable setup translated; full GameManagerSetupLayout timed state machine, cleanup and result handoff remain simplified |
 | `ReplayManager` | `src/core/replay_runtime.rs`<br>`src/formats/replay.rs`<br>`src/core/input.rs`<br>`src/core/title.rs`<br>`src/app.rs`<br>`src/core/gameplay.rs` | verified | 14 | 5,658 | T9RP parse/write, recording link buffers and USER metadata, playback input/fps streams, frame-sync capture, focus aux counter, stage header/config/RNG restore, frame-advance gate and gameplay record/playback wiring |
 | `SoundPlayer` | `src/audio/audio.rs`<br>`src/audio/bgm.rs` | verified | 22 | 5,412 | SFX slot table, WAV loading, voice playback, BGM commands, fades and streaming mixer |

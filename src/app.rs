@@ -561,26 +561,9 @@ enum GameplayStep {
 }
 
 fn update_gameplay(r: &mut Running) -> GameplayStep {
-    let pause_pressed = r.session.shared_was_pressed(crate::core::input::PAUSE);
-    let quit_pressed = r.session.shared_was_pressed(crate::core::input::KEY_Q);
     let Some(gameplay) = r.gameplay.as_mut() else {
         return GameplayStep::Continue;
     };
-    if gameplay.paused {
-        if quit_pressed {
-            return GameplayStep::ExitToTitle;
-        }
-        if pause_pressed || r.session.shared_was_pressed(crate::core::input::ENTER) {
-            gameplay.paused = false;
-            r.audio.pause_bgm(false);
-        }
-        return GameplayStep::Continue;
-    }
-    if pause_pressed {
-        gameplay.paused = true;
-        r.audio.pause_bgm(true);
-        return GameplayStep::Continue;
-    }
     gameplay.update(
         &mut r.session.inputs,
         &mut r.session.rng,
@@ -592,7 +575,43 @@ fn update_gameplay(r: &mut Running) -> GameplayStep {
             r.audio.play_se(id, pan, None);
         }
     }
-    GameplayStep::Continue
+    let music_id = gameplay.music_id;
+    let music_mode = r.session.config.music_mode;
+    let events = gameplay.take_ascii_events();
+    let mut step = GameplayStep::Continue;
+    for event in events {
+        match event {
+            crate::core::ascii::AsciiEvent::PlaySound { id, pan } => {
+                if let Ok(id) = usize::try_from(id) {
+                    r.audio.play_se(id, pan, None);
+                }
+            }
+            crate::core::ascii::AsciiEvent::PauseBgm(paused) => {
+                r.audio.pause_bgm(paused);
+            }
+            crate::core::ascii::AsciiEvent::ResumeAfterPause => {
+                r.audio.pause_bgm(false);
+            }
+            crate::core::ascii::AsciiEvent::StopAudio => {
+                r.audio.stop_bgm();
+            }
+            crate::core::ascii::AsciiEvent::StartLoadedMusic => {
+                if music_mode == 1 {
+                    r.audio.play_music_id(music_id);
+                }
+            }
+            crate::core::ascii::AsciiEvent::SetSupervisorState(state) => match state {
+                1 | 6 => step = GameplayStep::ExitToTitle,
+                10 | 11 | 13 => {
+                    log::warn!("supervisor stage transition state {state} requested");
+                }
+                _ => {}
+            },
+            crate::core::ascii::AsciiEvent::CleanupGameplayState
+            | crate::core::ascii::AsciiEvent::ScreenTransitionCountdown(_) => {}
+        }
+    }
+    step
 }
 
 fn start_gameplay(r: &mut Running, info: GameManagerState) -> anyhow::Result<()> {

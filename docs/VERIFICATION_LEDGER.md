@@ -112,12 +112,12 @@ diagnostic; do not copy its output by hand into these tables.
 | Metric | Covered | Required | Coverage |
 | :--- | ---: | ---: | ---: |
 | Golden format / pipeline checks | 28 | 28 | 100.00% |
-| Headless scenarios | 33 | 33 | 100.00% |
+| Headless scenarios | 36 | 36 | 100.00% |
 | Live-asset scenarios | 0 | 8 | 0.00% |
-| All required scenarios | 33 | 41 | 80.49% |
+| All required scenarios | 36 | 44 | 81.82% |
 | Engineering guardrails | 3 | 3 | 100.00% |
 
-Detected Rust `#[test]` functions: 257.
+Detected Rust `#[test]` functions: 264.
 
 ### Engineering guardrails
 
@@ -194,6 +194,9 @@ Guardrails passing: 3 / 3 (100.00%).
 | front_side_hud | headless | `test:src/core/front_side.rs::update_applies_live_ledger_gauges_and_side_marker_counts` | covered | FrontSide HUD gauges, markers and live ledger values |
 | front_dialogue_runtime | headless | `test:src/core/front_manager.rs::intro_message_blocks_and_emits_text_and_player_events` | covered | Intro FrontMessage blocking, text/player events and script67 |
 | front_result_transition | headless | `test:src/core/front_manager.rs::transition_frames_emit_shakes_aux_cleanup_and_parameter` | covered | Death transition frames, shakes, aux transition, cleanup and parameter |
+| front_pause_menu | headless | `test:src/core/gameplay.rs::gameplay_pause_menu_opens_blocks_and_resumes` | covered | Native pause open gate, sprite script init, resume/quit and BGM events |
+| gameover_retry_menus | headless | `test:src/core/ascii.rs::gameover_and_retry_menus_drive_transitions_and_cleanup_events` | covered | Game-over continue/quit and retry/title/save-replay menu transitions |
+| score_popup_boss_markers | headless | `test:src/core/gameplay.rs::gameplay_routes_score_popups_boss_markers_and_menu_cleanup` | covered | Score popup creation, boss marker events and game-over cleanup routing |
 | ending_runtime | headless | `test:src/core/ending.rs::update_handles_text_wait_skip_and_staff_switch` | covered | Ending script text wait, skip and staff ANM switch |
 | replay_runtime_playback | headless | `test:src/core/replay_runtime.rs::playback_restores_header_side_state_rng_and_input_streams` | covered | Replay runtime playback input/FPS restoration |
 | screen_effect_chain | headless | `test:src/core/screen_effect.rs::fade_hold_release_and_arcade_pulse` | covered | Screen effect hold release and arcade pulse progression |

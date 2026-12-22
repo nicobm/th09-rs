@@ -27,6 +27,9 @@ card_attack_lifecycle	headless	test:src/core/card_attack.rs::primary_attack_star
 front_side_hud	headless	test:src/core/front_side.rs::update_applies_live_ledger_gauges_and_side_marker_counts	FrontSide HUD gauges, markers and live ledger values
 front_dialogue_runtime	headless	test:src/core/front_manager.rs::intro_message_blocks_and_emits_text_and_player_events	Intro FrontMessage blocking, text/player events and script67
 front_result_transition	headless	test:src/core/front_manager.rs::transition_frames_emit_shakes_aux_cleanup_and_parameter	Death transition frames, shakes, aux transition, cleanup and parameter
+front_pause_menu	headless	test:src/core/gameplay.rs::gameplay_pause_menu_opens_blocks_and_resumes	Native pause open gate, sprite script init, resume/quit and BGM events
+gameover_retry_menus	headless	test:src/core/ascii.rs::gameover_and_retry_menus_drive_transitions_and_cleanup_events	Game-over continue/quit and retry/title/save-replay menu transitions
+score_popup_boss_markers	headless	test:src/core/gameplay.rs::gameplay_routes_score_popups_boss_markers_and_menu_cleanup	Score popup creation, boss marker events and game-over cleanup routing
 ending_runtime	headless	test:src/core/ending.rs::update_handles_text_wait_skip_and_staff_switch	Ending script text wait, skip and staff ANM switch
 replay_runtime_playback	headless	test:src/core/replay_runtime.rs::playback_restores_header_side_state_rng_and_input_streams	Replay runtime playback input/FPS restoration
 screen_effect_chain	headless	test:src/core/screen_effect.rs::fade_hold_release_and_arcade_pulse	Screen effect hold release and arcade pulse progression

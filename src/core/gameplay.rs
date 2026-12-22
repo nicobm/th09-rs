@@ -9,7 +9,7 @@ use anyhow::{Context, Result, bail};
 
 use crate::core::anm_manager::AnmManager;
 use crate::core::anmvm::F_DRAW_ENABLED;
-use crate::core::ascii::{ASCII_ANM_SLOT, AsciiManager};
+use crate::core::ascii::{ASCII_ANM_SLOT, AsciiEvent, AsciiManager, SOUND_PAUSE};
 use crate::core::background::{CameraState, StageScriptState};
 use crate::core::bullet::EclBulletEvent;
 use crate::core::card_attack::{CardAttack, CardAttackEvent};
@@ -138,6 +138,7 @@ pub struct Gameplay {
     pub background_transition_frames: [i32; 2],
     pub background_tints: [u32; 2],
     pending_sounds: Vec<(i32, i32)>,
+    ascii_events: Vec<AsciiEvent>,
 }
 
 impl Gameplay {
@@ -193,6 +194,15 @@ impl Gameplay {
         let (world_anm, world_std) = stage_paths(stage_index);
         let mut anm = AnmManager::new();
         load_anm(&mut anm, ASCII_ANM_SLOT, "ascii.anm", archive, rec)?;
+        if archive.contains("capture.anm") {
+            load_anm(
+                &mut anm,
+                crate::core::ascii::CAPTURE_ANM_SLOT,
+                "capture.anm",
+                archive,
+                rec,
+            )?;
+        }
         load_anm(&mut anm, WORLD_ANM_SLOT, world_anm, archive, rec)?;
         load_anm(&mut anm, ETAMA_ANM_SLOT, "etama.anm", archive, rec)?;
         load_anm(&mut anm, FRONT_TEXT_ANM_SLOT, "text.anm", archive, rec)?;
@@ -381,11 +391,13 @@ impl Gameplay {
         // GameplaySetupThread ends with g_ScreenEffectCounter = 2.
         screen_effects.counter = 2;
         let background = StageBackground::new(&stage, &mut anm, rng);
+        let mut ascii = AsciiManager::new();
+        let _ = ascii.added_callback(&mut anm);
 
         Ok(Self {
             gm: selection,
             anm,
-            ascii: AsciiManager::new(),
+            ascii,
             players,
             etamas,
             effects,
@@ -416,6 +428,7 @@ impl Gameplay {
             background_transition_frames: [0; 2],
             background_tints: [0; 2],
             pending_sounds: Vec::new(),
+            ascii_events: Vec::new(),
         })
     }
 
@@ -437,7 +450,7 @@ impl Gameplay {
         self.gm.menu_state_97c8_active = 0;
         self.gm.menu_state_a7a8_active = 0;
         self.gm.value_380 = 0;
-        self.ascii.reset();
+        self.ascii.reset_with_anm(&mut self.anm);
         self.front_manager
             .initialize_message_runtime(&self.gm, &mut self.anm, rng);
         self.ex_attack.release_all();
@@ -468,6 +481,10 @@ impl Gameplay {
 
     pub fn take_sounds(&mut self) -> Vec<(i32, i32)> {
         std::mem::take(&mut self.pending_sounds)
+    }
+
+    pub fn take_ascii_events(&mut self) -> Vec<AsciiEvent> {
+        std::mem::take(&mut self.ascii_events)
     }
 
     pub fn push_sound(&mut self, id: i32, pan: i32) {
@@ -507,6 +524,51 @@ impl Gameplay {
         if self.paused {
             return;
         }
+        let shared_input = inputs.shared().clone();
+        let speed = self.gm.speed;
+        let mut ascii_events = Vec::new();
+        let ascii_break = self.ascii.on_update(
+            &shared_input,
+            &mut self.gm,
+            &mut self.anm,
+            rng,
+            speed,
+            0,
+            0,
+            config,
+            &mut ascii_events,
+        );
+        let cleanup_requested = ascii_events
+            .iter()
+            .any(|event| matches!(event, AsciiEvent::CleanupGameplayState));
+        self.ascii_events.extend(ascii_events);
+        if cleanup_requested {
+            self.cleanup_gameplay_state(rng);
+        }
+        if ascii_break {
+            return;
+        }
+        if self.gm.menu_state_97c8_active == 0
+            && self.gm.menu_state_a7a8_active == 0
+            && self.gm.in_game_menu == 0
+            && self.gm.flags & 2 == 0
+            && shared_input.live_pressed(crate::core::input::PAUSE) != 0
+        {
+            self.gm.in_game_menu = 1;
+            self.gm.replay_pause_recorded = 1;
+            self.ascii_events.push(AsciiEvent::PauseBgm(true));
+            self.ascii_events.push(AsciiEvent::PlaySound {
+                id: SOUND_PAUSE,
+                pan: 0,
+            });
+        }
+        self.gm.playtime_frames = self.gm.playtime_frames.wrapping_add(1);
+        if self.gm.in_game_menu != 0
+            || self.gm.menu_state_97c8_active != 0
+            || self.gm.menu_state_a7a8_active != 0
+        {
+            return;
+        }
         if self.gm.flags & 8 != 0 {
             self.replay.playback_input_and_fps(inputs, &self.gm, config);
         }
@@ -530,7 +592,6 @@ impl Gameplay {
             }
         }
         self.screen_effects.update(&self.gm, rng);
-        let shared_input = inputs.shared().clone();
 
         let mut stage_events = Vec::new();
         self.stage_script.update(
@@ -767,7 +828,6 @@ impl Gameplay {
     }
 
     fn update_counters(&mut self) {
-        self.gm.playtime_frames = self.gm.playtime_frames.wrapping_add(1);
         if self.gm.flags & 0x1800 != 0 || self.front_manager.is_blocked() {
             return;
         }
@@ -878,6 +938,7 @@ impl Gameplay {
         let Self {
             gm,
             anm,
+            ascii,
             players,
             effects,
             shared_effects,
@@ -1229,8 +1290,15 @@ impl Gameplay {
                         rng,
                     );
                 }
+                PlayerEvent::CreateScorePopup {
+                    side: popup_side,
+                    position,
+                    value,
+                    color,
+                } => {
+                    ascii.create_score_popup(popup_side.min(1), position, value, color);
+                }
                 PlayerEvent::OptionUpdateCallback { .. }
-                | PlayerEvent::CreateScorePopup { .. }
                 | PlayerEvent::DeactivateStateEffect { .. } => {}
             }
         }
@@ -1397,9 +1465,13 @@ impl Gameplay {
                         }
                     }
                 }
+                EclHostEvent::BossMarkerInterrupt { slot, state } => {
+                    self.ascii.set_boss_marker_interrupt(slot, state as i16);
+                }
+                EclHostEvent::BossMarkerPosition { slot, position } => {
+                    self.ascii.set_boss_marker_position(slot, position);
+                }
                 EclHostEvent::SetBossSlot { .. }
-                | EclHostEvent::BossMarkerInterrupt { .. }
-                | EclHostEvent::BossMarkerPosition { .. }
                 | EclHostEvent::ResetBulletsForTimeStop { .. }
                 | EclHostEvent::TriggerSideOwnerState { .. } => {}
             }
@@ -2341,6 +2413,9 @@ impl Gameplay {
     /// Draw the split-screen playfield, stages, entities, bullets, effects,
     /// HUD and pause/defeat overlays into the shared recorder.
     pub fn draw(&mut self, rec: &mut Recorder) {
+        if self.gm.in_game_menu != 0 {
+            self.gm.in_game_menu = 2;
+        }
         rec.set_viewport(crate::out::drawlist::FULLSCREEN);
         rec.rect(0.0, 0.0, SCREEN_W, SCREEN_H, [5, 7, 13, 255]);
         let palette = STAGE_PALETTES
@@ -2354,9 +2429,16 @@ impl Gameplay {
             self.draw_side(side, rec);
         }
         self.draw_hud(rec);
-        if self.paused || self.defeated {
-            self.draw_overlay(rec);
-        }
+        let player_positions = [self.players[0].position, self.players[1].position];
+        self.ascii
+            .draw_low_prio(&self.gm, &self.anm, 0, rec);
+        self.ascii.draw_high_prio(
+            &mut self.anm,
+            &self.gm,
+            &player_positions,
+            self.origins,
+            rec,
+        );
         self.screen_effects.draw(rec);
     }
 
@@ -2554,42 +2636,6 @@ impl Gameplay {
             std::mem::take(&mut self.shared_effects.events)
         };
         draw_effect_events(&self.shared_effects, &events, rec);
-        self.ascii.draw(&self.anm, rec);
-    }
-
-    fn draw_overlay(&mut self, rec: &mut Recorder) {
-        rec.set_viewport(crate::out::drawlist::FULLSCREEN);
-        rec.rect(0.0, 0.0, SCREEN_W, SCREEN_H, [0, 0, 0, 150]);
-        self.ascii.reset_strings();
-        self.ascii.space_width = 9.0;
-        let title = if self.defeated && !self.paused {
-            "DEFEATED"
-        } else {
-            "PAUSED"
-        };
-        self.push_ascii(266.0, 188.0, 0xFFFFF0B8, 2.0, title);
-        self.push_ascii(
-            170.0,
-            232.0,
-            0xFFE8F4FF,
-            1.25,
-            "Esc: resume    Q: quit to title",
-        );
-        self.push_ascii(
-            150.0,
-            252.0,
-            0xFFE8F4FF,
-            1.25,
-            "Shift: focus    Z/J: shoot    X/K: bomb",
-        );
-        self.ascii.draw(&self.anm, rec);
-    }
-
-    fn push_ascii(&mut self, x: f32, y: f32, color: u32, scale: f32, text: &str) {
-        self.ascii.color = color;
-        self.ascii.scale_x = scale;
-        self.ascii.scale_y = scale;
-        self.ascii.add_string(Float3::new(x, y, 0.0), text);
     }
 }
 
@@ -3159,6 +3205,7 @@ mod tests {
             background_transition_frames: [0; 2],
             background_tints: [0; 2],
             pending_sounds: Vec::new(),
+            ascii_events: Vec::new(),
         });
         (
             gameplay,
@@ -3235,6 +3282,115 @@ mod tests {
     }
 
     #[test]
+    fn gameplay_pause_menu_opens_blocks_and_resumes() {
+        let (mut gameplay, mut inputs, mut rng, cfg) = test_gameplay();
+        inputs.shared_mut().update_live(crate::core::input::PAUSE);
+        gameplay.update(&mut inputs, &mut rng, &cfg);
+        assert_eq!(gameplay.gm.in_game_menu, 1);
+        assert_eq!(gameplay.gm.playtime_frames, 1);
+        assert_eq!(gameplay.frame, 0);
+        assert_eq!(gameplay.gm.stage_frame_count, 0);
+        let events = gameplay.take_ascii_events();
+        assert!(events.contains(&AsciiEvent::PauseBgm(true)));
+        assert!(events.contains(&AsciiEvent::PlaySound {
+            id: SOUND_PAUSE,
+            pan: 0,
+        }));
+        assert!(gameplay.take_sounds().is_empty());
+
+        // Next tick runs PauseMenu INIT -> PRIMARY_SELECTED and still blocks.
+        inputs.shared_mut().update_live(0);
+        gameplay.update(&mut inputs, &mut rng, &cfg);
+        assert_eq!(gameplay.gm.in_game_menu, 1);
+        assert_eq!(
+            gameplay.ascii.pause_menu.state,
+            crate::core::ascii::PAUSE_MENU_STATE_PRIMARY_SELECTED
+        );
+        assert_eq!(gameplay.gm.playtime_frames, 2);
+        assert_eq!(gameplay.frame, 0);
+
+        // Wait past the 4-frame input gate, then confirm resume with ENTER.
+        for _ in 0..4 {
+            gameplay.update(&mut inputs, &mut rng, &cfg);
+        }
+        inputs.shared_mut().update_live(crate::core::input::ENTER);
+        gameplay.update(&mut inputs, &mut rng, &cfg);
+        assert_eq!(
+            gameplay.ascii.pause_menu.state,
+            crate::core::ascii::PAUSE_MENU_STATE_CLOSING
+        );
+        inputs.shared_mut().update_live(0);
+        let mut resume = false;
+        for _ in 0..20 {
+            gameplay.update(&mut inputs, &mut rng, &cfg);
+            if gameplay
+                .take_ascii_events()
+                .contains(&AsciiEvent::ResumeAfterPause)
+            {
+                resume = true;
+            }
+        }
+        assert!(resume);
+        assert_eq!(gameplay.gm.in_game_menu, 0);
+        assert_eq!(gameplay.gm.stage_frame_count, 1);
+        assert_eq!(gameplay.frame, 1);
+    }
+
+    #[test]
+    fn gameplay_routes_score_popups_boss_markers_and_menu_cleanup() {
+        let (mut gameplay, _, mut rng, _) = test_gameplay();
+        let frame_inputs = PlayerFrameInputs::default();
+        gameplay.route_player_events(
+            0,
+            vec![PlayerEvent::CreateScorePopup {
+                side: 0,
+                position: Float3::new(12.0, 34.0, 0.0),
+                value: 987,
+                color: 0xFFFF_FF00,
+            }],
+            &mut rng,
+            &frame_inputs,
+        );
+        assert!(gameplay.ascii.score_popups[0][0].in_use);
+        assert_eq!(gameplay.ascii.score_popups[0][0].character_count, 3);
+        assert_eq!(&gameplay.ascii.score_popups[0][0].text[..3], &[7, 8, 9]);
+
+        gameplay.enemies[0].enemies[0]
+            .runtime
+            .host_events
+            .push(EclHostEvent::BossMarkerInterrupt { slot: 2, state: 1 });
+        gameplay.enemies[0].enemies[0]
+            .runtime
+            .host_events
+            .push(EclHostEvent::BossMarkerPosition {
+                slot: 2,
+                position: Float3::new(5.0, 6.0, 0.0),
+            });
+        gameplay.route_enemy_events(0, &mut rng, EclTiming {
+            framerate_multiplier: 1.0,
+            volatile_flags: 0,
+        }, &frame_inputs);
+        assert_eq!(gameplay.ascii.boss_marker_vms[2].pending_interrupt, 1);
+        assert_eq!(gameplay.ascii.boss_marker_vms[2].pos, Float3::new(5.0, 6.0, 0.0));
+
+        // Selecting "continue" in the game-over menu requests gameplay
+        // cleanup, which Gameplay applies in the same update.
+        gameplay.gm.menu_state_97c8_active = 1;
+        gameplay.ascii.menu_state_97c8.state =
+            crate::core::ascii::ASCII_GAMEOVER_MENU_CONFIRM_CONTINUE;
+        gameplay.ascii.menu_state_97c8.frames = 20;
+        gameplay.gm.flags = 0;
+        let mut inputs = InputStates::new();
+        let cfg = GameConfig::initialize();
+        gameplay.update(&mut inputs, &mut rng, &cfg);
+        let events = gameplay.take_ascii_events();
+        assert!(events.contains(&AsciiEvent::CleanupGameplayState));
+        assert_eq!(gameplay.gm.menu_state_97c8_active, 0);
+        assert_eq!(gameplay.gm.in_game_menu, 0);
+        assert!(gameplay.players.iter().all(|player| player.header.state84 > 0));
+    }
+
+    #[test]
     fn gameplay_update_moves_player_and_advances_stage_clock() {
         let (mut gameplay, mut inputs, mut rng, cfg) = test_gameplay();
         inputs.states[0].update_live(LEFT);
@@ -3249,9 +3405,8 @@ mod tests {
         assert_eq!(gameplay.stage_script.script_timer.current, 1);
         assert_eq!(gameplay.ascii.strings.len(), 0);
         gameplay.draw(&mut Recorder::new());
-        assert!(gameplay.ascii.strings.iter().any(|line| {
-            String::from_utf8_lossy(&line.text).contains("STAGE")
-        }));
+        // OnDrawLowPrio flushes the queued HUD strings and resets the queue.
+        assert!(gameplay.ascii.strings.is_empty());
     }
     fn firing_sht() -> ShtFile {
         let mut sht = empty_sht();

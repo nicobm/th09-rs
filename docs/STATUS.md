@@ -287,7 +287,13 @@ Milestone M0/M1/M2/M3 foundation — title menus/selection and a playable first-
       reset defaults, `th09.cfg` commit and return to Options.
 - [x] `core::ascii::AsciiManager`: screen-space byte text queue with glyph
       sprites from `ascii.anm`, per-string color/scale, newline/space advance,
-      top-left DrawNoRotation rounding, and app loading of slot 1.
+      top-left DrawNoRotation rounding, format-text helper, scale/space/alpha
+      setters, boss-marker VMs/states, two-bank rolling score popups with
+      movement/timer/expiry and distance-alpha glyph draws, PauseMenu and
+      AsciiMenuState4/5 state machines with sprite script updates, sound /
+      resume / supervisor-state / cleanup events, and native low/high-priority
+      draw pass wired into gameplay pause, quit, game-over continue/retry and
+      title/result ASCII screens.
 - [x] Replay browser subscreen: app scans fixed `replay/th9_NN.rpy` and user
       `replay/th9_ud????.rpy` files through `formats::replay::Replay`, fills 50
       slots, and translates init/list/stage-select states, 2×25 layout, 13px
@@ -341,11 +347,13 @@ Milestone M0/M1/M2/M3 foundation — title menus/selection and a playable first-
       translucent expanding text box, confirm/skip input, blocking of player
       actions and enemy schedule). CardAttack presentation events execute
       scripts 18/19 and 30..34 on `front.anm`, set text sprites on `text.anm`
-      and draw the centered spell text on the side viewport. Esc
-      pauses/resumes BGM and Q while paused returns to title. The original
-      Slow/Charge focus-mode semantics are verified: default Slow taps
-      fire/holds charge, Charge mode holds Z/J to autofire with Shift charging.
-      replay recording remain pending.
+      and draw the centered spell text on the side viewport. Native pause menu
+      opens from Esc with `ascii.anm` sprite scripts, resume/quit confirmation
+      and BGM pause/resume events; game-over and retry menus drive cleanup,
+      supervisor-state handoffs, score-popup and boss-marker routing. The
+      original Slow/Charge focus-mode semantics are verified: default Slow
+      taps fire/holds charge, Charge mode holds Z/J to autofire with Shift
+      charging.
 - [x] `core::screen_effect`: screen-effect chain callbacks and draw passes for
       full fade-in/out/hold, split fade, arcade fade/pulse, shake and shake
       envelope, with camera/ANM shake outputs; title fade-in and dialogue
@@ -386,8 +394,8 @@ Milestone M0/M1/M2/M3 foundation — title menus/selection and a playable first-
       `scenarios.tsv`, `docs/VERIFICATION_LEDGER.md` and README section track
       golden format/pipeline tests, headless scenarios, honest `-` live-asset
       gaps and Rust-only/lint guardrails from real repository evidence.
-- [x] 235 unit tests + 5 port-ledger + 5 verify-ledger + 12 CLI integration
-      tests = 257 passing; clippy clean.
+- [x] 242 unit tests + 5 port-ledger + 5 verify-ledger + 12 CLI integration
+      tests = 264 passing; clippy clean.
 - [x] Pure-Rust dependency audit: replaced `chrono` with `src/datetime.rs`
       (Gregorian civil conversion + TZif v1/v2/v3 local-offset parser),
       `directories` with `src/xdg.rs`, `env_logger` with `src/logging.rs` and
@@ -397,6 +405,10 @@ Milestone M0/M1/M2/M3 foundation — title menus/selection and a playable first-
       only libc/libm/libgcc_s, `wayland-sys`/`wayland-backend` use dynamic
       loading with no active C shim and no C compiler invocation, and
       image/text/archive/audio crates are pure Rust.
+- [x] Real-asset pause-menu smoke: scripted title -> Story -> first-stage
+      gameplay, then Esc at frame 120; `TH09_SHOT=190` captured the rendered
+      640×480 frame with the real `ascii.anm` PauseMenu sprites visible over
+      the stopped stage clock.
 - [x] Smoke-tested against a user-supplied Japanese v1.50a ZIP
       (`th09.dat` SHA-256 `73a344a2...5ea0`, `thbgm.dat` present): `verify`
       accepts it; `inspect_assets` parses all 256 archive entries — 59 ANM

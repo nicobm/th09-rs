@@ -957,20 +957,20 @@ impl FrontManager {
                     let mut x = if self.transition_side == 0 { 224.0 } else { 544.0 };
                     let mut y = 226.0;
                     for value in self.result_values.iter().take(5) {
-                        ascii.add_string(Float3::new(x, y, 0.0), &format!("{value:7}"));
+                        ascii.add_format_text(Float3::new(x, y, 0.0), format_args!("{value:7}"));
                         y += 16.0;
                     }
                     x -= 9.0;
                     if gm.stage_number == 8 {
-                        ascii.add_string(
+                        ascii.add_format_text(
                             Float3::new(x, y, 0.0),
-                            &format!("{:8}", self.result_values[5]),
+                            format_args!("{:8}", self.result_values[5]),
                         );
                     }
                     y += 32.0;
-                    ascii.add_string(
+                    ascii.add_format_text(
                         Float3::new(x, y, 0.0),
-                        &format!("{:8}", self.result_values[6]),
+                        format_args!("{:8}", self.result_values[6]),
                     );
                 }
             }
@@ -978,20 +978,24 @@ impl FrontManager {
 
         rec.set_viewport(FULLSCREEN);
         if gm.is_game_mode2() {
-            let text = format!(
-                "{:02}:{:02}",
-                gm.active_frames / 3600,
-                (gm.active_frames / 60) % 60
+            ascii.add_format_text(
+                Float3::new(297.0, 0.0, 0.0),
+                format_args!(
+                    "{:02}:{:02}",
+                    gm.active_frames / 3600,
+                    (gm.active_frames / 60) % 60
+                ),
             );
-            ascii.add_string(Float3::new(297.0, 0.0, 0.0), &text);
         } else {
-            let text = format!(
-                "STAGE {} {:02}:{:02}",
-                gm.stage_number + 1,
-                gm.active_frames / 3600,
-                (gm.active_frames / 60) % 60
+            ascii.add_format_text(
+                Float3::new(260.0, 0.0, 0.0),
+                format_args!(
+                    "STAGE {} {:02}:{:02}",
+                    gm.stage_number + 1,
+                    gm.active_frames / 3600,
+                    (gm.active_frames / 60) % 60
+                ),
             );
-            ascii.add_string(Float3::new(260.0, 0.0, 0.0), &text);
         }
         anm.draw_no_rotation(&self.vm106b4, rec);
         anm.draw_no_rotation(&self.result_vms_eac[0], rec);

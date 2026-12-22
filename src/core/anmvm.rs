@@ -251,6 +251,11 @@ impl AnmVm {
         self.flags & F_VISIBLE != 0
     }
 
+    /// `AnmVm::SetInvisible`: clear the visible flag bit.
+    pub fn set_invisible(&mut self) {
+        self.flags &= !F_VISIBLE;
+    }
+
     /// `AnmVm::Initialize`: zero/initialize the first 0x208 bytes. Position,
     /// sprite/script pointers and tail fields survive because the original
     /// clears only that native byte span.
