@@ -496,7 +496,7 @@ impl MainMenu {
             return if self.chain_state == 2 { 4 } else { 1 };
         }
         let result = match self.current_screen {
-            TITLE_SCREEN_START_MENU => self.on_update_start_menu(
+            TITLE_SCREEN_START_MENU => self.update_state1(
                 manager,
                 inputs.shared(),
                 config,
@@ -507,7 +507,7 @@ impl MainMenu {
             ),
             TITLE_SCREEN_DIFFICULTY_STORY
             | TITLE_SCREEN_DIFFICULTY_EXTRA
-            | TITLE_SCREEN_DIFFICULTY_MATCH => self.on_update_difficulty_select(
+            | TITLE_SCREEN_DIFFICULTY_MATCH => self.update_state2(
                 manager,
                 inputs,
                 config,
@@ -516,7 +516,7 @@ impl MainMenu {
                 rec,
                 events,
             ),
-            TITLE_SCREEN_MODE_SELECT => self.on_update_mode_select(
+            TITLE_SCREEN_MODE_SELECT => self.update_state6(
                 manager,
                 inputs.shared(),
                 config,
@@ -526,7 +526,7 @@ impl MainMenu {
                 events,
             ),
             TITLE_SCREEN_CHARACTER_STORY | TITLE_SCREEN_CHARACTER_EXTRA => {
-                self.on_update_character_select(
+                self.update_state3(
                     manager,
                     inputs.shared(),
                     config,
@@ -538,9 +538,9 @@ impl MainMenu {
             }
             TITLE_SCREEN_MATCH_CHARACTER_SELECT => {
                 if self.gm.replay_mode == 0 {
-                    self.update_screen8_mode0(manager, inputs, config, score, rng, events)
+                    self.update_state8(manager, inputs, config, score, rng, events)
                 } else {
-                    self.update_screen8_mode123(
+                    self.update_state8b(
                         manager,
                         inputs,
                         config,
@@ -551,36 +551,36 @@ impl MainMenu {
                 }
             }
             TITLE_SCREEN_STAGE_SELECT => {
-                self.update_screen16(manager, inputs, config, score, rng, events)
+                self.update_state16(manager, inputs, config, score, rng, events)
             }
-            TITLE_SCREEN_RESULT_VIEW => self.on_update_result(
+            TITLE_SCREEN_RESULT_VIEW => self.update_state13(
                 manager,
                 inputs.shared(),
                 score,
                 rng,
                 events,
             ),
-            TITLE_SCREEN_RESULT_NAME_ENTRY => self.on_update_result_name_entry(
+            TITLE_SCREEN_RESULT_NAME_ENTRY => self.update_state14(
                 manager,
                 inputs.shared(),
                 score,
                 rng,
                 events,
             ),
-            TITLE_SCREEN_REPLAY_SAVE => self.on_update_replay_save(
+            TITLE_SCREEN_REPLAY_SAVE => self.update_state15(
                 manager,
                 inputs.shared(),
                 score,
                 rng,
                 events,
             ),
-            TITLE_SCREEN_REPLAY_MENU => self.on_update_replay_menu(
+            TITLE_SCREEN_REPLAY_MENU => self.update_state11(
                 manager,
                 inputs.shared(),
                 config,
                 events,
             ),
-            TITLE_SCREEN_MUSIC_ROOM => self.on_update_music_room(
+            TITLE_SCREEN_MUSIC_ROOM => self.update_state12(
                 manager,
                 inputs.shared(),
                 &*score,
@@ -588,7 +588,7 @@ impl MainMenu {
                 rec,
                 events,
             ),
-            TITLE_SCREEN_KEY_CONFIG => self.on_update_key_config(
+            TITLE_SCREEN_KEY_CONFIG => self.update_state10(
                 manager,
                 inputs.shared(),
                 config,
@@ -598,7 +598,7 @@ impl MainMenu {
                 pad_buttons,
                 events,
             ),
-            TITLE_SCREEN_OPTIONS => self.on_update_options(
+            TITLE_SCREEN_OPTIONS => self.update_state9(
                 manager,
                 inputs.shared(),
                 config,
@@ -630,7 +630,7 @@ impl MainMenu {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn on_update_start_menu(
+    fn update_state1(
         &mut self,
         manager: &mut SpriteEngine,
         input: &crate::core::unsorted::input::ReplayInputState,
@@ -653,7 +653,7 @@ impl MainMenu {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn on_update_replay_save(
+    fn update_state15(
         &mut self,
         manager: &mut SpriteEngine,
         input: &crate::core::unsorted::input::ReplayInputState,
@@ -665,7 +665,7 @@ impl MainMenu {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn on_update_result(
+    fn update_state13(
         &mut self,
         manager: &mut SpriteEngine,
         input: &crate::core::unsorted::input::ReplayInputState,
@@ -677,7 +677,7 @@ impl MainMenu {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn on_update_result_name_entry(
+    fn update_state14(
         &mut self,
         manager: &mut SpriteEngine,
         input: &crate::core::unsorted::input::ReplayInputState,
@@ -688,7 +688,7 @@ impl MainMenu {
         switch_result_name_entry(self, manager, input, score, rng, events)
     }
 
-    fn on_update_replay_menu(
+    fn update_state11(
         &mut self,
         manager: &mut SpriteEngine,
         input: &crate::core::unsorted::input::ReplayInputState,
@@ -699,7 +699,7 @@ impl MainMenu {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn on_update_music_room(
+    fn update_state12(
         &mut self,
         manager: &mut SpriteEngine,
         input: &crate::core::unsorted::input::ReplayInputState,
@@ -712,7 +712,7 @@ impl MainMenu {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn on_update_key_config(
+    fn update_state10(
         &mut self,
         manager: &mut SpriteEngine,
         input: &crate::core::unsorted::input::ReplayInputState,
@@ -737,7 +737,7 @@ impl MainMenu {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn on_update_options(
+    fn update_state9(
         &mut self,
         manager: &mut SpriteEngine,
         input: &crate::core::unsorted::input::ReplayInputState,
@@ -1039,7 +1039,7 @@ fn switch_start_menu_active(
                     title.keyboard_selection = 0;
                     title.state_timer2 = 0;
                     title.state_timer = 0;
-                    let _ = title.on_update_options(manager, input, config, score, rng, rec, events);
+                    let _ = title.update_state9(manager, input, config, score, rng, rec, events);
                     title.set_menu_selection_sprites(manager, i32::from(config.value_ac), 18, 5);
                     title.set_menu_selection_sprites(manager, i32::from(config.value_ad), 21, 2);
                     title.set_menu_selection_sprites(manager, i32::from(config.music_mode), 23, 3);
@@ -1417,7 +1417,7 @@ const NAME_KEY_CONFIRM_COLUMN: i32 = 15;
 
 impl MainMenu {
     #[allow(clippy::too_many_arguments)]
-    fn on_update_difficulty_select(
+    fn update_state2(
         &mut self,
         manager: &mut SpriteEngine,
         inputs: &crate::core::unsorted::input::InputStates,
@@ -1432,7 +1432,7 @@ impl MainMenu {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn on_update_mode_select(
+    fn update_state6(
         &mut self,
         manager: &mut SpriteEngine,
         input: &crate::core::unsorted::input::ReplayInputState,
@@ -1446,7 +1446,7 @@ impl MainMenu {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn on_update_character_select(
+    fn update_state3(
         &mut self,
         manager: &mut SpriteEngine,
         input: &crate::core::unsorted::input::ReplayInputState,
@@ -1460,7 +1460,7 @@ impl MainMenu {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn update_screen8_mode0(
+    fn update_state8(
         &mut self,
         manager: &mut SpriteEngine,
         inputs: &crate::core::unsorted::input::InputStates,
@@ -1473,7 +1473,7 @@ impl MainMenu {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn update_screen8_mode123(
+    fn update_state8b(
         &mut self,
         manager: &mut SpriteEngine,
         inputs: &crate::core::unsorted::input::InputStates,
@@ -1486,7 +1486,7 @@ impl MainMenu {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn update_screen16(
+    fn update_state16(
         &mut self,
         manager: &mut SpriteEngine,
         inputs: &crate::core::unsorted::input::InputStates,
@@ -1885,9 +1885,9 @@ fn switch_difficulty_select(
                     if title.resume_state == 1 {
                         title.set_state(TITLE_SCREEN_MATCH_CHARACTER_SELECT);
                         if title.gm.replay_mode == 0 {
-                            title.update_screen8_mode0(manager, inputs, config, score, rng, events);
+                            title.update_state8(manager, inputs, config, score, rng, events);
                         } else if (1..=3).contains(&title.gm.replay_mode) {
-                            title.update_screen8_mode123(
+                            title.update_state8b(
                                 manager,
                                 inputs,
                                 config,
@@ -1904,7 +1904,7 @@ fn switch_difficulty_select(
                         return 1;
                     }
                     if title.resume_state == 2 {
-                        title.update_screen8_mode0(manager, inputs, config, score, rng, events);
+                        title.update_state8(manager, inputs, config, score, rng, events);
                         let index = 136 + i32::from(config.difficulty);
                         if let Some(vm) = title.vms.get_mut(index as usize) {
                             vm.pending_interrupt = 10;
@@ -1945,9 +1945,9 @@ fn switch_difficulty_select(
                 if title.current_screen == TITLE_SCREEN_DIFFICULTY_MATCH {
                     title.set_state(TITLE_SCREEN_MATCH_CHARACTER_SELECT);
                     if title.gm.replay_mode == 0 {
-                        title.update_screen8_mode0(manager, inputs, config, score, rng, events);
+                        title.update_state8(manager, inputs, config, score, rng, events);
                     } else if (1..=3).contains(&title.gm.replay_mode) {
-                        title.update_screen8_mode123(
+                        title.update_state8b(
                             manager,
                             inputs,
                             config,
@@ -1967,7 +1967,7 @@ fn switch_difficulty_select(
                 } else {
                     title.set_state(TITLE_SCREEN_CHARACTER_EXTRA);
                 }
-                title.on_update_character_select(
+                title.update_state3(
                     manager,
                     input,
                     config,
@@ -2029,7 +2029,7 @@ fn switch_mode_select(
                 manager.execute_script_array(&mut title.vms, rng);
                 if title.resume_state != 0 {
                     title.set_state(TITLE_SCREEN_DIFFICULTY_MATCH);
-                    title.on_update_difficulty_select(
+                    title.update_state2(
                         manager,
                         &crate::core::unsorted::input::InputStates::default(),
                         config,
@@ -2064,7 +2064,7 @@ fn switch_mode_select(
                 title.gm.replay_mode = title.keyboard_selection;
                 title.play_se(events, SOUND_SELECT, 0);
                 title.set_state(TITLE_SCREEN_DIFFICULTY_MATCH);
-                title.on_update_difficulty_select(
+                title.update_state2(
                     manager,
                     &crate::core::unsorted::input::InputStates::default(),
                     config,
@@ -2826,7 +2826,7 @@ fn switch_screen8_mode0(
                 title.gm.side1_life_setting = title.side1_character_setting;
                 title.play_se(events, SOUND_SELECT, 0);
                 title.set_state(TITLE_SCREEN_STAGE_SELECT);
-                title.update_screen16(manager, inputs, config, score, rng, events);
+                title.update_state16(manager, inputs, config, score, rng, events);
                 return 1;
             }
             let cancel = (p0.word_06 & 0x000A != 0 && title.side0_character_confirmed == 0)
@@ -3259,7 +3259,7 @@ fn switch_screen8_mode123(
                 title.gm.side1_life_setting = title.side1_character_setting;
                 title.play_se(events, SOUND_SELECT, 0);
                 title.set_state(TITLE_SCREEN_STAGE_SELECT);
-                title.update_screen16(manager, inputs, config, score, rng, events);
+                title.update_state16(manager, inputs, config, score, rng, events);
                 return 1;
             }
             let cancel = input.word_06 & 0x000A != 0;
@@ -3457,9 +3457,9 @@ fn switch_screen16(
                 title.state_timer = 0;
                 title.set_state(TITLE_SCREEN_MATCH_CHARACTER_SELECT);
                 if title.gm.replay_mode == 0 {
-                    title.update_screen8_mode0(manager, inputs, config, score, rng, events);
+                    title.update_state8(manager, inputs, config, score, rng, events);
                 } else if (1..=3).contains(&title.gm.replay_mode) {
-                    title.update_screen8_mode123(manager, inputs, config, score, rng, events);
+                    title.update_state8b(manager, inputs, config, score, rng, events);
                 }
                 return 1;
             }
