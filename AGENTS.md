@@ -1,5 +1,16 @@
 # Agent instructions
 
+## Language rule
+
+- The only programming language allowed in this repository is **Rust**. Do not
+  add Python, shell, JavaScript/TypeScript, Perl, Ruby or any other scripting or
+  programming language—not even small helper, generator or CI scripts.
+- All tools, tests, generators and automation (including `tools/bin/port-ledger.rs`)
+  must be Rust binaries or Cargo targets. Markdown, TOML, CSV, TSV, JSON and SVG
+  files are documentation/config/data, not additional source languages.
+- Shell snippets in documentation are limited to `cargo` invocations; never
+  check in `.py`, `.sh`, `.js`, `.ts`, etc. files.
+
 ## Source of truth
 
 - C++ reference: [`N0zoM1z0/th09`](https://github.com/N0zoM1z0/th09) (primary,

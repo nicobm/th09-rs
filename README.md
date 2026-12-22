@@ -43,6 +43,7 @@ No game data is included. Supply both archives from your Japanese v1.50a copy:
 - Rust 2024, `#![forbid(unsafe_code)]`, `clippy::unwrap_used` and `clippy::panic` denied.
 - `winit` (Wayland-only) and `wgpu` (Vulkan only); `oxisound-pulse` native audio.
 - Pure-Rust archive, image, text, audio, and on-disk format codecs; no SDL, X11, or C/C++ libraries.
+- Rust-only repository: all code, tests, tools, generators and automation are Rust; no Python, shell scripts or other programming languages are used.
 
 ## Translation Ledger
 
@@ -70,7 +71,7 @@ function snapshot and the Rust module ledger.
 
 ## Contributing
 
-Questions and pull requests are welcome in [GitHub Issues](https://github.com/nicobm/th09-rs/issues). Do not add copyrighted game data and keep the crate pure safe Rust.
+Questions and pull requests are welcome in [GitHub Issues](https://github.com/nicobm/th09-rs/issues). Do not add copyrighted game data, keep the crate pure safe Rust, and keep all repository code and tooling 100% Rust with no Python or other-language scripts.
 
 ## License
 

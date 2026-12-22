@@ -5,6 +5,10 @@ Technical choices and why they were made.
 - **Rust 2024, `unsafe_code = "forbid"`, `clippy::unwrap_used`/`clippy::panic`
   denied.** Same bar as the sibling Linux ports; all parsing and game logic
   uses checked indexing, `Option`/`Result` and structured errors.
+- **Rust-only repository.** Every source file, test, binary, generator and
+  automation script is Rust. No Python, shell, JavaScript/TypeScript, Perl,
+  Ruby or other programming languages are allowed, including small helper
+  scripts; Markdown/TOML/CSV/TSV/JSON/SVG are docs, config and data only.
 - **Linux-only, Wayland-only.** `winit` 0.30 with only `wayland`,
   `wayland-dlopen`, `wayland-csd-adwaita`, `rwh_06`. No X11, no SDL. CJK window
   titles use a small `FONTCONFIG_FILE` override pointed at a system font that
