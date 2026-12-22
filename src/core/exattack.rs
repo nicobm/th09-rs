@@ -502,7 +502,7 @@ impl ExAttackManager {
     }
 
     /// `ExAttackManager::Spawn` for all 27 templates.
-    pub fn spawn(
+    pub fn add_attack(
         &mut self,
         type_id: i32,
         position: Float3,
@@ -511,11 +511,11 @@ impl ExAttackManager {
         parameter_record: Option<usize>,
         context: &mut ExAttackManagerContext<'_>,
     ) -> usize {
-        self.spawn_parameterized(type_id, position, side, parameter, parameter_record, None, context)
+        self.add_attack_parameterized(type_id, position, side, parameter, parameter_record, None, context)
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub fn spawn_parameterized(
+    pub fn add_attack_parameterized(
         &mut self,
         type_id: i32,
         position: Float3,
@@ -787,7 +787,7 @@ impl ExAttackManager {
             history10: [spawn; 32],
         };
         self.records[index].extra = Some(ExAttackExtra::History32(Box::new(extra)));
-        let _ = self.spawn(4, spawn, side, index as i32, Some(index), context);
+        let _ = self.add_attack(4, spawn, side, index as i32, Some(index), context);
         false
     }
 
@@ -3211,7 +3211,7 @@ mod tests {
             render_origins: [PlayerRenderOrigin::default(); 2],
         };
         controller.events.clear();
-        let index = controller.spawn(0, Float3::new(10.0, 20.0, 0.0), 0, 0, None, &mut context);
+        let index = controller.add_attack(0, Float3::new(10.0, 20.0, 0.0), 0, 0, None, &mut context);
         assert_eq!(index, 0);
         assert!(controller.records[0].active);
         assert_eq!(controller.records[0].type_id, 0);
@@ -3237,11 +3237,11 @@ mod tests {
         assert_eq!(extra.point10, Float3::new(10.0 - (-144.0), 20.0, 0.0));
 
         // Type 15 is translated; out-of-table type 27 returns the sentinel.
-        let index15 = controller.spawn(15, Float3::new(1.0, 2.0, 0.0), 0, 0, None, &mut context);
+        let index15 = controller.add_attack(15, Float3::new(1.0, 2.0, 0.0), 0, 0, None, &mut context);
         assert_eq!(index15, 1);
         assert!(controller.records[index15].active);
         assert_eq!(
-            controller.spawn(27, Float3::default(), 0, 0, None, &mut context),
+            controller.add_attack(27, Float3::default(), 0, 0, None, &mut context),
             EX_ATTACK_SENTINEL_INDEX
         );
     }
@@ -3251,7 +3251,7 @@ mod tests {
         with_context(|context| {
             let mut controller = ExAttackManager::new();
             controller.added_callback(context.game_manager);
-            let index = controller.spawn(0, Float3::new(10.0, 20.0, 0.0), 0, 0, None, context);
+            let index = controller.add_attack(0, Float3::new(10.0, 20.0, 0.0), 0, 0, None, context);
             assert_eq!(index, 0);
             // At timer 0 the Bezier evaluates to the start point (point10).
             controller.on_update(context);
@@ -3311,9 +3311,9 @@ mod tests {
         with_context(|context| {
             let mut controller = ExAttackManager::new();
             controller.added_callback(context.game_manager);
-            let t1 = controller.spawn(1, Float3::new(5.0, 6.0, 0.0), 0, 0, None, context);
+            let t1 = controller.add_attack(1, Float3::new(5.0, 6.0, 0.0), 0, 0, None, context);
             assert_eq!(controller.records[t1].timer.current, 90);
-            let t2 = controller.spawn(2, Float3::new(5.0, 6.0, 0.0), 0, 0, None, context);
+            let t2 = controller.add_attack(2, Float3::new(5.0, 6.0, 0.0), 0, 0, None, context);
             controller.events.clear();
             controller.records[t2].timer.set_current(91);
             controller.on_update(context);
@@ -3331,7 +3331,7 @@ mod tests {
                 } if initial_variables[8] == 0xBFC9_0FDBu32 as i32
             )));
 
-            let t5 = controller.spawn(5, Float3::new(0.0, 0.0, 0.0), 0, 0, None, context);
+            let t5 = controller.add_attack(5, Float3::new(0.0, 0.0, 0.0), 0, 0, None, context);
             controller.events.clear();
             controller.records[t5].timer.set_current(41);
             controller.on_update(context);
@@ -3350,7 +3350,7 @@ mod tests {
             assert_eq!(context.players[1].collision_query.len(), 1);
             assert_eq!(context.players[1].collision_query[0].half_size.x, 3.0);
 
-            let t13 = controller.spawn(13, Float3::new(2.0, 3.0, 0.0), 0, 0, None, context);
+            let t13 = controller.add_attack(13, Float3::new(2.0, 3.0, 0.0), 0, 0, None, context);
             if let Some(ExAttackExtra::Common(extra)) = controller.records[t13].extra.as_mut() {
                 extra.state = 1;
             }
@@ -3381,7 +3381,7 @@ mod tests {
             let mut controller = ExAttackManager::new();
             controller.added_callback(context.game_manager);
             controller.events.clear();
-            let base = controller.spawn(3, Float3::new(100.0, 100.0, 0.0), 0, 0, None, context);
+            let base = controller.add_attack(3, Float3::new(100.0, 100.0, 0.0), 0, 0, None, context);
             assert_eq!(base, 0);
             assert_eq!(controller.records[0].vms.len(), 5);
             assert_eq!(controller.records[1].type_id, 4);
@@ -3440,7 +3440,7 @@ mod tests {
             let mut controller = ExAttackManager::new();
             controller.added_callback(context.game_manager);
             controller.events.clear();
-            let t6 = controller.spawn(6, Float3::new(0.0, 100.0, 0.0), 0, 0, None, context);
+            let t6 = controller.add_attack(6, Float3::new(0.0, 100.0, 0.0), 0, 0, None, context);
             if let Some(ExAttackExtra::Rotating(extra)) = controller.records[t6].extra.as_mut() {
                 extra.state = 1;
             }
@@ -3464,7 +3464,7 @@ mod tests {
             assert_eq!(descriptor.transform_flags, 0x0002_0014);
 
             controller.events.clear();
-            let t7 = controller.spawn(7, Float3::new(0.0, 100.0, 0.0), 0, 0, None, context);
+            let t7 = controller.add_attack(7, Float3::new(0.0, 100.0, 0.0), 0, 0, None, context);
             if let Some(ExAttackExtra::Rotating(extra)) = controller.records[t7].extra.as_mut() {
                 extra.state = 1;
             }
@@ -3500,7 +3500,7 @@ mod tests {
             context.players[1].position = Float3::new(100.0, 100.0, 0.0);
             let mut controller = ExAttackManager::new();
             controller.added_callback(context.game_manager);
-            let index = controller.spawn(14, Float3::new(0.0, 0.0, 0.0), 0, 0, None, context);
+            let index = controller.add_attack(14, Float3::new(0.0, 0.0, 0.0), 0, 0, None, context);
             assert_eq!(controller.records[index].vms.len(), 1);
             controller.events.clear();
             controller.records[index].timer.set_current(91);
@@ -3561,7 +3561,7 @@ mod tests {
         with_context(|context| {
             let mut controller = ExAttackManager::new();
             controller.added_callback(context.game_manager);
-            let t15 = controller.spawn(15, Float3::new(0.0, 100.0, 0.0), 0, 0, None, context);
+            let t15 = controller.add_attack(15, Float3::new(0.0, 100.0, 0.0), 0, 0, None, context);
             controller.events.clear();
             controller.records[t15].timer.set_current(91);
             controller.on_update(context);
@@ -3589,7 +3589,7 @@ mod tests {
             assert!(patterns.iter().any(|d| d.color == 4 && d.aim_mode == 3));
             assert!(!controller.records[t15].active);
 
-            let t16 = controller.spawn(16, Float3::new(20.0, 200.0, 0.0), 0, 0, None, context);
+            let t16 = controller.add_attack(16, Float3::new(20.0, 200.0, 0.0), 0, 0, None, context);
             controller.events.clear();
             controller.records[t16].timer.set_current(91);
             controller.on_update(context);
@@ -3621,10 +3621,10 @@ mod tests {
                 1
             );
 
-            let t23 = controller.spawn(23, Float3::new(1.0, 2.0, 0.0), 0, 0, None, context);
+            let t23 = controller.add_attack(23, Float3::new(1.0, 2.0, 0.0), 0, 0, None, context);
             assert_eq!(controller.records[t23].timer.current, 90);
 
-            let t17 = controller.spawn(17, Float3::new(0.0, 0.0, 0.0), 0, 0, None, context);
+            let t17 = controller.add_attack(17, Float3::new(0.0, 0.0, 0.0), 0, 0, None, context);
             if let Some(ExAttackExtra::Type17(extra)) = controller.records[t17].extra.as_mut() {
                 extra.scalar08 = 2.5;
             }
@@ -3656,7 +3656,7 @@ mod tests {
         with_context(|context| {
             let mut controller = ExAttackManager::new();
             controller.added_callback(context.game_manager);
-            let t18 = controller.spawn(18, Float3::new(30.0, 80.0, 0.0), 0, 0, None, context);
+            let t18 = controller.add_attack(18, Float3::new(30.0, 80.0, 0.0), 0, 0, None, context);
             controller.events.clear();
             controller.records[t18].timer.set_current(91);
             controller.on_update(context);
@@ -3682,7 +3682,7 @@ mod tests {
             assert_eq!(context.players[1].collision_query.len(), 1);
             assert_eq!(context.players[1].collision_query[0].radius, 12.0);
 
-            let t19 = controller.spawn(19, Float3::new(0.0, 0.0, 0.0), 0, 0, None, context);
+            let t19 = controller.add_attack(19, Float3::new(0.0, 0.0, 0.0), 0, 0, None, context);
             assert_eq!(controller.records[t19].vms.len(), 1);
             controller.events.clear();
             controller.records[t19].timer.set_current(91);
@@ -3720,7 +3720,7 @@ mod tests {
             controller.on_update(context);
             assert!(!controller.records[t19].active);
 
-            let t20 = controller.spawn(20, Float3::new(0.0, 0.0, 0.0), 0, 0, None, context);
+            let t20 = controller.add_attack(20, Float3::new(0.0, 0.0, 0.0), 0, 0, None, context);
             controller.records[t20].timer.set_current(91);
             controller.on_update(context);
             if let Some(vm) = controller.records[t20].vms.first_mut() {
@@ -3743,7 +3743,7 @@ mod tests {
             controller.on_update(context);
             assert!(!controller.records[t20].active);
 
-            let t21 = controller.spawn(21, Float3::new(0.0, 0.0, 0.0), 0, 0, None, context);
+            let t21 = controller.add_attack(21, Float3::new(0.0, 0.0, 0.0), 0, 0, None, context);
             controller.events.clear();
             controller.records[t21].timer.set_current(91);
             controller.on_update(context);
@@ -3774,7 +3774,7 @@ mod tests {
             )));
 
             let parameter = Float3::new(10.0, 20.0, 0.5);
-            let t22 = controller.spawn_parameterized(
+            let t22 = controller.add_attack_parameterized(
                 22,
                 Float3::new(0.0, 0.0, 0.0),
                 0,
@@ -3792,7 +3792,7 @@ mod tests {
                 assert_eq!(extra.value50, 4.0);
             }
 
-            let t25 = controller.spawn(25, Float3::new(0.0, 0.0, 0.0), 0, 0, None, context);
+            let t25 = controller.add_attack(25, Float3::new(0.0, 0.0, 0.0), 0, 0, None, context);
             controller.records[t25].timer.set_current(91);
             controller.on_update(context);
             controller.events.clear();
@@ -3814,7 +3814,7 @@ mod tests {
             controller.on_update(context);
             assert!(!controller.records[t25].active);
 
-            let t26 = controller.spawn(26, Float3::new(0.0, 0.0, 0.0), 0, 0, None, context);
+            let t26 = controller.add_attack(26, Float3::new(0.0, 0.0, 0.0), 0, 0, None, context);
             controller.records[t26].timer.set_current(91);
             controller.on_update(context);
             controller.events.clear();

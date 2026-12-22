@@ -47,7 +47,7 @@ impl PlayerShot {
 
 impl PlayerState {
     /// `Player::InitializeShot`.
-    pub fn initialize_shot(&mut self, shot_index: usize, entry: &ShtDescriptor) {
+    pub fn fire_shot(&mut self, shot_index: usize, entry: &ShtDescriptor) {
         if shot_index >= PLAYER_SHOT_COUNT {
             return;
         }
@@ -116,7 +116,7 @@ impl PlayerState {
                     shot.auxiliary = entry.position_offset_y;
                     shot.trail_segment_count = 15;
                 }
-                self.initialize_shot(shot_index, entry);
+                self.fire_shot(shot_index, entry);
                 if let Some(shot) = self.shots.get_mut(shot_index) {
                     shot.shot_type = 2;
                     for trail in &mut shot.trail_vectors {
@@ -130,7 +130,7 @@ impl PlayerState {
                 if value != i32::from(entry.fire_interval) {
                     return false;
                 }
-                self.initialize_shot(shot_index, entry);
+                self.fire_shot(shot_index, entry);
                 if let Some(shot) = self.shots.get_mut(shot_index) {
                     shot.velocity.x = 0.0;
                     shot.velocity.y = 0.0;
@@ -142,7 +142,7 @@ impl PlayerState {
                 if value != i32::from(entry.fire_interval) {
                     return false;
                 }
-                self.initialize_shot(shot_index, entry);
+                self.fire_shot(shot_index, entry);
                 if let Some(shot) = self.shots.get_mut(shot_index) {
                     shot.velocity.x = 0.0;
                     shot.velocity.y = -24.0;
@@ -166,7 +166,7 @@ impl PlayerState {
             5 => {
                 let inactive = !self.fixed_slot_active.get(5).copied().unwrap_or(false);
                 if inactive && value == i32::from(entry.fire_interval) {
-                    self.initialize_shot(shot_index, entry);
+                    self.fire_shot(shot_index, entry);
                     true
                 } else {
                     false
@@ -176,7 +176,7 @@ impl PlayerState {
                 if value != i32::from(entry.fire_interval) {
                     return false;
                 }
-                self.initialize_shot(shot_index, entry);
+                self.fire_shot(shot_index, entry);
                 let slot_position = self
                     .fixed_slot_positions
                     .get(5)
@@ -202,7 +202,7 @@ impl PlayerState {
                 if self.tracking.tracked_x < -144.0 {
                     angle = -std::f32::consts::FRAC_PI_2;
                 }
-                self.initialize_shot(shot_index, entry);
+                self.fire_shot(shot_index, entry);
                 if let Some(shot) = self.shots.get_mut(shot_index) {
                     shot.velocity.x = libm::cosf(angle) * entry.speed;
                     shot.velocity.y = libm::sinf(angle) * entry.speed;
@@ -214,14 +214,14 @@ impl PlayerState {
                 if value != i32::from(entry.fire_interval) {
                     return false;
                 }
-                self.initialize_shot(shot_index, entry);
+                self.fire_shot(shot_index, entry);
                 true
             }
         }
     }
 
     /// `Player::SpawnShots`.
-    pub fn spawn_shots(&mut self, value: i32, power_level: i32) {
+    pub fn fire_shots(&mut self, value: i32, power_level: i32) {
         let level = usize::try_from(power_level).ok();
         let entries = self
             .primary_sht

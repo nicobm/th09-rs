@@ -1469,7 +1469,7 @@ impl Gameplay {
                 frame_inputs,
                 render_origins: *origins,
             };
-            ex_attack.spawn_parameterized(
+            ex_attack.add_attack_parameterized(
                 attack_type,
                 position,
                 attack_side.min(1) as i32,
@@ -1692,7 +1692,7 @@ impl Gameplay {
                 frame_inputs,
                 render_origins: self.origins,
             };
-            self.ex_attack.spawn_parameterized(
+            self.ex_attack.add_attack_parameterized(
                 kind,
                 position,
                 side as i32,

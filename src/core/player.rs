@@ -1163,7 +1163,7 @@ impl PlayerState {
         if self.charge_attack_active() {
             if self.timer30398.has_ticked() {
                 let value = self.timer30398.current;
-                self.spawn_shots(value, 1);
+                self.fire_shots(value, 1);
             }
             self.timer30398.tick(framerate_multiplier);
             let shot_time = self.timer30398.sub_frame;
@@ -1179,7 +1179,7 @@ impl PlayerState {
         if self.timer303a4.current >= 0 {
             if self.timer303a4.has_ticked() {
                 let value = self.timer303a4.current;
-                self.spawn_shots(value, 0);
+                self.fire_shots(value, 0);
             }
             self.timer303a4.tick(framerate_multiplier);
             if self.timer303a4.current >= 15 {
@@ -1685,7 +1685,7 @@ mod tests {
         player.events.clear();
 
         // Value 5 matches descriptor 0 (spawn type 1).
-        player.spawn_shots(5, 0);
+        player.fire_shots(5, 0);
         let shot = &player.shots[0];
         assert_eq!(shot.state, 1);
         assert_eq!(shot.shot_type, 2);
@@ -1716,7 +1716,7 @@ mod tests {
         // Value 7 traverses spawn type 4 (returns 0, emits effect) without
         // spawning a shot; descriptor 2 then skips because 7 != 9.
         player.events.clear();
-        player.spawn_shots(7, 0);
+        player.fire_shots(7, 0);
         assert!(player.events.iter().any(|event| matches!(
             event,
             PlayerEvent::SpawnFixedEffect {
@@ -1731,7 +1731,7 @@ mod tests {
         player.tracking.tracked_x = 100.0;
         player.tracking.tracked_y = 60.0;
         player.events.clear();
-        player.spawn_shots(9, 0);
+        player.fire_shots(9, 0);
         assert_eq!(player.shots[1].state, 1);
         assert_eq!(player.shots[1].update_callback, 1);
         assert_eq!(player.shots[1].collision_callback, 0);

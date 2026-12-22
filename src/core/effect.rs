@@ -1496,7 +1496,7 @@ fn run_update_callback(
         EffectUpdateCallback::Type34 => update_type34(effect, context),
         EffectUpdateCallback::Type35 => {
             if let Some(player) = context.players.get_mut(side_index) {
-                player.spawn_shots(effect.timer.current, 2);
+                player.fire_shots(effect.timer.current, 2);
             }
             1
         }
