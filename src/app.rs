@@ -56,6 +56,8 @@ struct Running {
     title: TitleScreen,
     input_script: Option<InputScript>,
     title_effects: ScreenEffectManager,
+    network: crate::core::supervisor_network::SupervisorNetworkState,
+    network_host: crate::core::supervisor_network::NetworkHost,
     windowed_resize_frames: u8,
     gameplay: Option<Gameplay>,
 }
@@ -189,6 +191,8 @@ async fn load(
         title,
         input_script,
         title_effects,
+        network: crate::core::supervisor_network::SupervisorNetworkState::new(),
+        network_host: crate::core::supervisor_network::NetworkHost::default(),
         windowed_resize_frames: 0,
         gameplay: None,
     }))
@@ -470,6 +474,19 @@ fn frame(r: &mut Running) -> Frame {
                 }
                 TitleEvent::ReloadReplays => {
                     r.title.set_replay_slots(load_replay_slots(&r.data.dir));
+                }
+                TitleEvent::PrepareNetwork => {
+                    crate::core::supervisor_network::prepare_title_mode_4_network(
+                        &mut r.network,
+                    );
+                    let now_ms = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map_or(0, |d| d.as_millis() as u32);
+                    r.network_host.reset_title_mode_4_supervisor(
+                        &mut r.network,
+                        now_ms,
+                        r.session.rng.get_seed(),
+                    );
                 }
                 TitleEvent::StartGame(info) => {
                     log::info!("title requested game start: {info:?}");

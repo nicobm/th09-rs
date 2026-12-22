@@ -81,9 +81,9 @@ reference checkout (only `matches.csv` joined with `function-origins.csv` and
 | :--- | ---: | ---: |
 | C++ reference authored functions exact | 1036 / 1036 (100.00%) | 290,096 / 290,096 (100.00%) |
 | Rust implementation present (verified + ported + partial) | 1036 / 1036 (100.00%) | 290,096 / 290,096 (100.00%) |
-| Rust verified by module tests | 915 / 1036 (88.32%) | 266,111 / 290,096 (91.73%) |
+| Rust verified by module tests | 929 / 1036 (89.67%) | 269,532 / 290,096 (92.91%) |
 | Rust ported (not unit-verified per module) | 0 / 1036 (0.00%) | 0 / 290,096 (0.00%) |
-| Rust partial / approximate | 121 / 1036 (11.68%) | 23,985 / 290,096 (8.27%) |
+| Rust partial / approximate | 107 / 1036 (10.33%) | 20,564 / 290,096 (7.09%) |
 | Excluded (debug-only C++ code) | 0 / 1036 (0.00%) | 0 / 290,096 (0.00%) |
 
 ### Per-module ledger
@@ -111,7 +111,7 @@ reference checkout (only `matches.csv` joined with `function-origins.csv` and
 | `Midi` | `src/audio/midi.rs`<br>`src/formats/midi.rs`<br>`src/audio/audio.rs`<br>`src/app.rs` | verified | 34 | 3,990 | SMF header/track parsing, Ntohs/Ntohl/VLQ helpers, MidiOutput event/tempo/channel/SysEx/loop-marker/fade sequencer, device/timer state, rustysynth SoundFont output and MIDI app/audio mode wiring translated and tested |
 | `EffectManager` | `src/core/effect.rs` | verified | 22 | 3,843 | Dynamic effect pools, fixed slots, initialization/update/draw passes and shared/bullet-layer draw scheduling |
 | `Ending` | `src/core/ending.rs`<br>`src/core/anm_manager.rs`<br>`src/core/title.rs`<br>`src/core/gameplay.rs` | verified | 11 | 3,566 | Ending script VM, NUL-terminated parameters, text VMs, fades, music events, play-stat unlocks and host bridge translated and tested; real end00..end13 smoke run passes |
-| `SupervisorNetwork` | `src/core/game_manager.rs`<br>`src/core/input.rs`<br>`src/app.rs` | partial | 14 | 3,421 | DirectPlay-style session, packet and message handling are not ported; only network-active gating and the network input hook exist |
+| `SupervisorNetwork` | `src/core/supervisor_network.rs`<br>`src/core/title.rs`<br>`src/app.rs`<br>`src/core/game_manager.rs`<br>`src/core/input.rs` | verified | 14 | 3,421 | IP.txt config parser, 12-byte packet layouts, network session/address/send/reset state, message callback events, frame queues and title mode-4 prepare/reset translated and tested; DirectPlay COM transport and GetPeerInfo are replaced by deterministic in-process events and recorded outgoing packets, and ReportDirectPlayError uses a hex error string instead of FormatMessageA/DXGetErrorString8A |
 | `Enemy` | `src/core/ecl_vm.rs`<br>`src/core/enemy_manager.rs` | verified | 3 | 2,949 | Enemy ECL float operand resolution and post-ECL movement/shot/ANM update helpers folded into EclRuntime and enemy runtime |
 | `TextHelper` | `src/render/text.rs`<br>`src/core/anm_manager.rs` | partial | 18 | 2,885 | TextHelper buffer/format/fallback/copy/invert-alpha and 2x outline/TRIANGLE 2:1 pipeline translated and tested; GDI MS Gothic rasterizer replaced by an ab_glyph system CJK fallback (glyph pixels are not byte-identical) |
 | `ScreenEffect` | `src/core/screen_effect.rs`<br>`src/core/gameplay.rs`<br>`src/core/front_manager.rs`<br>`src/core/front_message.rs`<br>`src/app.rs` | verified | 19 | 2,865 | Fade-in/out/hold, split/arcade fade, arcade pulse, shake and shake-envelope callbacks plus draw passes translated and tested; title fade-in and dialogue StartScreenFade are wired; shake outputs exposed for renderer call sites |

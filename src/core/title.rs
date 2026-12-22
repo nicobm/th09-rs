@@ -179,6 +179,7 @@ pub enum TitleEvent {
     SaveScore(Vec<u8>),
     SaveReplay { path: String, name: [u8; 9] },
     ReloadReplays,
+    PrepareNetwork,
     StartGame(Box<GameManagerState>),
     Quit,
 }
@@ -2070,6 +2071,7 @@ fn switch_mode_select(
             if input.word_06 & 0x1001 != 0 {
                 title.gm.replay_mode = title.keyboard_selection;
                 if title.gm.replay_mode == 4 {
+                    events.push(TitleEvent::PrepareNetwork);
                     config.difficulty = 1;
                     title.gm.sides[0].character_id = 0;
                     title.gm.sides[1].character_id = 1;
@@ -5381,6 +5383,23 @@ mod tests {
         assert_eq!(start.selected_stage, -1);
         assert_eq!(start.sides[0].selector, 0);
         assert_eq!(start.sides[1].selector, 0);
+    }
+
+    #[test]
+    fn mode_select_network_option_emits_prepare_network() {
+        let mut h = Harness::new();
+        h.run(30);
+        h.tap(DOWN);
+        h.tap(ENTER);
+        assert_eq!(h.title.current_screen, TITLE_SCREEN_MODE_SELECT);
+        h.run(20);
+        h.tap(UP);
+        assert_eq!(h.title.keyboard_selection, 4);
+        h.tap(ENTER);
+        assert!(h.events.contains(&TitleEvent::PrepareNetwork));
+        assert_eq!(h.config.difficulty, 1);
+        assert_eq!(h.title.gm.sides[0].character_id, 0);
+        assert_eq!(h.title.gm.sides[1].character_id, 1);
     }
 
     #[test]

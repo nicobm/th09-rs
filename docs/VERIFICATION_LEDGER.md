@@ -125,13 +125,13 @@ diagnostic; do not copy its output by hand into these tables.
 
 | Metric | Covered | Required | Coverage |
 | :--- | ---: | ---: | ---: |
-| Golden format / pipeline checks | 43 | 43 | 100.00% |
+| Golden format / pipeline checks | 48 | 48 | 100.00% |
 | Headless scenarios | 38 | 38 | 100.00% |
 | Live-asset scenarios | 8 | 8 | 100.00% |
 | All required scenarios | 46 | 46 | 100.00% |
 | Engineering guardrails | 3 | 3 | 100.00% |
 
-Detected Rust `#[test]` functions: 302.
+Detected Rust `#[test]` functions: 307.
 
 ### Engineering guardrails
 
@@ -189,6 +189,11 @@ Guardrails passing: 3 / 3 (100.00%).
 | SoundManager volume and fade state | audio | `test:src/audio/audio.rs::streaming_fade_state_machine_matches_native_steps` | covered | BGM/SFX volume curves and 60 Hz streaming fade state transitions |
 | Wave/PCM streaming ring | audio | `test:src/audio/bgm.rs::pcm_writer_stops_on_callback_and_reports_underrun` | covered | PCM block publication, callback stop and underrun reporting |
 | SampleNetworkInput polling | input | `test:src/core/game.rs::sample_network_input_gates_keyboard_and_polls_controllers` | covered | Window-active keyboard gating, per-side controller polling and live edges |
+| SupervisorNetwork IP.txt configuration | engine | `test:src/core/supervisor_network.rs::config_parser_handles_keys_values_whitespace_and_comments` | covered | IPAddress/Port/Sync/Side keys, whitespace, comments and defaults |
+| SupervisorNetwork packet wire layouts | engine | `test:src/core/supervisor_network.rs::packet_wire_layouts_match_12_bytes` | covered | 12-byte handshake/frame packet offsets and packed input |
+| SupervisorNetwork frame queues | engine | `test:src/core/supervisor_network.rs::frame_queues_insert_shift_predict_pop_and_sync` | covered | Received/predicted frame insertion, queue shift, pop and sync predicate |
+| SupervisorNetwork session and messages | engine | `test:src/core/supervisor_network.rs::session_state_send_message_and_prefill_flow` | covered | Peer/session state, send gating, callback events, handshake prefill and reset |
+| SupervisorNetwork title mode-4 switch | ui | `test:src/core/title.rs::mode_select_network_option_emits_prepare_network` | covered | Network mode selection emits PrepareNetwork and sets fixed difficulty/characters |
 | TextHelper buffer and alpha inversion | ui | `test:src/render/text.rs::text_helper_invert_alpha_formats_and_gentle_falloff` | covered | Format masks, buffer allocation/fallback/copy and alpha inversion variants |
 
 ### Required scenario coverage
