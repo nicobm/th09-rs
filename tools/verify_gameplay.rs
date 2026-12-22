@@ -527,7 +527,7 @@ fn case_live_front_dialogue(assets: &Path, _binary: &Path) -> Result<()> {
             draw_checked = true;
         }
         if session.gameplay.front_manager.message.current_index < 0
-            && !session.gameplay.front_manager.is_blocked()
+            && !session.gameplay.front_manager.is_msg_running()
         {
             closed = true;
             break;

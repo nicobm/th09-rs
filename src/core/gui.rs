@@ -218,7 +218,7 @@ impl Gui {
         manager
     }
 
-    pub fn is_blocked(&self) -> bool {
+    pub fn is_msg_running(&self) -> bool {
         self.message.current_index >= 0 || self.message.current_index == -2
     }
 
@@ -270,7 +270,7 @@ impl Gui {
     }
 
     /// `FrontFactoryConstructView::SetSideEnemyIndicatorPosition`.
-    pub fn set_side_enemy_indicator_position(
+    pub fn update_enemy_marker(
         &mut self,
         side: usize,
         enemy_position: Option<Float3>,
@@ -512,7 +512,7 @@ impl Gui {
 
     /// `FrontFactoryConstructView::InitializeResultBonus`.
     #[allow(clippy::too_many_arguments)]
-    pub fn initialize_result_bonus(
+    pub fn score_round_bonus(
         &mut self,
         gm: &mut GameManager,
         players: &mut [PlayerState; 2],
@@ -677,7 +677,7 @@ impl Gui {
             .any(|event| matches!(event, GuiMsgEvent::InitializeResultBonus));
         let mut out = self.apply_message_events(events, anm, rng, Some(players));
         if initialize_bonus {
-            self.initialize_result_bonus(gm, players, anm, rng, score, config);
+            self.score_round_bonus(gm, players, anm, rng, score, config);
         }
 
         if result != -1 {
@@ -1058,7 +1058,7 @@ mod tests {
             &mut anm,
             &mut rng,
         );
-        assert!(manager.is_blocked());
+        assert!(manager.is_msg_running());
         assert_eq!(manager.message.current_index, 5);
         assert_eq!(manager.panel_vertices[0][0].pos.x, 15.0);
         assert_eq!(manager.panel_vertices[1][2].pos.x, 624.0);
@@ -1091,7 +1091,7 @@ mod tests {
         let mut gm = GameManager::default();
         gm.initialize_coordinate_bounds();
         let mut manager = Gui::new();
-        manager.set_side_enemy_indicator_position(
+        manager.update_enemy_marker(
             0,
             Some(Float3::new(24.0, 10.0, 0.0)),
             24.0,
@@ -1101,7 +1101,7 @@ mod tests {
         assert_eq!(manager.marker_vms[0].pos.x, 184.0);
         assert_eq!(manager.marker_vms[0].pos.y, 472.0);
         assert_eq!(manager.marker_vms[0].color1[A], 64);
-        manager.set_side_enemy_indicator_position(
+        manager.update_enemy_marker(
             0,
             Some(Float3::new(100.0, 0.0, 0.0)),
             0.0,
@@ -1109,7 +1109,7 @@ mod tests {
             16,
         );
         assert_eq!(manager.marker_vms[0].color1[A], 255);
-        manager.set_side_enemy_indicator_position(
+        manager.update_enemy_marker(
             0,
             Some(Float3::new(100.0, 0.0, 0.0)),
             0.0,
@@ -1117,7 +1117,7 @@ mod tests {
             16,
         );
         assert_eq!(manager.marker_vms[0].color1[A], 255);
-        manager.set_side_enemy_indicator_position(
+        manager.update_enemy_marker(
             0,
             Some(Float3::new(113.0, 0.0, 0.0)),
             0.0,
@@ -1229,7 +1229,7 @@ mod tests {
         let config = GameConfig::initialize();
         let mut saw_script67 = false;
         let mut frames = 0;
-        while manager.is_blocked() && frames < 10 {
+        while manager.is_msg_running() && frames < 10 {
             let events = manager.on_update(
                 &input,
                 &mut gm,
@@ -1257,7 +1257,7 @@ mod tests {
             frames += 1;
         }
         assert!(saw_script67);
-        assert!(!manager.is_blocked());
+        assert!(!manager.is_msg_running());
     }
 
     #[test]
@@ -1307,7 +1307,7 @@ mod tests {
         let mut score = ScoreData::default();
         let mut config = GameConfig::initialize();
         config.value_ac = 0;
-        manager.initialize_result_bonus(
+        manager.score_round_bonus(
             &mut gm,
             &mut players,
             &mut anm,
@@ -1343,7 +1343,7 @@ mod tests {
         let mut score2 = ScoreData::default();
         let mut config2 = GameConfig::initialize();
         config2.value_ac = 1;
-        no_bonus.initialize_result_bonus(
+        no_bonus.score_round_bonus(
             &mut gm2,
             &mut players,
             &mut anm,

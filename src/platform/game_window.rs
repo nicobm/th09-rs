@@ -149,7 +149,7 @@ impl GameWindow {
             state.screen_transition_countdown = 2;
         }
 
-        effects.service_capture_requests = true;
+        effects.do_pending_copy = true;
 
         if snapshot_pressed && (state.volatile_flags & 0x400) == 0 {
             effects.mkdir_snapshot = true;
@@ -259,7 +259,7 @@ pub struct PresentEffects {
     pub release_surfaces: bool,
     pub reset_device: bool,
     pub reset_render_state: bool,
-    pub service_capture_requests: bool,
+    pub do_pending_copy: bool,
     pub mkdir_snapshot: bool,
     pub snapshot_path: Option<String>,
 }
@@ -970,7 +970,7 @@ mod tests {
             },
         );
         assert!(effects.release_surfaces && effects.reset_device && effects.reset_render_state);
-        assert!(effects.service_capture_requests);
+        assert!(effects.do_pending_copy);
         assert!(effects.mkdir_snapshot);
         assert_eq!(effects.snapshot_path.as_deref(), Some("snapshot/th002.bmp"));
         assert_eq!(tried.len(), 3);
@@ -1006,7 +1006,7 @@ mod tests {
         // Wrapping 0 -> u32::MAX when nonzero check passes with high bit?
         state.screen_transition_countdown = 1;
         let effects = window.present(false, false, &mut state, &mut |_| false);
-        assert!(effects.service_capture_requests);
+        assert!(effects.do_pending_copy);
         assert_eq!(state.screen_transition_countdown, 0);
     }
 

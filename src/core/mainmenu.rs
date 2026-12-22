@@ -761,7 +761,7 @@ impl MainMenu {
             if self.current_screen == TITLE_SCREEN_MODE_SELECT && index == 135 {
                 continue;
             }
-            if manager.sprite_has_texture(vm) {
+            if manager.has_texture(vm) {
                 manager.draw_vm_with_offset(vm, rec);
             }
         }

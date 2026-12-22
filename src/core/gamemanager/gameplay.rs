@@ -489,7 +489,7 @@ impl Gameplay {
                 card_attack.refresh_resource();
             }
             if let Some(front) = self.front_sides.get_mut(side) {
-                front.reset_transition_state();
+                front.reset();
             }
         }
         self.shared_effects.reset();
@@ -707,7 +707,7 @@ impl Gameplay {
                 player_focus_active: focus,
                 player_update_state: update_state,
                 front_transition_active: self.front_manager.transition_vm_count != 0,
-                front_blocked: self.front_manager.is_blocked(),
+                front_blocked: self.front_manager.is_msg_running(),
             };
             let manager = &mut self.enemies[side];
             let program = &mut self.enemy_ecl[side];
@@ -732,7 +732,7 @@ impl Gameplay {
                 .map(|enemy| enemy.runtime.world_position);
             let player_x = self.players[side].position.x;
             let origin_x = self.origins[side].x;
-            self.front_manager.set_side_enemy_indicator_position(
+            self.front_manager.update_enemy_marker(
                 side,
                 enemy_position,
                 player_x,
@@ -789,7 +789,7 @@ impl Gameplay {
             match event {
                 GuiEvent::LoadFrontSideScript67 => {
                     for front in &mut self.front_sides {
-                        front.load_script67(&mut self.anm, rng);
+                        front.start_unknown59c8(&mut self.anm, rng);
                     }
                 }
                 GuiEvent::StartScreenFade {
@@ -836,7 +836,7 @@ impl Gameplay {
                 }
                 GuiEvent::BeginAuxTransition => {
                     for front in &mut self.front_sides {
-                        front.begin_aux_transition();
+                        front.start_unknown_abcc();
                     }
                 }
                 GuiEvent::CleanupGameplayState => {
@@ -892,7 +892,7 @@ impl Gameplay {
     }
 
     fn update_counters(&mut self, rng: &mut Rng) {
-        if !self.front_manager.is_blocked() {
+        if !self.front_manager.is_msg_running() {
             self.gm.active_frames = self.gm.active_frames.wrapping_add(1);
             let interval = self.gm.rank_step_interval.max(1);
             self.gm.rank_elapsed_frames = self.gm.rank_elapsed_frames.wrapping_add(1);
@@ -1027,7 +1027,7 @@ impl Gameplay {
         }
         self.push_sound(SOUND_WARNING, 0);
         for side in 0..2 {
-            self.front_sides[side].clear_state(1, &mut self.anm, rng);
+            self.front_sides[side].start_unknown6ee8(1, &mut self.anm, rng);
         }
     }
 
@@ -1070,7 +1070,7 @@ impl Gameplay {
             opponent_has_side_category3: self.side_has_category3(opponent),
             opponent_reward_enemy_count: opponent_manager.reward_enemy_count,
             transition_block_flag: self.front_manager.transition_block_flag(),
-            front_blocked: self.front_manager.is_blocked(),
+            front_blocked: self.front_manager.is_msg_running(),
             front_transition_vm_count: self.front_manager.transition_vm_count,
             opponent_header_timer5c: opponent_player.header.timer5c.current,
             opponent_active_frame_counter: opponent_player.owner_state.active_frame_counter,
@@ -1404,37 +1404,37 @@ impl Gameplay {
                 }
                 PlayerEvent::ActivateMeterVms { side: s } => {
                     if let Some(front) = front_sides.get_mut(s.min(1)) {
-                        front.activate_meter_vms(anm, rng);
+                        front.start_unknown5c6c(anm, rng);
                     }
                 }
                 PlayerEvent::DeactivateMeterVms { side: s } => {
                     if let Some(front) = front_sides.get_mut(s.min(1)) {
-                        front.deactivate_meter_vms();
+                        front.stop_unknown5c6c();
                     }
                 }
                 PlayerEvent::FrontClearState { side: s, state } => {
                     if let Some(front) = front_sides.get_mut(s.min(1)) {
-                        front.clear_state(state, anm, rng);
+                        front.start_unknown6ee8(state, anm, rng);
                     }
                 }
                 PlayerEvent::FrontSetPatternTiming { side: s, timing } => {
                     if let Some(front) = front_sides.get_mut(s.min(1)) {
-                        front.set_pattern_timing(timing, anm, rng);
+                        front.start_unknown76d4(timing, anm, rng);
                     }
                 }
                 PlayerEvent::FrontSetTimingDigits { side: s, value } => {
                     if let Some(front) = front_sides.get_mut(s.min(1)) {
-                        front.set_timing_digits(value, anm);
+                        front.set_unknown76d4_time(value, anm);
                     }
                 }
                 PlayerEvent::FrontResetPatternTiming { side: s } => {
                     if let Some(front) = front_sides.get_mut(s.min(1)) {
-                        front.reset_pattern_timing(anm, rng);
+                        front.start_unknown7430(anm, rng);
                     }
                 }
                 PlayerEvent::FrontUpdateMeterHundreds { side: s, level } => {
                     if let Some(front) = front_sides.get_mut(s.min(1)) {
-                        front.update_meter_hundreds(level, anm, rng);
+                        front.start_unknown66fc(level, anm, rng);
                     }
                 }
                 PlayerEvent::SetFrontNativeTimer { side: s, timer, color } => {
@@ -2709,7 +2709,7 @@ impl Gameplay {
             let screen_x = self.gm.transform_popup_x(origin.x, player.position.x);
             let screen_y = self.gm.transform_popup_y(origin.y, player.position.y);
             player.main_vm.pos = Float3::new(screen_x, screen_y, 0.1);
-            if self.anm.sprite_has_texture(&player.main_vm) {
+            if self.anm.has_texture(&player.main_vm) {
                 self.anm.draw_sprite(&player.main_vm, rec);
             } else {
                 self.anm.flush_vertex_buffer(rec);
@@ -3012,7 +3012,7 @@ fn draw_enemy(
     if enemy.runtime.primary_flags & (1 << 4) == 0
         && enemy.runtime.primary_flags & (1 << 5) == 0
     {
-        if anm.sprite_has_texture(&enemy.primary_vm) {
+        if anm.has_texture(&enemy.primary_vm) {
             anm.draw_sprite(&enemy.primary_vm, rec);
         } else {
             let flash = enemy.damage_flash_timer != 0;

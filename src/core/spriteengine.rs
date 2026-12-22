@@ -753,7 +753,7 @@ impl SpriteEngine {
         self.set_sprite(slot, vm, sprite_index)
     }
 
-    pub fn sprite_has_texture(&self, vm: &Sprite) -> bool {
+    pub fn has_texture(&self, vm: &Sprite) -> bool {
         let Some(slot) = self.vm_slot(vm) else { return false };
         let Some(loaded) = vm.loaded_sprite else { return false };
         slot.textures
@@ -833,7 +833,7 @@ impl SpriteEngine {
 
     pub fn set_interrupt_array(&self, vms: &mut [Sprite], id: i16) {
         for vm in vms {
-            if self.sprite_has_texture(vm) {
+            if self.has_texture(vm) {
                 vm.pending_interrupt = id;
             }
         }
@@ -1373,7 +1373,7 @@ impl SpriteEngine {
     /// Draw like `TitleDrawCallback`: add `pos2`, choose rotated/unrotated
     /// path by `rotation.z`, restore `pos`.
     pub fn draw_vm_with_offset(&self, vm: &mut Sprite, rec: &mut Recorder) {
-        if !self.sprite_has_texture(vm) {
+        if !self.has_texture(vm) {
             return;
         }
         let saved = vm.pos;
@@ -1387,7 +1387,7 @@ impl SpriteEngine {
     }
 
     /// `SpriteEngine::Project3DQuad`.
-    pub fn project_3d_quad(&self, vm: &mut Sprite) {
+    pub fn project_sprite_3d(&self, vm: &mut Sprite) {
         vm.update_3d_matrix();
         let world = vm.world_matrix([0.0, 0.0]);
         let mut runtime = self.runtime.borrow_mut();
@@ -1403,7 +1403,7 @@ impl SpriteEngine {
     }
 
     /// `SpriteEngine::ProjectCameraFacingQuad` (the inlined helper).
-    pub fn project_camera_facing_quad(&self, vm: &Sprite) -> i32 {
+    pub fn project_sprite(&self, vm: &Sprite) -> i32 {
         let (sin, cos) = sin_cos_f(vm.rotation.z);
         let mut world = Mat4::identity();
         world.m[3][0] = vm.pos.x;
@@ -1451,7 +1451,7 @@ impl SpriteEngine {
     }
 
     /// `SpriteEngine::DrawCameraFacingQuad`.
-    pub fn draw_camera_facing_quad(&self, vm: &Sprite, rec: &mut Recorder) -> i32 {
+    pub fn draw_projected(&self, vm: &Sprite, rec: &mut Recorder) -> i32 {
         if !Self::can_draw_raw(vm) {
             return -1;
         }
@@ -1461,21 +1461,21 @@ impl SpriteEngine {
         if !Self::can_draw_raw(vm) || vm.color1[A] == 0 {
             return -1;
         }
-        if self.project_camera_facing_quad(vm) != 0 {
+        if self.project_sprite(vm) != 0 {
             return -1;
         }
         self.runtime.borrow_mut().draw_inner(vm, tex, 0, false, rec)
     }
 
     /// `SpriteEngine::DrawProjected3DQuad`.
-    pub fn draw_projected_3d_quad(&self, vm: &mut Sprite, rec: &mut Recorder) -> i32 {
+    pub fn draw_projected_3d(&self, vm: &mut Sprite, rec: &mut Recorder) -> i32 {
         if !Self::can_draw_raw(vm) {
             return -1;
         }
         let Some(tex) = self.texture_for_vm(vm) else {
             return -1;
         };
-        self.project_3d_quad(vm);
+        self.project_sprite_3d(vm);
         self.runtime.borrow_mut().draw_inner(vm, tex, 0, false, rec)
     }
 
@@ -1549,10 +1549,10 @@ impl SpriteEngine {
             2 => self.draw_sprite(vm, rec),
             3 => self.draw_rotated_no_round(vm, rec),
             4 => {
-                let _ = self.draw_camera_facing_quad(vm, rec);
+                let _ = self.draw_projected(vm, rec);
             }
             5 => {
-                let _ = self.draw_projected_3d_quad(vm, rec);
+                let _ = self.draw_projected_3d(vm, rec);
             }
             _ => {}
         }
@@ -1602,7 +1602,7 @@ impl SpriteEngine {
     }
 
     /// `SpriteEngine::DrawVertices`: draw a pre-transformed triangle strip.
-    pub fn draw_vertices(
+    pub fn draw_vertex_strip(
         &self,
         vm: &Sprite,
         vertices: &[AnmVertex],
@@ -1642,7 +1642,7 @@ impl SpriteEngine {
 
     /// `SpriteEngine::QueueSpriteQuad`: append four textured screen vertices to
     /// the sprite batching buffer.
-    pub fn queue_sprite_quad(
+    pub fn draw_vertex_quad(
         &self,
         vm: &Sprite,
         vertices: &[AnmVertex; 4],
@@ -1866,7 +1866,7 @@ impl SpriteEngine {
     // --- captures ---
 
     #[allow(clippy::too_many_arguments)]
-    pub fn queue_capture_request(
+    pub fn set_pending_surface_copy(
         &self,
         capture_index: i32,
         src_x: i32,
@@ -1897,7 +1897,7 @@ impl SpriteEngine {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub fn queue_texture_capture_request(
+    pub fn set_pending_texture_copy(
         &self,
         capture_index: i32,
         src_x: i32,
@@ -1927,7 +1927,7 @@ impl SpriteEngine {
         0
     }
 
-    pub fn service_capture_requests(&mut self, rec: &mut Recorder) {
+    pub fn do_pending_copy(&mut self, rec: &mut Recorder) {
         let (texture, surface) = {
             let mut runtime = self.runtime.borrow_mut();
             (
@@ -2318,7 +2318,7 @@ mod tests {
         configure_test_gameplay(&mut anm);
         vm.pos = Float3::new(0.0, 0.0, 0.0);
         vm.flags |= F_UPDATE_SCALE | F_UPDATE_ROT;
-        anm.project_3d_quad(&mut vm);
+        anm.project_sprite_3d(&mut vm);
         assert_eq!(vm.flags & (F_UPDATE_ROT | F_UPDATE_SCALE), 0);
         let quad = anm.render_quad_xyz();
         let context = anm.current_projection();
@@ -2344,7 +2344,7 @@ mod tests {
         // Anchor 1/2 moves the world translation by |spriteSize * scale / 2|.
         vm.flags = (vm.flags & !F_ANCHOR_MASK) | F_ANCHOR_MASK;
         vm.pos = Float3::new(10.0, 20.0, 5.0);
-        anm.project_3d_quad(&mut vm);
+        anm.project_sprite_3d(&mut vm);
         let anchored_world = anm.cached_world_matrix();
         assert_close(anchored_world.m[3][0], 138.0);
         assert_close(anchored_world.m[3][1], 148.0);
@@ -2359,7 +2359,7 @@ mod tests {
         let mut vm = vm;
         vm.pos = Float3::new(0.0, 0.0, 0.0);
         vm.rotation.z = 0.0;
-        assert_eq!(anm.project_camera_facing_quad(&vm), 0);
+        assert_eq!(anm.project_sprite(&vm), 0);
         let context = anm.current_projection();
         let world = Mat4::identity();
         let center = context.project(world, Float3::default());
@@ -2380,13 +2380,13 @@ mod tests {
         // Behind the camera: projected z > 1, rejected before writing quad.
         vm.pos = Float3::new(0.0, 0.0, 2000.0);
         let before = anm.render_quad_xyz();
-        assert_eq!(anm.project_camera_facing_quad(&vm), -1);
+        assert_eq!(anm.project_sprite(&vm), -1);
         assert_eq!(anm.render_quad_xyz(), before);
 
         // Anchor bits shift by half-width/height in screen space.
         vm.pos = Float3::new(0.0, 0.0, 0.0);
         vm.flags |= F_ANCHOR_MASK;
-        assert_eq!(anm.project_camera_facing_quad(&vm), 0);
+        assert_eq!(anm.project_sprite(&vm), 0);
         let anchored = anm.render_quad_xyz();
         assert_close(anchored[0][0], quad[0][0] + half_w);
         assert_close(anchored[0][1], quad[0][1] + half_h);
@@ -2605,7 +2605,7 @@ mod tests {
         vm.pos = Float3::new(40.0, 40.0, 0.0);
         vm.color1 = [200, 100, 100, 255]; // B,G,R,A
         vm.flags = F_VISIBLE | F_DRAW_ENABLED;
-        assert!(anm.sprite_has_texture(&vm) || anm.texture_for_vm(&vm).is_some());
+        assert!(anm.has_texture(&vm) || anm.texture_for_vm(&vm).is_some());
         anm.draw_unrotated(&vm, &mut rec);
         anm.flush_vertex_buffer(&mut rec);
         let (draws, _) = rec.take();
@@ -2747,7 +2747,7 @@ mod tests {
             vertex(10.0, 40.0, 0xFFFF_0000),
             vertex(30.0, 40.0, 0xFFFF_FFFF),
         ];
-        assert_eq!(anm.draw_vertices(&vm, &strip, &mut rec), 0);
+        assert_eq!(anm.draw_vertex_strip(&vm, &strip, &mut rec), 0);
         let (draws, _) = rec.take();
         let DrawCmd::Raw {
             tex: got_tex,
@@ -2766,7 +2766,7 @@ mod tests {
         assert_eq!(anm.render_state_snapshot().2, 3);
 
         // QueueSpriteQuad uses the sprite batch, preserving per-vertex data.
-        assert_eq!(anm.queue_sprite_quad(&vm, &strip, &mut rec), 0);
+        assert_eq!(anm.draw_vertex_quad(&vm, &strip, &mut rec), 0);
         assert_eq!(anm.sprites_to_draw(), 1);
         assert!(rec.draws.is_empty());
         anm.flush_vertex_buffer(&mut rec);
@@ -2779,8 +2779,8 @@ mod tests {
 
         // Invisible VMs are rejected by the gated primitive paths.
         vm.flags = F_DRAW_ENABLED;
-        assert_eq!(anm.draw_vertices(&vm, &strip, &mut rec), -1);
-        assert_eq!(anm.queue_sprite_quad(&vm, &strip, &mut rec), -1);
+        assert_eq!(anm.draw_vertex_strip(&vm, &strip, &mut rec), -1);
+        assert_eq!(anm.draw_vertex_quad(&vm, &strip, &mut rec), -1);
         vm.flags = F_VISIBLE | F_DRAW_ENABLED;
 
         // Untextured triangle strip clears the primitive override state.
@@ -2821,17 +2821,17 @@ mod tests {
         let (mut anm, _vm, mut rec, tex) =
             setup_anm(test_sprite(16.0, 8.0, [0.0, 0.0, 1.0, 1.0]));
         assert_eq!(
-            anm.queue_capture_request(8, 0, 0, 640, 480, 0, 0, 320, 240),
+            anm.set_pending_surface_copy(8, 0, 0, 640, 480, 0, 0, 320, 240),
             0
         );
         assert_eq!(
-            anm.queue_capture_request(8, 0, 0, 640, 480, 0, 0, 320, 240),
+            anm.set_pending_surface_copy(8, 0, 0, 640, 480, 0, 0, 320, 240),
             -1
         );
-        anm.service_capture_requests(&mut rec);
+        anm.do_pending_copy(&mut rec);
         let surface = anm.surface(8).expect("captured surface");
         assert_eq!((surface.width, surface.height), (320, 240));
-        assert_eq!(anm.queue_capture_request(8, 0, 0, 10, 10, 0, 0, 10, 10), 0);
+        assert_eq!(anm.set_pending_surface_copy(8, 0, 0, 10, 10, 0, 0, 10, 10), 0);
         let mut res_found = false;
         for (_, res) in &rec.res {
             if let ResCmd::CaptureRect {

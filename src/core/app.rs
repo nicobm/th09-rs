@@ -193,7 +193,7 @@ pub trait SupervisorHost {
     ) {
     }
     fn loading_anm_execute_idx(&mut self, _vm: &mut Sprite, _index: usize) {}
-    fn queue_capture_request(
+    fn set_pending_surface_copy(
         &mut self,
         _surface: usize,
         _x: i32,
@@ -1379,7 +1379,7 @@ impl App {
             }
             self.loading_vms_have_been_setup = 1;
         }
-        host.queue_capture_request(8, 0, 0, 640, 480, 0, 0, 640, 480);
+        host.set_pending_surface_copy(8, 0, 0, 640, 480, 0, 0, 640, 480);
     }
 
     /// `App::HideLoadingVms`.
@@ -2459,7 +2459,7 @@ mod tests {
         fn loading_anm_execute_idx(&mut self, _vm: &mut Sprite, index: usize) {
             self.exec_loading_idx.push(index);
         }
-        fn queue_capture_request(
+        fn set_pending_surface_copy(
             &mut self,
             surface: usize,
             x: i32,

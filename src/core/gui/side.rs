@@ -130,11 +130,11 @@ impl GuiSide {
         }
     }
 
-    pub fn load_script67(&mut self, anm: &mut SpriteEngine, rng: &mut Rng) {
+    pub fn start_unknown59c8(&mut self, anm: &mut SpriteEngine, rng: &mut Rng) {
         Self::run_single(anm, &mut self.vm59c8, 67, rng);
     }
 
-    pub fn reset_transition_state(&mut self) {
+    pub fn reset(&mut self) {
         self.update_timer = 0;
         if self.aux_transition != 0 {
             self.aux_transition = 2;
@@ -142,11 +142,12 @@ impl GuiSide {
         }
     }
 
-    pub fn begin_aux_transition(&mut self) {
+    pub fn start_unknown_abcc(&mut self) {
         self.aux_transition = 1;
+        self.transition_timer = 0;
     }
 
-    pub fn activate_meter_vms(&mut self, anm: &mut SpriteEngine, rng: &mut Rng) {
+    pub fn start_unknown5c6c(&mut self, anm: &mut SpriteEngine, rng: &mut Rng) {
         Self::run_single(anm, &mut self.meter_vms[0], 68, rng);
         Self::run_single(anm, &mut self.meter_vms[1], 69, rng);
         Self::run_single(anm, &mut self.meter_vms[2], 70, rng);
@@ -154,14 +155,14 @@ impl GuiSide {
         self.transition_state = 1;
     }
 
-    pub fn deactivate_meter_vms(&mut self) {
+    pub fn stop_unknown5c6c(&mut self) {
         for vm in &mut self.meter_vms {
             vm.set_interrupt(1);
         }
         self.transition_state = 0;
     }
 
-    pub fn update_meter_hundreds(
+    pub fn start_unknown66fc(
         &mut self,
         level: i32,
         anm: &mut SpriteEngine,
@@ -177,7 +178,7 @@ impl GuiSide {
         )
     }
 
-    pub fn clear_state(&mut self, value: i32, anm: &mut SpriteEngine, rng: &mut Rng) {
+    pub fn start_unknown6ee8(&mut self, value: i32, anm: &mut SpriteEngine, rng: &mut Rng) {
         Self::run_single(anm, &mut self.state_vms[0], 75, rng);
         Self::run_single(
             anm,
@@ -187,11 +188,11 @@ impl GuiSide {
         );
     }
 
-    pub fn reset_pattern_timing(&mut self, anm: &mut SpriteEngine, rng: &mut Rng) {
+    pub fn start_unknown7430(&mut self, anm: &mut SpriteEngine, rng: &mut Rng) {
         Self::run_single(anm, &mut self.vm7430, 78, rng);
     }
 
-    pub fn set_pattern_timing(
+    pub fn start_unknown76d4(
         &mut self,
         frames: i32,
         anm: &mut SpriteEngine,
@@ -200,10 +201,10 @@ impl GuiSide {
         for (index, vm) in self.timing_vms.iter_mut().enumerate() {
             Self::run_single(anm, vm, 79 + index as i32, rng);
         }
-        self.set_timing_digits(frames, anm)
+        self.set_unknown76d4_time(frames, anm)
     }
 
-    pub fn set_timing_digits(&mut self, frames: i32, anm: &mut SpriteEngine) -> bool {
+    pub fn set_unknown76d4_time(&mut self, frames: i32, anm: &mut SpriteEngine) -> bool {
         if frames < 0 {
             for vm in &mut self.timing_vms {
                 *vm = Sprite::default();
@@ -686,19 +687,19 @@ mod tests {
         front.aux_transition = 1;
         front.transition_timer = 12;
         front.update_timer = 34;
-        front.reset_transition_state();
+        front.reset();
         assert_eq!(front.update_timer, 0);
         assert_eq!(front.aux_transition, 2);
         assert_eq!(front.transition_timer, 30);
 
         front.aux_transition = 0;
-        front.begin_aux_transition();
+        front.start_unknown_abcc();
         assert_eq!(front.aux_transition, 1);
 
         front.timing_vms[0].flags = F_DRAW_ENABLED;
         front.timing_vms[3].scale.x = 2.0;
         let mut anm = SpriteEngine::new();
-        assert!(!front.set_timing_digits(-1, &mut anm));
+        assert!(!front.set_unknown76d4_time(-1, &mut anm));
         assert!(front.timing_vms.iter().all(|vm| vm.flags == 0));
         assert_eq!(front.timing_vms[3].scale.x, 1.0);
     }
