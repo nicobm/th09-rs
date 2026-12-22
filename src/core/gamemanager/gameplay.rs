@@ -387,7 +387,7 @@ impl Gameplay {
 
         let mut card_attacks = [SpellCard::new(0), SpellCard::new(1)];
         for attack in &mut card_attacks {
-            attack.refresh_resource();
+            attack.added_callback();
         }
         let front_sides = [
             GuiSide::added_callback(0, selection.is_game_mode2(), &mut anm, rng),
@@ -486,7 +486,7 @@ impl Gameplay {
                 enemies.reset_for_gameplay_cleanup();
             }
             if let Some(card_attack) = self.card_attacks.get_mut(side) {
-                card_attack.refresh_resource();
+                card_attack.added_callback();
             }
             if let Some(front) = self.front_sides.get_mut(side) {
                 front.reset();
@@ -654,7 +654,7 @@ impl Gameplay {
                 }
             }
         }
-        self.screen_effects.update(&self.gm, rng);
+        self.screen_effects.on_update(&self.gm, rng);
 
         let mut stage_events = Vec::new();
         self.stage_script.on_update(
@@ -2600,7 +2600,7 @@ impl Gameplay {
             rec,
         );
         self.anm.flush_vertex_buffer(rec);
-        self.screen_effects.draw(rec);
+        self.screen_effects.on_draw(rec);
     }
 
     fn draw_stage_panel(
@@ -2730,7 +2730,7 @@ impl Gameplay {
 
         let events = {
             let manager = &mut self.effects[side];
-            let _ = manager.draw_bullet_layer_effects(&self.gm, origin, &self.anm, rec);
+            let _ = manager.draw_unknown114(&self.gm, origin, &self.anm, rec);
             std::mem::take(&mut manager.events)
         };
         self.anm.flush_vertex_buffer(rec);
@@ -2797,7 +2797,7 @@ impl Gameplay {
         let events = {
             let _ = self
                 .shared_effects
-                .draw_shared(&self.gm, self.origins[0], &self.anm, rec);
+                .on_draw2(&self.gm, self.origins[0], &self.anm, rec);
             std::mem::take(&mut self.shared_effects.events)
         };
         self.anm.flush_vertex_buffer(rec);
@@ -3318,7 +3318,7 @@ mod tests {
         let ecl = EclFile::parse(vec![0x00, 0x09, 0, 0, 0, 0, 0, 0]).expect("empty ECL");
         let mut card_attacks = [SpellCard::new(0), SpellCard::new(1)];
         for attack in &mut card_attacks {
-            attack.refresh_resource();
+            attack.added_callback();
         }
         let mut ex_attack = ExAttackManager::new();
         ex_attack.added_callback(&gm);

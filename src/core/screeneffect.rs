@@ -218,7 +218,7 @@ impl ScreenEffectManager {
     /// Run all registered calculation callbacks for one frame, mirroring the
     /// Supervisor reset of frame offsets before the chain and the end-of-frame
     /// decrement of `g_ScreenEffectCounter`.
-    pub fn update(&mut self, gm: &GameManager, rng: &mut Rng) {
+    pub fn on_update(&mut self, gm: &GameManager, rng: &mut Rng) {
         self.outputs = ShakeOutputs::default();
         let counter = self.counter;
         let mut index = 0;
@@ -240,7 +240,7 @@ impl ScreenEffectManager {
 
     /// Draw all effects in ascending draw priority (stable by registration
     /// order, matching equal-priority chain insertion order).
-    pub fn draw(&self, rec: &mut Recorder) {
+    pub fn on_draw(&self, rec: &mut Recorder) {
         rec.set_viewport(FULLSCREEN);
         let mut ordered: Vec<&ScreenEffect> = self.effects.iter().collect();
         ordered.sort_by_key(|effect| effect.draw_priority);
@@ -530,29 +530,29 @@ mod tests {
         let mut rng = Rng::new(7);
         let mut manager = ScreenEffectManager::new();
         let handle = manager.register(ScreenEffectKind::FullFadeIn, 2, 0x00FF_FFFF, 0, 0, 35, 2);
-        manager.update(&gm, &mut rng);
+        manager.on_update(&gm, &mut rng);
         let effect = manager.effect(handle).expect("fade in");
         assert_eq!(effect.overlay_alpha, 255);
         assert_eq!(effect.timer, 1);
-        manager.update(&gm, &mut rng);
+        manager.on_update(&gm, &mut rng);
         let effect = manager.effect(handle).expect("fade in");
         assert_eq!(effect.overlay_alpha, 127);
         assert_eq!(effect.timer, 2);
-        manager.update(&gm, &mut rng);
+        manager.on_update(&gm, &mut rng);
         assert!(manager.effect(handle).is_none());
 
         let handle = manager.register(ScreenEffectKind::FullFadeOut, 4, 0, 0, 0, 35, 2);
         manager.counter = 1;
-        manager.update(&gm, &mut rng);
+        manager.on_update(&gm, &mut rng);
         // CalcFadeOut removes immediately while g_ScreenEffectCounter != 0.
         assert!(manager.effect(handle).is_none());
 
         let handle = manager.register(ScreenEffectKind::FullFadeOut, 4, 0, 0, 0, 35, 2);
-        manager.update(&gm, &mut rng);
+        manager.on_update(&gm, &mut rng);
         let effect = manager.effect(handle).expect("fade out");
         assert_eq!(effect.overlay_alpha, 0);
         assert_eq!(effect.timer, 1);
-        manager.update(&gm, &mut rng);
+        manager.on_update(&gm, &mut rng);
         assert_eq!(manager.effect(handle).expect("fade out").overlay_alpha, 63);
     }
 
@@ -562,16 +562,16 @@ mod tests {
         let mut rng = Rng::new(1);
         let mut manager = ScreenEffectManager::new();
         let hold = manager.register(ScreenEffectKind::FullFadeHold, 4, 0x00FF_FFFF, 0, 0, 35, 2);
-        manager.update(&gm, &mut rng);
+        manager.on_update(&gm, &mut rng);
         assert_eq!(manager.effect(hold).expect("hold").overlay_alpha, 0);
         for _ in 0..4 {
-            manager.update(&gm, &mut rng);
+            manager.on_update(&gm, &mut rng);
         }
         let effect = manager.effect(hold).expect("hold");
         assert_eq!(effect.overlay_alpha, 255);
         assert_eq!(effect.timer, 5);
         assert!(manager.begin_fade_release(hold));
-        manager.update(&gm, &mut rng);
+        manager.on_update(&gm, &mut rng);
         let effect = manager.effect(hold).expect("hold");
         assert_eq!(effect.timer, 1);
         assert_eq!(effect.overlay_alpha, 128);
@@ -585,14 +585,14 @@ mod tests {
             35,
             2,
         );
-        manager.update(&gm, &mut rng);
+        manager.on_update(&gm, &mut rng);
         let effect = manager.effect(pulse).expect("pulse");
         assert_eq!(effect.overlay_alpha, 255);
         assert_eq!(effect.timer, 1);
-        manager.update(&gm, &mut rng);
+        manager.on_update(&gm, &mut rng);
         assert_eq!(manager.effect(pulse).expect("pulse").overlay_alpha, 192);
         for _ in 0..20 {
-            manager.update(&gm, &mut rng);
+            manager.on_update(&gm, &mut rng);
         }
         assert!(manager.effect(pulse).is_none());
     }
@@ -606,7 +606,7 @@ mod tests {
         let mut rng = expected_rng;
         let mx = expected_rng.u32_mod(3);
         let my = expected_rng.u32_mod(3);
-        manager.update(&gm, &mut rng);
+        manager.on_update(&gm, &mut rng);
         let amount = 12.0f32;
         let effect = manager.effect(shake).expect("shake");
         assert_eq!(effect.timer, 1);
@@ -623,11 +623,11 @@ mod tests {
         assert_eq!(manager.outputs.camera_frame_offsets[0], [expected_x, expected_y]);
 
         gm.sides[0].flags |= 1;
-        manager.update(&gm, &mut rng);
+        manager.on_update(&gm, &mut rng);
         assert_eq!(manager.effect(shake).expect("shake").timer, 1);
         gm.sides[0].flags = 0;
         gm.flags |= 0x1000;
-        manager.update(&gm, &mut rng);
+        manager.on_update(&gm, &mut rng);
         assert_eq!(manager.effect(shake).expect("shake").timer, 1);
     }
 
@@ -665,7 +665,7 @@ mod tests {
             effect.overlay_alpha = if effect.id == pulse { 0x40 } else { 0x80 };
         }
         let mut rec = Recorder::new();
-        manager.draw(&mut rec);
+        manager.on_draw(&mut rec);
         let rects = rects(&rec);
         // Sorted by draw priority: pulse(5), hold(10), split(20)x2.
         assert_eq!(

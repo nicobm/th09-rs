@@ -893,7 +893,7 @@ impl EffectManager {
     }
 
     /// `EffectManager::OnDrawShared`.
-    pub fn draw_shared(
+    pub fn on_draw2(
         &mut self,
         game_manager: &GameManager,
         render_origin: PlayerRenderOrigin,
@@ -911,7 +911,7 @@ impl EffectManager {
     }
 
     /// `EffectManager::DrawBulletLayerEffects`.
-    pub fn draw_bullet_layer_effects(
+    pub fn draw_unknown114(
         &mut self,
         game_manager: &GameManager,
         render_origin: PlayerRenderOrigin,
@@ -3175,7 +3175,7 @@ mod tests {
                 0.08
             )
         );
-        assert_eq!(manager.draw_bullet_layer_effects(&gm, PlayerRenderOrigin::default(), &anm, &mut rec), 1);
+        assert_eq!(manager.draw_unknown114(&gm, PlayerRenderOrigin::default(), &anm, &mut rec), 1);
         assert_eq!(
             manager.effects[slot0].vms[0].pos,
             Float3::new(
@@ -3184,7 +3184,7 @@ mod tests {
                 0.08
             )
         );
-        manager.draw_shared(&gm, PlayerRenderOrigin::default(), &anm, &mut rec);
+        manager.on_draw2(&gm, PlayerRenderOrigin::default(), &anm, &mut rec);
         assert_eq!(
             manager.effects[slot3].vms[0].pos,
             Float3::new(70.0, 80.0, 0.0)

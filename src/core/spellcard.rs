@@ -143,7 +143,7 @@ impl SpellCard {
     }
 
     /// `SpellCard::RefreshResource`.
-    pub fn refresh_resource(&mut self) {
+    pub fn added_callback(&mut self) {
         self.resource_ready = true;
     }
 
@@ -453,7 +453,7 @@ impl SpellCard {
     }
 
     /// `SpellCard::Destroy` callback cleanup.
-    pub fn destroy(&mut self) {
+    pub fn remove_chain(&mut self) {
         if self.primary_end_active {
             self.run_end_callback(self.primary_row, false);
         }

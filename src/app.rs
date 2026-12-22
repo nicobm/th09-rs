@@ -475,7 +475,7 @@ fn frame(r: &mut Running) -> Frame {
             }
             continue;
         }
-        r.title_effects.update(&r.title.gm, &mut r.session.rng);
+        r.title_effects.on_update(&r.title.gm, &mut r.session.rng);
         let mut events = Vec::new();
         {
             let Session {
@@ -619,7 +619,7 @@ fn frame(r: &mut Running) -> Frame {
         gameplay.draw(&mut r.rec);
     } else {
         r.title.on_draw(&r.manager, &r.session.score, &mut r.rec);
-        r.title_effects.draw(&mut r.rec);
+        r.title_effects.on_draw(&mut r.rec);
     }
     if capture {
         let image = r.gfx.capture(&mut r.rec, None);
