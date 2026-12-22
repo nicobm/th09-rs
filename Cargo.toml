@@ -17,6 +17,10 @@ path = "src/bin/th09.rs"
 name = "port-ledger"
 path = "tools/bin/port-ledger.rs"
 
+[[bin]]
+name = "verify-ledger"
+path = "tools/bin/verify-ledger.rs"
+
 [[example]]
 name = "inspect_assets"
 path = "tools/inspect_assets.rs"

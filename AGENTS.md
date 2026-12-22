@@ -41,6 +41,7 @@ cargo test
 cargo clippy --all-targets -- -D warnings
 cargo build --release
 cargo run --release --bin port-ledger -- --check
+cargo run --release --bin verify-ledger -- --check
 ```
 
 - If a local C++ reference checkout is available, also run:
@@ -88,5 +89,33 @@ Whenever a translation, refactor, test or parity change happens:
    coverage, not proof of full behavioral correctness.
 
 A change is not finished until it compiles, `cargo test` and clippy pass,
-`port-ledger --check` passes, and the ledger reflects the real status of every
-module touched.
+`port-ledger --check` and `verify-ledger --check` pass, and the ledgers reflect
+the real status of every module and scenario touched.
+
+## Verification ledger
+
+The complementary verification ledger tracks golden format/pipeline coverage,
+required headless/live-asset scenarios and engineering guardrails:
+
+- `tools/verify-ledger/formats.tsv`: required format/pipeline checks mapped to
+  real Rust test functions.
+- `tools/verify-ledger/scenarios.tsv`: required headless and live-asset
+  scenarios mapped to tests or named example harness cases (`-` marks
+  uncovered gaps).
+- `tools/bin/verify-ledger.rs`: Rust generator/validator.
+- `docs/VERIFICATION_LEDGER.md`: methodology and generated verification tables.
+- `README.md`: generated **Verification Ledger** summary section.
+
+All tooling must remain Rust-only (no Python, shell or other-language scripts).
+When adding, renaming or removing tests, formats, harness cases or scenarios,
+update the matching TSV row with the real evidence and run:
+
+```bash
+cargo run --release --bin verify-ledger -- --write
+cargo run --release --bin verify-ledger -- --check
+```
+
+Do not mark a row covered from a test or case that does not exist and do not
+invent coverage numbers; use `-` for honest documented gaps. Run `cargo test`,
+clippy, release build and any available live-asset harness to prove the listed
+evidence passes.

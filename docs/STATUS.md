@@ -382,8 +382,12 @@ Milestone M0/M1/M2/M3 foundation — title menus/selection and a playable first-
 - [x] Text rasteriser updated to TH09 `TextHelper` semantics (gentle falloff
       only for the shadowless path) and CJK font fallback order prefers static
       Regular faces (WenQuanYi / Droid) over Thin-default Noto VF.
-- [x] 235 unit tests + 5 ledger-tool tests + 12 CLI integration tests = 252
-      passing; clippy clean.
+- [x] Verification ledger: `tools/bin/verify-ledger.rs`, `formats.tsv`,
+      `scenarios.tsv`, `docs/VERIFICATION_LEDGER.md` and README section track
+      golden format/pipeline tests, headless scenarios, honest `-` live-asset
+      gaps and Rust-only/lint guardrails from real repository evidence.
+- [x] 235 unit tests + 5 port-ledger + 5 verify-ledger + 12 CLI integration
+      tests = 257 passing; clippy clean.
 - [x] Pure-Rust dependency audit: replaced `chrono` with `src/datetime.rs`
       (Gregorian civil conversion + TZif v1/v2/v3 local-offset parser),
       `directories` with `src/xdg.rs`, `env_logger` with `src/logging.rs` and

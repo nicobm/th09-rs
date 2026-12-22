@@ -1,0 +1,29 @@
+format	family	evidence	notes
+PBGZ archive + cipher table	archive	test:src/formats/archive.rs::read_plain_and_encrypted_entries	Archive header, encrypted entry payload and lookup round-trip
+PBGZ cipher constants	archive	test:src/formats/archive.rs::cipher_table_constants_match_th09	TH09 cipher profile table signature constants
+PBGZ block/table cipher	archive	test:src/formats/crypt.rs::table_payload_round_trip	Table payload decrypt/encrypt round-trip
+LZSS codec	archive	test:src/formats/lzss.rs::round_trip_varied_inputs	Compression/decompression round-trip across varied buffers
+th09.cfg configuration	config	test:src/formats/cfg.rs::default_layout_round_trip	0xCC-byte defaults, layout and round-trip serialization
+score.dat container	score	test:src/formats/score.rs::round_trip_default_and_edited	TH9K/HSCR/LSNM/PLST/VRSM parse/encode round-trip and checksum
+T9RP replay format	replay	test:src/formats/replay.rs::encode_parse_round_trip	Header, payload, frame streams, FPS section, obfuscation and user data
+T9RP validation	replay	test:src/formats/replay.rs::rejects_bad_magic_and_corruption	Bad magic, truncation and corruption rejection
+Replay runtime streams	replay	test:src/core/replay_runtime.rs::playback_restores_header_side_state_rng_and_input_streams	Playback input/FPS/FPS-warning, stage state, config and RNG restoration
+thbgm.fmt / ZWAV header	audio	test:src/formats/thbgm.rs::parses_records_and_validates_header	0x34-byte track records and header validation
+WAV parser + mixer	audio	test:src/audio/audio.rs::wav_parse_and_mixer_render	RIFF/WAVE PCM parsing and SE mixer rendering
+BGM PCM ring	audio	test:src/audio/bgm.rs::pcm_writer_blocks_cut_and_pad	Streaming PCM block publication and padding
+ANM entry/texture layout	anm	test:src/formats/anm.rs::decode_covers_signature_table	THTX signature table and ANM entry layout
+ANM VM execution	anm	test:src/core/anmvm.rs::anim_format_ins_api_is_exercised	ANM opcode/interpolation execution API
+ECL container parser	ecl	test:src/formats/ecl.rs::parse_header_and_instructions	ECL header, subroutine/timeline tables and instruction offsets
+ECL VM execution	ecl	test:src/core/ecl_vm.rs::timing_runs_matching_time_and_advances_clock	RunEcl timing gate, instruction dispatch and clock advance
+STD stage layout	stage	test:src/formats/std.rs::parses_minimal_stage	STD header, object/instance/quad and script parsing
+SHT player shot format	player	test:src/formats/sht.rs::parses_header_paths_and_power_levels	SHT header paths, power levels and shot descriptors
+FrontMessage table/script	ui	test:src/formats/frontmsg.rs::table_and_instruction_parse	Message table, instruction header and XOR string decode
+Shift-JIS text codec	ui	test:src/formats/sjis.rs::decode_round	Shift-JIS/CP932 decode round-trip
+PNG header/image decode	image	test:src/formats/img.rs::png_header	PNG dimensions/header handling
+JPEG header/image decode	image	test:src/formats/img.rs::jpeg_header	JPEG dimensions/header handling
+Ending fade curve	ui	test:src/core/ending.rs::fade_modes_follow_native_alpha_curves	Ending black/white fade-in/out alpha progression
+Screen effect draw passes	ui	test:src/core/screen_effect.rs::draw_callbacks_fill_expected_rects_and_colors	Fade/hold/split/pulse rectangle colors and priorities
+Background camera/fog script	stage	test:src/core/background.rs::camera_position_interpolation_and_fov	35-opcode stage script camera interpolation and fog state
+Input state history quirks	input	test:src/core/input.rs::history_update_matches_target	ReplayInputState live/history repeat and pressed/released rules
+TH09 RNG sequence	rng	test:src/core/rng.rs::sequence_matches_known_values	Deterministic RNG next/range draws
+ZunTimer clocks	timer	test:src/core/timer.rs::tick_and_increment	Tick/increment/decrement and frame clocks
