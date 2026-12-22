@@ -414,7 +414,10 @@ impl EnemyManager {
                                 position: enemy.runtime.position,
                                 aim_mode: 0,
                                 bullet_type: 1,
-                                count1: if side_character_id == 13 { 1 } else { 3 },
+                                count1: crate::core::player::character_profile(
+                                    side_character_id,
+                                )
+                                .enemy_special_shot_count,
                                 speed1: game_manager.rank_level as f32 * 0.1 + 1.0,
                                 count2: 1,
                                 angle: 0.0,

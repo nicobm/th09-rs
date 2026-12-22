@@ -10,6 +10,14 @@ pub const PROFILE: CharacterProfile = CharacterProfile {
     table_303f8: 24,
     table_303fc: 45,
     table_30400: 32,
+    ex_attack_base_limit: 11,
+    ex_attack_difficulty_scale: 1,
+    resource_bonus_fraction: 0.0,
+    death_bonus_resource_threshold: f32::INFINITY,
+    updates_while_side_flag0: true,
+    enemy_bullet_speed_scale: 1.0,
+    effect_enemy_direction_range: 5,
+    enemy_special_shot_count: 3,
 };
 
 use crate::core::player::character::directional_cone_focus_area;

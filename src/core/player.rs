@@ -757,12 +757,13 @@ impl PlayerState {
         self.events.clear();
     }
 
-    /// `Player::AddRespawnResource`.
+    /// `Player::AddUnknown30388`.
     pub fn add_unknown30388(&mut self, value: f32) {
         let previous_level = (self.scalar30388 as i32) / 100;
         self.scalar30388 += value;
-        if self.character_id == 1 {
-            self.scalar30388 += value * 0.15;
+        let resource_bonus = character_profile(self.character_id).resource_bonus_fraction;
+        if resource_bonus != 0.0 {
+            self.scalar30388 += value * resource_bonus;
         }
         if self.scalar30388 >= 400.0 {
             self.scalar30388 = 400.0;

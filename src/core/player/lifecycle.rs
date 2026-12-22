@@ -174,7 +174,10 @@ impl PlayerState {
             counter_step = counter_step.wrapping_add(game_manager.value_bc);
         }
         if self.header.state84 <= 1 {
-            if self.character_id == 8 && self.scalar30388 >= 200.0 {
+            let death_bonus_threshold =
+                crate::core::player::character_profile(self.character_id)
+                    .death_bonus_resource_threshold;
+            if self.scalar30388 >= death_bonus_threshold {
                 if self.scalar30388 >= 400.0 {
                     if !inputs.opponent_has_side_category3 {
                         let path = self.primary_sht.as_ref().map(|s| s.mode_path2.clone());
@@ -509,7 +512,8 @@ impl PlayerState {
             .sides
             .get(self.side_index)
             .map_or((0, 0), |side| (side.flags, side.character_id));
-        if side_flags & 1 != 0 && side_character_id != 2 {
+        let side_profile = crate::core::player::character_profile(side_character_id);
+        if side_flags & 1 != 0 && !side_profile.updates_while_side_flag0 {
             return 1;
         }
         if side_flags & 1 == 0 {

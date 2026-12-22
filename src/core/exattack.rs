@@ -9,7 +9,9 @@ use std::f32::consts::{FRAC_PI_2, FRAC_PI_6, PI};
 use crate::core::sprite::Sprite;
 use crate::core::bullet::{BulletSpawnDescriptor, BulletTransformRecord};
 use crate::core::gamemanager::GameManager;
-use crate::core::player::{PlayerFrameInputs, PlayerRenderOrigin, PlayerState};
+use crate::core::player::{
+    PlayerFrameInputs, PlayerRenderOrigin, PlayerState, character_profile,
+};
 use crate::core::unsorted::rng::Rng;
 use crate::core::timer::ZunTimer;
 use crate::core::unsorted::types::{Float3, TWO_PI, wrap_add};
@@ -20,12 +22,6 @@ pub const SOUND_EX_ATTACK: i32 = 45;
 pub const SOUND_LASER_0: i32 = 16;
 pub const EFFECT_SPECIAL_ATTACK_TRAIL: i32 = 9;
 
-pub const EX_ATTACK_BASE_LIMIT_TABLE: [i32; 21] = [
-    9, 8, 11, 20, 15, 25, 9, 9, 10, 10, 20, 10, 9, 10, 10, 10, 20, 20, 20, 20, 20,
-];
-pub const EX_ATTACK_DIFFICULTY_SCALE_TABLE: [i32; 15] = [
-    1, 1, 1, 2, 1, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1,
-];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ExAttackVertex {
@@ -443,24 +439,15 @@ impl ExAttackManager {
     /// `ExAttackManager::AddedCallback`.
     pub fn added_callback(&mut self, game_manager: &GameManager) {
         for (side, limit) in self.side_limits.iter_mut().enumerate() {
-            let selector = usize::try_from(
-                game_manager
-                    .sides
-                    .get(side)
-                    .map_or(0, |s| s.character_id),
-            )
-            .unwrap_or(0);
-            let base = EX_ATTACK_BASE_LIMIT_TABLE
-                .get(selector)
-                .copied()
-                .unwrap_or(9);
-            let scale = EX_ATTACK_DIFFICULTY_SCALE_TABLE
-                .get(selector)
-                .copied()
-                .unwrap_or(1);
-            *limit = scale
+            let character_id = game_manager
+                .sides
+                .get(side)
+                .map_or(0, |s| s.character_id);
+            let profile = character_profile(character_id);
+            *limit = profile
+                .ex_attack_difficulty_scale
                 .wrapping_mul(game_manager.difficulty)
-                .wrapping_add(base);
+                .wrapping_add(profile.ex_attack_base_limit);
         }
         self.reset();
     }
@@ -3211,7 +3198,10 @@ mod tests {
         controller.added_callback(&gm);
         assert_eq!(
             controller.side_limits,
-            [EX_ATTACK_BASE_LIMIT_TABLE[0] + 3, EX_ATTACK_BASE_LIMIT_TABLE[2] + 3]
+            [
+                crate::core::pl00::PROFILE.ex_attack_base_limit + 3,
+                crate::core::pl02::PROFILE.ex_attack_base_limit + 3
+            ]
         );
         let mut context = ExAttackManagerContext {
             game_manager: &mut gm,

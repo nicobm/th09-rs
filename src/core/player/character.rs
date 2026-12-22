@@ -12,7 +12,7 @@ use crate::core::unsorted::rng::Rng;
 use crate::core::unsorted::types::{Float3, TWO_PI, wrap_add};
 
 /// Per-character player parameters indexed by `character_id` (0..=15).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CharacterProfile {
     pub id: u8,
     pub focus_effect_id: i32,
@@ -21,6 +21,14 @@ pub struct CharacterProfile {
     pub table_303f8: i32,
     pub table_303fc: i32,
     pub table_30400: i32,
+    pub ex_attack_base_limit: i32,
+    pub ex_attack_difficulty_scale: i32,
+    pub resource_bonus_fraction: f32,
+    pub death_bonus_resource_threshold: f32,
+    pub updates_while_side_flag0: bool,
+    pub enemy_bullet_speed_scale: f32,
+    pub effect_enemy_direction_range: u32,
+    pub enemy_special_shot_count: i16,
 }
 
 impl CharacterProfile {

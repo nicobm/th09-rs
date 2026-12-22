@@ -1586,13 +1586,12 @@ fn update_type1_type2(
         }
         descriptor.speed1 =
             context.rng.f32_signed_in_range(0.4) + effect.payload_a0;
-        if context
-            .game_manager
-            .sides
-            .get(opponent_side)
-            .is_some_and(|side| side.character_id == 10)
-        {
-            descriptor.speed1 *= 0.93;
+        if let Some(side) = context.game_manager.sides.get(opponent_side) {
+            let speed_scale =
+                crate::core::player::character_profile(side.character_id).enemy_bullet_speed_scale;
+            if speed_scale != 1.0 {
+                descriptor.speed1 *= speed_scale;
+            }
         }
         if descriptor.bullet_type == 3 {
             descriptor.speed1 += 0.3;
@@ -1643,16 +1642,14 @@ fn update_type3_type4(
         let spawn_position = effect.velocity;
         let subroutine = i32::from(effect.payload_a4);
         let effect_category = effect.payload_a6;
-        let range = if context
+        let range = context
             .game_manager
             .sides
             .get(opponent_side)
-            .is_some_and(|side| side.character_id != 7)
-        {
-            5u32
-        } else {
-            4u32
-        };
+            .map_or(4u32, |side| {
+                crate::core::player::character_profile(side.character_id)
+                    .effect_enemy_direction_range
+            });
         let movement_angle = if context.rng.u32_mod(range) != 0 {
             context.rng.f32_signed_in_range(0.015_707_964) + FRAC_PI_2
         } else {
