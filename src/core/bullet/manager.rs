@@ -421,7 +421,7 @@ impl BulletManager {
     pub fn remove_bullets_in_radius(&mut self, _position: Float3, _radius: f32) {}
 
     /// `BulletManager::ClearBulletsForTransition`.
-    pub fn clear_bullets_for_transition(&mut self) {
+    pub fn clear_all_to_items(&mut self) {
         self.clear_all(1);
     }
 
@@ -762,7 +762,7 @@ impl BulletManager {
 
     /// `BulletManager::SpawnBulletPatternPrimary`.
     #[allow(clippy::too_many_arguments)]
-    pub fn spawn_bullet_pattern_primary(
+    pub fn fire_pattern(
         &mut self,
         descriptor: &BulletSpawnDescriptor,
         player_position: Float3,
@@ -798,7 +798,7 @@ impl BulletManager {
 
     /// `BulletManager::SpawnBulletPatternSecondary`.
     #[allow(clippy::too_many_arguments)]
-    pub fn spawn_bullet_pattern_secondary(
+    pub fn fire_pattern2(
         &mut self,
         descriptor: &BulletSpawnDescriptor,
         player_position: Float3,
@@ -836,7 +836,7 @@ impl BulletManager {
     /// `0..48`, `48` on the native one-past-end full-pool return, or `0` when
     /// suppressed before the search.
     #[allow(clippy::too_many_arguments)]
-    pub fn spawn_laser_pattern(
+    pub fn spawn_laser(
         &mut self,
         descriptor: &BulletSpawnDescriptor,
         player_position: Float3,
@@ -1152,7 +1152,7 @@ impl BulletManager {
                     if let Some(parent) = self.bullets.get_mut(global_index) {
                         parent.transform_index = (index as i32).wrapping_add(1);
                     }
-                    let _ = self.spawn_bullet_pattern_primary(
+                    let _ = self.fire_pattern(
                         &pattern,
                         player_position,
                         framerate_multiplier,
@@ -2371,7 +2371,7 @@ mod tests {
         assert_eq!(controller.draw_buckets, [None; 6]);
         controller.clear_all(1);
         controller.remove_bullets_in_radius(Float3::default(), 10.0);
-        controller.clear_bullets_for_transition();
+        controller.clear_all_to_items();
         assert_eq!(controller.bullets[3].state, BULLET_STATE_UNUSED);
     }
 
@@ -2472,7 +2472,7 @@ mod tests {
         fan.count1 = 3;
         fan.aim_mode = BULLET_AIM_FAN_AIMED;
         let mut rng_for_spawn = rng;
-        let _ = controller.spawn_bullet_pattern_primary(
+        let _ = controller.fire_pattern(
             &fan,
             player_position,
             frame_multiplier,
@@ -2500,7 +2500,7 @@ mod tests {
         wrapped.aim_mode = BULLET_AIM_FAN;
         wrapped.angle = 7.0;
         wrapped.angle_step = 0.5;
-        let slot = controller.spawn_bullet_pattern_primary(
+        let slot = controller.fire_pattern(
             &wrapped,
             player_position,
             1.0,
@@ -2522,7 +2522,7 @@ mod tests {
         circle.angle = 0.1;
         circle.angle_step = 0.2;
         circle.aim_mode = BULLET_AIM_CIRCLE_AIMED;
-        let _ = controller.spawn_bullet_pattern_primary(
+        let _ = controller.fire_pattern(
             &circle,
             player_position,
             1.0,
@@ -2548,7 +2548,7 @@ mod tests {
         offset.count1 = 2;
         offset.angle = 0.5;
         offset.aim_mode = BULLET_AIM_OFFSET_CIRCLE_AIMED;
-        let _ = controller.spawn_bullet_pattern_primary(
+        let _ = controller.fire_pattern(
             &offset,
             player_position,
             1.0,
@@ -2570,7 +2570,7 @@ mod tests {
         random_angle.aim_mode = BULLET_AIM_RANDOM_ANGLE;
         let mut expected_rng = rng;
         let expected_raw_angle = expected_rng.f32_in_range(1.0 - 0.25) + 0.25;
-        let slot = controller.spawn_bullet_pattern_primary(
+        let slot = controller.fire_pattern(
             &random_angle,
             player_position,
             1.0,
@@ -2594,7 +2594,7 @@ mod tests {
         let mut expected_rng = rng;
         let expected_speed = expected_rng.f32_in_range(3.0) + 1.0;
         let expected_speed_2 = expected_rng.f32_in_range(3.0) + 1.0;
-        let _ = controller.spawn_bullet_pattern_primary(
+        let _ = controller.fire_pattern(
             &random_speed,
             player_position,
             1.0,
@@ -2619,7 +2619,7 @@ mod tests {
         let mut expected_rng = rng;
         let expected_raw_angle = expected_rng.f32_in_range(1.0 - 0.25) + 0.25;
         let expected_speed = expected_rng.f32_in_range(3.0) + 1.0;
-        let slot = controller.spawn_bullet_pattern_primary(
+        let slot = controller.fire_pattern(
             &random_both,
             player_position,
             1.0,
@@ -2643,7 +2643,7 @@ mod tests {
         sounding.position = Float3::new(12.0, 0.0, 0.0);
         sounding.transform_flags = BULLET_TRANSFORM_PLAY_SPAWN_SOUND;
         sounding.spawn_sound = 7;
-        let _ = controller.spawn_bullet_pattern_primary(
+        let _ = controller.fire_pattern(
             &sounding,
             player,
             1.0,
@@ -2658,7 +2658,7 @@ mod tests {
         controller.events.clear();
         controller.reset();
         controller.spawn_suppression_frames = 1;
-        let suppressed_slot = controller.spawn_bullet_pattern_primary(
+        let suppressed_slot = controller.fire_pattern(
             &default_descriptor(),
             player,
             1.0,
@@ -2671,7 +2671,7 @@ mod tests {
         );
         let mut immune = default_descriptor();
         immune.transform_flags = BULLET_TRANSFORM_CANCEL_IMMUNE;
-        let immune_slot = controller.spawn_bullet_pattern_primary(
+        let immune_slot = controller.fire_pattern(
             &immune,
             player,
             1.0,
@@ -2684,20 +2684,20 @@ mod tests {
         );
         let laser_desc = default_descriptor();
         let suppressed_laser =
-            controller.spawn_laser_pattern(&laser_desc, player, &mut anm, &mut rng);
+            controller.spawn_laser(&laser_desc, player, &mut anm, &mut rng);
         assert_eq!(suppressed_laser, 0);
         assert_eq!(controller.lasers[0].in_use, 0);
         let mut normal_laser = default_descriptor();
         normal_laser.transform_flags = BULLET_TRANSFORM_SPAWN_NORMAL;
         let allowed_laser =
-            controller.spawn_laser_pattern(&normal_laser, player, &mut anm, &mut rng);
+            controller.spawn_laser(&normal_laser, player, &mut anm, &mut rng);
         assert_eq!(allowed_laser, 0);
         assert_eq!(controller.lasers[0].in_use, 1);
 
         controller.spawn_suppression_frames = 0;
         controller.reset();
         for _ in 0..PRIMARY_USABLE_COUNT {
-            let slot = controller.spawn_bullet_pattern_primary(
+            let slot = controller.fire_pattern(
                 &default_descriptor(),
                 player,
                 1.0,
@@ -2711,7 +2711,7 @@ mod tests {
             BULLET_STATE_SENTINEL
         );
         let mut sentinel_before = controller.bullet(3).expect("bullet").clone();
-        let overflow = controller.spawn_bullet_pattern_primary(
+        let overflow = controller.fire_pattern(
             &default_descriptor(),
             player,
             1.0,
@@ -2727,7 +2727,7 @@ mod tests {
 
         controller.reset();
         for _ in 0..SECONDARY_USABLE_COUNT {
-            let slot = controller.spawn_bullet_pattern_secondary(
+            let slot = controller.fire_pattern2(
                 &default_descriptor(),
                 player,
                 1.0,
@@ -2739,7 +2739,7 @@ mod tests {
                 "slot {slot}"
             );
         }
-        let overflow = controller.spawn_bullet_pattern_secondary(
+        let overflow = controller.fire_pattern2(
             &default_descriptor(),
             player,
             1.0,
@@ -2755,12 +2755,12 @@ mod tests {
         controller.reset();
         for expected in 0..LASER_RECORD_COUNT {
             let slot =
-                controller.spawn_laser_pattern(&laser_desc, player, &mut anm, &mut rng);
+                controller.spawn_laser(&laser_desc, player, &mut anm, &mut rng);
             assert_eq!(slot, expected);
             assert_eq!(controller.lasers[expected].in_use, 1);
         }
         let overflow =
-            controller.spawn_laser_pattern(&laser_desc, player, &mut anm, &mut rng);
+            controller.spawn_laser(&laser_desc, player, &mut anm, &mut rng);
         assert_eq!(overflow, LASER_RECORD_COUNT);
         assert_eq!(controller.lasers[0].in_use, 1);
     }
@@ -2779,7 +2779,7 @@ mod tests {
         descriptor.transform_sound = 9;
         descriptor.install_wait_transform(0, 0, 2);
         descriptor.install_vector_acceleration_transform(1, 0, 3, 10.0, -999.0);
-        let slot = controller.spawn_bullet_pattern_primary(
+        let slot = controller.fire_pattern(
             &descriptor,
             players[0].position,
             1.0,
@@ -2863,7 +2863,7 @@ mod tests {
         let mut polar_desc = default_descriptor();
         polar_desc.speed1 = 2.0;
         polar_desc.install_polar_acceleration_transform(0, 0, 2, 0.5, 1.0);
-        let _ = controller.spawn_bullet_pattern_primary(
+        let _ = controller.fire_pattern(
             &polar_desc,
             players[0].position,
             1.0,
@@ -2913,7 +2913,7 @@ mod tests {
             ..BulletTransformRecord::default()
         };
         skipped.transform_flags = BULLET_TRANSFORM_WAIT;
-        let slot = controller.spawn_bullet_pattern_primary(
+        let slot = controller.fire_pattern(
             &skipped,
             players[0].position,
             1.0,
@@ -2938,7 +2938,7 @@ mod tests {
             int1: 2,
         };
         relative.transform_flags = BULLET_TRANSFORM_CHANGE_DIRECTION_RELATIVE;
-        controller.spawn_bullet_pattern_primary(
+        controller.fire_pattern(
             &relative,
             players[0].position,
             1.0,
@@ -3001,7 +3001,7 @@ mod tests {
             int1: 1,
         };
         aimed.transform_flags = BULLET_TRANSFORM_CHANGE_DIRECTION_AIMED;
-        controller.spawn_bullet_pattern_primary(
+        controller.fire_pattern(
             &aimed,
             players[0].position,
             1.0,
@@ -3046,7 +3046,7 @@ mod tests {
             ..BulletTransformRecord::default()
         };
         bounce.transform_flags = BULLET_TRANSFORM_BOUNCE_ALL_EDGES;
-        controller.spawn_bullet_pattern_primary(
+        controller.fire_pattern(
             &bounce,
             players[0].position,
             1.0,
@@ -3079,7 +3079,7 @@ mod tests {
             ..BulletTransformRecord::default()
         };
         bounce_y.transform_flags = BULLET_TRANSFORM_BOUNCE_ALL_EDGES;
-        controller.spawn_bullet_pattern_primary(
+        controller.fire_pattern(
             &bounce_y,
             players[0].position,
             1.0,
@@ -3108,7 +3108,7 @@ mod tests {
             ..BulletTransformRecord::default()
         };
         wrap_x.transform_flags = BULLET_TRANSFORM_WRAP_X;
-        controller.spawn_bullet_pattern_primary(
+        controller.fire_pattern(
             &wrap_x,
             players[0].position,
             1.0,
@@ -3151,7 +3151,7 @@ mod tests {
         };
         play_and_delay.transform_flags =
             ADVANCE_TRANSFORM_PLAY_SOUND | ADVANCE_TRANSFORM_SET_CULL_DELAY;
-        let slot = controller.spawn_bullet_pattern_primary(
+        let slot = controller.fire_pattern(
             &play_and_delay,
             players[0].position,
             1.0,
@@ -3190,7 +3190,7 @@ mod tests {
             ..BulletTransformRecord::default()
         };
         set_sprite.transform_flags = ADVANCE_TRANSFORM_SET_SPRITE;
-        let slot = controller.spawn_bullet_pattern_primary(
+        let slot = controller.fire_pattern(
             &set_sprite,
             players[0].position,
             1.0,
@@ -3212,7 +3212,7 @@ mod tests {
             ..BulletTransformRecord::default()
         };
         despawn.transform_flags = ADVANCE_TRANSFORM_DESPAWN;
-        let slot = controller.spawn_bullet_pattern_primary(
+        let slot = controller.fire_pattern(
             &despawn,
             players[0].position,
             1.0,
@@ -3252,7 +3252,7 @@ mod tests {
             int1: 0,
         };
         child.transform_flags = ADVANCE_TRANSFORM_SPAWN_CHILD_PATTERN;
-        let parent_slot = controller.spawn_bullet_pattern_primary(
+        let parent_slot = controller.fire_pattern(
             &child,
             players[0].position,
             1.0,
@@ -3274,7 +3274,7 @@ mod tests {
         controller.reset();
         let mut fading = child.clone();
         fading.transforms[0].int0 |= 0x8000_0000u32 as i32;
-        let parent_slot = controller.spawn_bullet_pattern_primary(
+        let parent_slot = controller.fire_pattern(
             &fading,
             players[0].position,
             1.0,
@@ -3300,14 +3300,14 @@ mod tests {
         let mut moving = default_descriptor();
         moving.position = Float3::new(10.0, 20.0, 0.0);
         moving.speed1 = 3.0;
-        let slot0 = controller.spawn_bullet_pattern_primary(
+        let slot0 = controller.fire_pattern(
             &moving,
             players[0].position,
             1.0,
             &mut anm,
             &mut rng,
         );
-        let slot1 = controller.spawn_bullet_pattern_primary(
+        let slot1 = controller.fire_pattern(
             &moving,
             players[0].position,
             1.0,
@@ -3362,7 +3362,7 @@ mod tests {
             ..BulletTransformRecord::default()
         };
         persist.transform_flags = BULLET_TRANSFORM_BOUNCE_ALL_EDGES;
-        let slot = controller.spawn_bullet_pattern_primary(
+        let slot = controller.fire_pattern(
             &persist,
             players[0].position,
             1.0,
@@ -3409,7 +3409,7 @@ mod tests {
             descriptor.position = Float3::new(10.0, 20.0, 0.0);
             descriptor.speed1 = 2.0;
             descriptor.transform_flags = flag;
-            let slot = controller.spawn_bullet_pattern_primary(
+            let slot = controller.fire_pattern(
                 &descriptor,
                 players[0].position,
                 1.0,
@@ -3446,7 +3446,7 @@ mod tests {
         players[0].graze_bounds_max = Float3::new(100.0, 200.0, 5.0);
         let mut stationary = default_descriptor();
         stationary.position = Float3::new(0.0, 100.0, 0.0);
-        let slot = controller.spawn_bullet_pattern_primary(
+        let slot = controller.fire_pattern(
             &stationary,
             players[0].position,
             1.0,
@@ -3467,7 +3467,7 @@ mod tests {
         controller.reset();
         players[0].collision_query.clear();
         let _ = players[0].create_circle_type1(Float3::new(0.0, 100.0, 0.0), 10.0, 0.0, 10, 0);
-        let slot = controller.spawn_bullet_pattern_primary(
+        let slot = controller.fire_pattern(
             &stationary,
             players[0].position,
             1.0,
@@ -3487,7 +3487,7 @@ mod tests {
         controller.reset();
         let mut immune = stationary.clone();
         immune.transform_flags = BULLET_TRANSFORM_CANCEL_IMMUNE;
-        let slot = controller.spawn_bullet_pattern_primary(
+        let slot = controller.fire_pattern(
             &immune,
             players[0].position,
             1.0,
@@ -3531,7 +3531,7 @@ mod tests {
         laser_desc.laser_hitbox_start_time = 1;
         laser_desc.laser_hitbox_end_delay = 1;
         laser_desc.aim_mode = 1;
-        let slot = controller.spawn_laser_pattern(&laser_desc, player_position, &mut anm, &mut rng);
+        let slot = controller.spawn_laser(&laser_desc, player_position, &mut anm, &mut rng);
         assert_eq!(slot, 0);
         {
             let laser = &controller.lasers[0];
@@ -3550,7 +3550,7 @@ mod tests {
 
         let mut aimed = laser_desc.clone();
         aimed.aim_mode = 0;
-        let aimed_slot = controller.spawn_laser_pattern(&aimed, player_position, &mut anm, &mut rng);
+        let aimed_slot = controller.spawn_laser(&aimed, player_position, &mut anm, &mut rng);
         assert_eq!(aimed_slot, 1);
         assert_angle_close(controller.lasers[1].angle, 0.5 + PI / 2.0);
         controller.lasers[1].in_use = 0;
@@ -3561,7 +3561,7 @@ mod tests {
         restored_desc.position = laser_desc.position;
         restored_desc.aim_mode = 1;
         controller.lasers[0].in_use = 0;
-        let _ = controller.spawn_laser_pattern(&restored_desc, player_position, &mut anm, &mut rng);
+        let _ = controller.spawn_laser(&restored_desc, player_position, &mut anm, &mut rng);
         assert_eq!(controller.lasers[0].width, 20.0);
 
         players[0].collision_query.clear();
@@ -3657,7 +3657,7 @@ mod tests {
         fade.speed1 = 0.0;
         fade.laser_end_offset = 5.0;
         fade.laser_start_length = 10.0;
-        let _ = controller.spawn_laser_pattern(&fade, player_position, &mut anm, &mut rng);
+        let _ = controller.spawn_laser(&fade, player_position, &mut anm, &mut rng);
         assert_eq!(controller.lasers[0].flags & 1, 1);
         assert_eq!(
             update_controller(&mut controller, &mut gm, &mut players, &mut rng, &inputs, &mut anm),
@@ -3689,7 +3689,7 @@ mod tests {
 
         let mut bullet_desc = default_descriptor();
         bullet_desc.position = Float3::new(10.0, 20.0, 0.0);
-        let slot = controller.spawn_bullet_pattern_primary(
+        let slot = controller.fire_pattern(
             &bullet_desc,
             players[0].position,
             1.0,
@@ -3719,7 +3719,7 @@ mod tests {
         laser_desc.laser_despawn_duration = 100;
         laser_desc.aim_mode = 1;
         let laser_slot =
-            controller.spawn_laser_pattern(&laser_desc, players[0].position, &mut anm, &mut rng);
+            controller.spawn_laser(&laser_desc, players[0].position, &mut anm, &mut rng);
         assert_eq!(laser_slot, 0);
 
         let mut rec = Recorder::new();

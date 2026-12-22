@@ -1526,7 +1526,7 @@ impl Gameplay {
                 EclBulletEvent::SpawnBulletPattern { descriptor }
                 | EclBulletEvent::SpawnBulletPatternPrimary { descriptor } => {
                     let etama = &mut self.etamas[side];
-                    etama.spawn_bullet_pattern_primary(
+                    etama.fire_pattern(
                         &descriptor,
                         player_position,
                         speed,
@@ -1536,11 +1536,11 @@ impl Gameplay {
                 }
                 EclBulletEvent::SpawnLaserPattern { descriptor, .. } => {
                     let etama = &mut self.etamas[side];
-                    etama.spawn_laser_pattern(&descriptor, player_position, &mut self.anm, rng);
+                    etama.spawn_laser(&descriptor, player_position, &mut self.anm, rng);
                 }
                 EclBulletEvent::ClearBulletsForTransition => {
                     if let Some(etama) = self.etamas.get_mut(side) {
-                        etama.clear_bullets_for_transition();
+                        etama.clear_all_to_items();
                     }
                 }
                 EclBulletEvent::SetManagerProtocolValue(value) => {
@@ -2239,7 +2239,7 @@ impl Gameplay {
             let player_position = self.players[side].position;
             let etama = &mut self.etamas[side];
             if primary {
-                etama.spawn_bullet_pattern_primary(
+                etama.fire_pattern(
                     &descriptor,
                     player_position,
                     speed,
@@ -2247,7 +2247,7 @@ impl Gameplay {
                     rng,
                 );
             } else {
-                etama.spawn_bullet_pattern_secondary(
+                etama.fire_pattern2(
                     &descriptor,
                     player_position,
                     speed,

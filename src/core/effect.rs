@@ -1610,7 +1610,7 @@ fn update_type1_type2(
         let player_pos = player_position(context.players, opponent_side);
         let frame_multiplier = context.frame_inputs.framerate_multiplier;
         if let Some(etama) = context.etamas.get_mut(opponent_side) {
-            etama.spawn_bullet_pattern_primary(
+            etama.fire_pattern(
                 &descriptor,
                 player_pos,
                 frame_multiplier,
