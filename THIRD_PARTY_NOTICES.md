@@ -43,3 +43,9 @@ here under GPL-3.0-only, compatible with this repository.
 All Rust dependencies are listed in `Cargo.toml` / `Cargo.lock` and are
 distributed under their respective MIT / Apache-2.0 / BSD / Unicode / Zlib
 licenses. The crate links no C/C++ libraries.
+
+`vendor/winit` is a vendored copy of `winit` 0.30.13 (Apache-2.0, license
+included) with a local Wayland patch in
+`src/platform_impl/linux/wayland/window/state.rs` so `request_inner_size`
+works for non-resizable floating windows that COSMIC reports with tiled states
+(rust-windowing/winit#4847, pop-os/cosmic-comp#3029).
