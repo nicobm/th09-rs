@@ -484,7 +484,7 @@ impl EffectManager {
     }
 
     /// `EffectManager::ResetPool`.
-    pub fn reset_pool(&mut self) {
+    pub fn reset(&mut self) {
         let len = self.effects.len();
         self.effects = (0..len).map(|_| Effect::default()).collect();
         self.draw_heads = [None; EFFECT_DRAW_GROUP_COUNT];
@@ -492,13 +492,13 @@ impl EffectManager {
     }
 
     /// `EffectManager::ReleasePool`.
-    pub fn release_pool(&mut self) -> i32 {
+    pub fn free_effects(&mut self) -> i32 {
         self.effects.clear();
         0
     }
 
     pub fn release(&mut self) {
-        let _ = self.release_pool();
+        let _ = self.free_effects();
     }
 
     pub fn fixed_slot_index(&self, slot: i32) -> Option<usize> {
@@ -2671,12 +2671,12 @@ mod tests {
         manager.next_effect_index = 3;
         manager.active_count = 5;
         manager.scale_x = 2.0;
-        manager.reset_pool();
+        manager.reset();
         assert_eq!(manager.effects.len(), 7);
         assert!(manager.effects.iter().all(|effect| effect.active == 0));
         assert_eq!(manager.draw_heads, [None; 3]);
         assert_eq!(manager.draw_tails, [None; 3]);
-        assert_eq!(manager.release_pool(), 0);
+        assert_eq!(manager.free_effects(), 0);
         assert!(manager.effects.is_empty());
         manager.clear();
         assert_eq!(manager.primary_count, 0);
@@ -2754,7 +2754,7 @@ mod tests {
         assert_eq!(reused, 2);
         assert_eq!(manager.next_effect_index, 3);
 
-        manager.reset_pool();
+        manager.reset();
         let fixed = {
             let mut context = EffectSpawnContext {
                 game_manager: &gm,
@@ -2778,7 +2778,7 @@ mod tests {
         assert_eq!(manager.fixed_slot_index(3), None);
         assert_eq!(manager.fixed_slot_effect(3), None);
 
-        manager.reset_pool();
+        manager.reset();
         let with_velocity = spawn_velocity(
             &mut manager,
             19,
@@ -3037,7 +3037,7 @@ mod tests {
         assert!((0.8..=3.2).contains(&bullet.speed));
         assert!(bullet.color == 5 || bullet.color == 3);
 
-        manager.reset_pool();
+        manager.reset();
         manager.clear_events();
         let trail_slot = spawn_velocity(
             &mut manager,
@@ -3100,7 +3100,7 @@ mod tests {
         assert_eq!(*effect_category_06_08, 2);
         assert_eq!(*acceleration_delta, 0.25);
 
-        manager.reset_pool();
+        manager.reset();
         manager.clear_events();
         let trail_slot = spawn_velocity(
             &mut manager,
@@ -3193,7 +3193,7 @@ mod tests {
             Float3::new(70.0, 80.0, 0.0)
         );
 
-        manager.reset_pool();
+        manager.reset();
         manager.clear_events();
         let fan_slot = spawn_plain(&mut manager, 10, Float3::new(5.0, 6.0, 0.0), 1, 0, &gm, &players, &mut rng, &mut anm);
         manager.effects[fan_slot].draw_flag = 1;
@@ -3216,7 +3216,7 @@ mod tests {
         assert_eq!(vertices[0].diffuse, 0x4060_0040);
         assert_eq!(vertices[1].diffuse, 0x7060_0040);
 
-        manager.reset_pool();
+        manager.reset();
         manager.clear_events();
         let strip27 = spawn_plain(&mut manager, 27, Float3::new(10.0, 20.0, 0.0), 1, 0, &gm, &players, &mut rng, &mut anm);
         manager.effects[strip27].draw_flag = 1;
@@ -3238,7 +3238,7 @@ mod tests {
         assert_eq!(vertices[0].pos.y, 0.0);
         assert_eq!(vertices[4].diffuse, 0x7060_0040);
 
-        manager.reset_pool();
+        manager.reset();
         manager.clear_events();
         let strip36 = spawn_plain(&mut manager, 36, Float3::new(10.0, 20.0, 0.0), 1, 0, &gm, &players, &mut rng, &mut anm);
         manager.effects[strip36].draw_flag = 1;
@@ -3252,7 +3252,7 @@ mod tests {
         assert_close(vertices[0].pos.y, 11.0);
         assert_close(vertices[0].pos.x, -144.0 - gm.coordinate_offset_x);
 
-        manager.reset_pool();
+        manager.reset();
         manager.clear_events();
         let type29 = spawn_plain(&mut manager, 29, Float3::new(0.0, 0.0, 0.0), 1, 0, &gm, &players, &mut rng, &mut anm);
         manager.effects[type29].draw_flag = 1;
@@ -3272,7 +3272,7 @@ mod tests {
             .collect();
         assert_eq!(fans, vec![(0, 33), (33, 17), (50, 17), (67, 17), (84, 17), (101, 17), (118, 17)]);
 
-        manager.reset_pool();
+        manager.reset();
         manager.clear_events();
         let type37 = spawn_plain(&mut manager, 37, Float3::new(10.0, 20.0, 0.0), 1, 0, &gm, &players, &mut rng, &mut anm);
         manager.effects[type37].draw_flag = 1;
@@ -3364,7 +3364,7 @@ mod tests {
         assert_eq!(vertices[1].rhw, 1.0);
         assert_eq!(vertices[0].diffuse, u32::MAX);
 
-        manager.reset_pool();
+        manager.reset();
         manager.clear_events();
         let type16 = spawn_velocity(
             &mut manager,
@@ -3402,7 +3402,7 @@ mod tests {
         };
         assert_close(vertices[0].pos.y, player0_y - 432.0);
 
-        manager.reset_pool();
+        manager.reset();
         manager.clear_events();
         let type34 = spawn_velocity(
             &mut manager,
@@ -3515,7 +3515,7 @@ mod tests {
             })
         );
 
-        manager.reset_pool();
+        manager.reset();
         manager.clear_events();
         let type30 = spawn_plain(&mut manager, 30, Float3::default(), 1, 0, &gm, &players_ref, &mut rng, &mut anm);
         assert_eq!(
@@ -3527,7 +3527,7 @@ mod tests {
         assert_close(effect.aperture_or_scale, 0.031_415_93);
         manager.on_draw(&gm, PlayerRenderOrigin::default(), &anm, &mut rec);
 
-        manager.reset_pool();
+        manager.reset();
         manager.clear_events();
         let type25 = spawn_plain(&mut manager, 25, Float3::default(), 1, 0, &gm, &players_ref, &mut rng, &mut anm);
         assert_eq!(
@@ -3547,7 +3547,7 @@ mod tests {
             })
         );
 
-        manager.reset_pool();
+        manager.reset();
         manager.clear_events();
         let type26 = spawn_plain(&mut manager, 26, Float3::default(), 1, 0, &gm, &players_ref, &mut rng, &mut anm);
         assert_eq!(
@@ -3565,7 +3565,7 @@ mod tests {
             })
         );
 
-        manager.reset_pool();
+        manager.reset();
         manager.clear_events();
         let type28 = spawn_plain(&mut manager, 28, Float3::default(), 1, 0, &gm, &players_ref, &mut rng, &mut anm);
         assert_eq!(
@@ -3576,7 +3576,7 @@ mod tests {
         assert_eq!(manager.effects[type28].angle, 0.0);
         manager.on_draw(&gm, PlayerRenderOrigin::default(), &anm, &mut rec);
 
-        manager.reset_pool();
+        manager.reset();
         manager.clear_events();
         let type31 = spawn_plain(&mut manager, 31, Float3::default(), 1, 0, &gm, &players_ref, &mut rng, &mut anm);
         players[0].movement.velocity.x = -1.0;
@@ -3605,7 +3605,7 @@ mod tests {
         assert_close(vertices[11].pos.x, vertices[1].pos.x);
         assert_close(vertices[11].pos.y, vertices[1].pos.y);
 
-        manager.reset_pool();
+        manager.reset();
         manager.clear_events();
         let type32 = spawn_plain(&mut manager, 32, Float3::default(), 1, 0, &gm, &players_ref, &mut rng, &mut anm);
         assert_eq!(
@@ -3634,7 +3634,7 @@ mod tests {
         manager.on_draw(&gm, PlayerRenderOrigin::default(), &anm, &mut rec);
         assert!(manager.events.is_empty());
 
-        manager.reset_pool();
+        manager.reset();
         manager.clear_events();
         let type35 = spawn_plain(&mut manager, 35, Float3::default(), 1, 0, &gm, &players_ref, &mut rng, &mut anm);
         assert_eq!(manager.effects[type35].update_callback, Some(EffectUpdateCallback::Type35));

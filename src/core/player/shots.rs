@@ -194,7 +194,7 @@ impl PlayerState {
                 if value != i32::from(entry.fire_interval) {
                     return false;
                 }
-                let mut angle = self.angle_from_player_to_point(Float3::new(
+                let mut angle = self.angle_from_player(Float3::new(
                     self.tracking.tracked_x,
                     self.tracking.tracked_y,
                     0.0,
@@ -420,7 +420,7 @@ impl PlayerState {
     }
 
     /// `Player::UpdateShots`.
-    pub fn update_shots(
+    pub fn update_bullets(
         &mut self,
         game_manager: &GameManager,
         framerate_multiplier: f32,

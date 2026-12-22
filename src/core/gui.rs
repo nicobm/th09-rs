@@ -1371,7 +1371,7 @@ mod tests {
         let mut anm = SpriteEngine::new();
         let mut rng = Rng::new(6);
         for player in &mut players {
-            player.initialize_added_state(&mut gm, &mut rng);
+            player.reset(&mut gm, &mut rng);
         }
         players[0].owner_state.max_value = 100;
         let input = ReplayInputState::default();

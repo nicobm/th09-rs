@@ -1544,7 +1544,7 @@ impl BulletManager {
                 let cancel_immune = bullet.transform_flags & BULLET_TRANSFORM_CANCEL_IMMUNE != 0;
                 let mut run_bullet_collision = true;
                 if bullet.is_grazed == 0 {
-                    let result = check_graze_collision(
+                    let result = check_graze(
                         side_index,
                         position,
                         size,
@@ -1570,7 +1570,7 @@ impl BulletManager {
                     }
                 }
                 if run_bullet_collision {
-                    let result = check_bullet_collision(
+                    let result = check_hit_areas(
                         side_index,
                         position,
                         size,
@@ -2138,7 +2138,7 @@ fn update_bullet_vertical_wrap(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn check_graze_collision(
+fn check_graze(
     side_index: usize,
     position: Float3,
     size: Float3,
@@ -2157,7 +2157,7 @@ fn check_graze_collision(
         .get(side_index)
         .copied()
         .unwrap_or_default();
-    player.check_graze_collision(
+    player.check_graze(
         position,
         size,
         Some(info),
@@ -2168,7 +2168,7 @@ fn check_graze_collision(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn check_bullet_collision(
+fn check_hit_areas(
     side_index: usize,
     position: Float3,
     size: Float3,
@@ -2187,7 +2187,7 @@ fn check_bullet_collision(
         .get(side_index)
         .copied()
         .unwrap_or_default();
-    player.check_bullet_collision(position, size, Some(info), game_manager, rng, &inputs)
+    player.check_hit_areas(position, size, Some(info), game_manager, rng, &inputs)
 }
 
 fn draw_single_bullet(

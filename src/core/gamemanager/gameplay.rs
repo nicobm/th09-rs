@@ -318,7 +318,7 @@ impl Gameplay {
                 .clamp(0, 15);
             let mut player = PlayerState::new(side, 0, selector);
             player.owner_state.reward_callback = character as u32;
-            player.initialize_added(sht, &mut selection, rng);
+            player.added_callback(sht, &mut selection, rng);
             let slot = PLAYER_ANM_SLOTS[side];
             if anm.has_anm(slot) {
                 let _ = anm.set_and_execute_script_idx(
@@ -381,9 +381,9 @@ impl Gameplay {
             EnemyManager::new(0),
             EnemyManager::new(1),
         ];
-        enemies[0].setup_schedule(&enemy_ecl[0], rng, side0_character);
+        enemies[0].added_callback(&enemy_ecl[0], rng, side0_character);
         enemies[1].enemy_subroutine_schedule = enemies[0].enemy_subroutine_schedule;
-        enemies[1].setup_schedule(&enemy_ecl[1], rng, side1_character);
+        enemies[1].added_callback(&enemy_ecl[1], rng, side1_character);
 
         let mut card_attacks = [SpellCard::new(0), SpellCard::new(1)];
         for attack in &mut card_attacks {
@@ -474,13 +474,13 @@ impl Gameplay {
         for side in 0..2 {
             self.gm.sides[side].flags &= !1;
             if let Some(player) = self.players.get_mut(side) {
-                player.initialize_added_state(&mut self.gm, rng);
+                player.reset(&mut self.gm, rng);
             }
             if let Some(etama) = self.etamas.get_mut(side) {
                 etama.reset();
             }
             if let Some(effects) = self.effects.get_mut(side) {
-                effects.reset_pool();
+                effects.reset();
             }
             if let Some(enemies) = self.enemies.get_mut(side) {
                 enemies.reset_for_gameplay_cleanup();
@@ -492,7 +492,7 @@ impl Gameplay {
                 front.reset_transition_state();
             }
         }
-        self.shared_effects.reset_pool();
+        self.shared_effects.reset();
         self.gm.cleanup_rank_state();
     }
 
@@ -2362,7 +2362,7 @@ impl Gameplay {
                     let position = enemy.runtime.world_position;
                     let hitbox = enemy.runtime.hitbox_dimensions;
                     let mut secondary_accumulator = 0i32;
-                    let damage = player.calc_damage_to_enemy(
+                    let damage = player.calc_damage(
                         position,
                         hitbox,
                         &mut secondary_accumulator,
@@ -2532,7 +2532,7 @@ impl Gameplay {
         };
         self.push_sound(sequence_index % 2 + 2, pan);
         if let Some(player) = self.players.get_mut(side) {
-            player.add_respawn_resource(add_resource);
+            player.add_unknown30388(add_resource);
         }
         if effect_variant >= 0 {
             self.spawn_enemy_effect(
@@ -3307,7 +3307,7 @@ mod tests {
         for side in 0..2 {
             let mut player = PlayerState::new(side, 0, 0);
             player.owner_state.reward_callback = side as u32;
-            player.initialize_added(empty_sht(), &mut gm, &mut rng);
+            player.added_callback(empty_sht(), &mut gm, &mut rng);
             player.position = Float3::new(0.0, 384.0, 0.49);
             player.previous_position = player.position;
             player.set_update_state(3);
@@ -3693,7 +3693,7 @@ mod tests {
             let mut rng = Rng::new(7);
             let sht = firing_sht();
             let mut player = PlayerState::new(0, 0, 0);
-            player.initialize_added(sht, &mut gm, &mut rng);
+            player.added_callback(sht, &mut gm, &mut rng);
             player.position = Float3::new(0.0, 384.0, 0.49);
             player.set_update_state(0);
             player.timer303b0.set_current(0);

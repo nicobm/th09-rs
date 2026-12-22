@@ -91,7 +91,7 @@ pub(crate) fn directional_cone_focus_area(
     let delta = player.position - other;
     let radius = source.radius;
     if delta.x * delta.x + delta.y * delta.y < radius * radius {
-        let mut angle = player.angle_from_player_to_point(other) - source.angle;
+        let mut angle = player.angle_from_player(other) - source.angle;
         if angle.abs() > PI {
             if angle > 0.0 {
                 angle -= TWO_PI;

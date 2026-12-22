@@ -327,7 +327,7 @@ impl PlayerState {
             let tail_kind = self.tail_states[tail_index].kind;
             if self.calc_item_collection_collision(tail_position, collection_size) {
                 match tail_kind {
-                    TAIL_RESPAWN_RESOURCE => self.add_respawn_resource(400.0),
+                    TAIL_RESPAWN_RESOURCE => self.add_unknown30388(400.0),
                     TAIL_OPPONENT_BURST => {
                         let count = game_manager.rank_level
                             + 2 * game_manager.difficulty

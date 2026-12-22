@@ -459,7 +459,7 @@ impl PlayerState {
     }
 
     /// `Player::CalcLaserHitbox`.
-    pub fn calc_laser_hitbox(
+    pub fn check_laser_hit(
         &self,
         position: Float3,
         half_size: Float3,
@@ -524,7 +524,7 @@ impl PlayerState {
                 if record.angle == 0.0 {
                     self.calc_item_box_collision(record.position, record.half_size)
                 } else {
-                    self.calc_laser_hitbox(
+                    self.check_laser_hit(
                         record.position,
                         record.half_size,
                         record.origin,
@@ -564,7 +564,7 @@ impl PlayerState {
                 if record.angle == 0.0 {
                     self.calc_item_box_collision(record.position, record.half_size)
                 } else {
-                    self.calc_laser_hitbox(
+                    self.check_laser_hit(
                         record.position,
                         record.half_size,
                         record.origin,
@@ -589,7 +589,7 @@ impl PlayerState {
     }
 
     /// `Player::CalcDamageToEnemy` (shot and timed collision-region damage).
-    pub fn calc_damage_to_enemy(
+    pub fn calc_damage(
         &mut self,
         position: Float3,
         hitbox: Float3,
@@ -741,7 +741,7 @@ impl PlayerState {
     }
 
     /// `PlayerForwardAngleView::AngleFromPlayerToPoint`.
-    pub fn angle_from_player_to_point(&self, point: Float3) -> f32 {
+    pub fn angle_from_player(&self, point: Float3) -> f32 {
         let y_delta = point.y - self.position.y;
         let x_delta = point.x - self.position.x;
         if y_delta == 0.0 && x_delta == 0.0 {
@@ -750,7 +750,7 @@ impl PlayerState {
         crate::core::unsorted::fmath::atan2_f(y_delta, x_delta)
     }
 
-    pub fn angle_to_point(&self, point: Float3) -> f32 {
+    pub fn angle_to_player(&self, point: Float3) -> f32 {
         let x_delta = self.position.x - point.x;
         let y_delta = self.position.y - point.y;
         if y_delta == 0.0 && x_delta == 0.0 {

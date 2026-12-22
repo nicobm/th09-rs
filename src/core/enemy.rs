@@ -155,8 +155,8 @@ impl Enemy {
     }
 
     /// `Enemy::ClampPositionToMovementBounds`.
-    pub fn clamp_position_to_movement_bounds(&mut self) {
-        self.runtime.clamp_position_to_movement_bounds();
+    pub fn clamp_pos(&mut self) {
+        self.runtime.clamp_pos();
     }
 
     /// `Enemy::IntegrateMotion`.
@@ -236,7 +236,7 @@ impl EnemyManager {
 
     /// `EnemyManager::AddedCallback` schedule-table generation and initial
     /// timeline selection from the loaded ECL file's timeline table.
-    pub fn setup_schedule(
+    pub fn added_callback(
         &mut self,
         program: &EclFile,
         rng: &mut Rng,
@@ -452,9 +452,9 @@ impl EnemyManager {
                             continue;
                         }
                         if enemy.runtime.primary_flags & (1 << 26) == 0 {
-                            enemy.runtime.clamp_position_to_movement_bounds();
+                            enemy.runtime.clamp_pos();
                             enemy.runtime.integrate_motion(timing.framerate_multiplier);
-                            enemy.runtime.clamp_position_to_movement_bounds();
+                            enemy.runtime.clamp_pos();
                             enemy.runtime.update_world_position();
                         } else {
                             enemy.runtime.update_world_position();
@@ -1117,7 +1117,7 @@ mod tests {
         enemy.runtime.movement_upper_bounds.x = 10.0;
         enemy.runtime.movement_upper_bounds.y = 20.0;
         enemy.runtime.position = Float3::new(-5.0, 30.0, 5.0);
-        enemy.clamp_position_to_movement_bounds();
+        enemy.clamp_pos();
         assert_eq!(enemy.runtime.position, Float3::new(0.0, 20.0, 5.0));
         enemy.runtime.position_offset = Float3::new(1.0, 2.0, 3.0);
         enemy.update_world_position();
@@ -1229,7 +1229,7 @@ mod tests {
             let high = (expected_rng.u32_mod(2) as u8) << 7;
             *entry = base | high;
         }
-        manager.setup_schedule(&program, &mut rng, 5);
+        manager.added_callback(&program, &mut rng, 5);
         assert_eq!(manager.enemy_subroutine_schedule, expected_entries);
         assert_eq!(manager.schedule_index, 1);
         let entry = manager.enemy_subroutine_schedule[0];
@@ -1245,7 +1245,7 @@ mod tests {
 
         let mut manager2 = EnemyManager::new(0);
         let mut rng2 = Rng::new(9);
-        manager2.setup_schedule(&program, &mut rng2, 0);
+        manager2.added_callback(&program, &mut rng2, 0);
         assert_eq!(manager2.special_attack_threshold, 160);
     }
 
@@ -1284,7 +1284,7 @@ mod tests {
         let mut manager = EnemyManager::new(0);
         let (mut gm, mut rng, timing) = defaults();
         let mut setup_rng = Rng::new(3);
-        manager.setup_schedule(&program, &mut setup_rng, 0);
+        manager.added_callback(&program, &mut setup_rng, 0);
         manager.schedule_runtime.delay_timer0c.set_current(0);
         manager.update_schedule(&mut program, &mut gm, &mut rng, timing);
         assert_eq!(manager.enemies[0].runtime.position, Float3::new(-64.0, -16.0, 0.0));

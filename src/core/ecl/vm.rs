@@ -660,7 +660,7 @@ fn set_movement_easing(runtime: &mut EclRuntime, easing: i32) {
         | (((easing as u32) & 7) << 11);
 }
 
-fn clamp_position_to_movement_bounds(runtime: &mut EclRuntime) {
+fn clamp_pos(runtime: &mut EclRuntime) {
     if runtime.primary_flags & PRIMARY_CLAMP_POSITION == 0 {
         return;
     }
@@ -936,7 +936,7 @@ fn execute_movement_opcode(
             runtime.position.x = x;
             runtime.position.y = y;
             runtime.position.z = 0.0;
-            clamp_position_to_movement_bounds(runtime);
+            clamp_pos(runtime);
         }
         64 => configure_relative_motion(runtime, program, ins, rng, game_manager),
         65 => {
@@ -2184,7 +2184,7 @@ fn execute_state_late_opcode(
 
 impl EclRuntime {
     /// `Enemy::ClampPositionToMovementBounds`.
-    pub fn clamp_position_to_movement_bounds(&mut self) {
+    pub fn clamp_pos(&mut self) {
         if self.primary_flags & PRIMARY_CLAMP_POSITION == 0 {
             return;
         }

@@ -147,7 +147,7 @@ impl PlayerState {
         } else {
             130.0 - self.header.state84 as f32 * 10.0
         };
-        self.add_respawn_resource(respawn_value);
+        self.add_unknown30388(respawn_value);
         self.set_update_state(3);
         self.timer303c8.set_current(60);
         self.create_circle_type1(self.position, 16.0, 20.0, 8, 0);
@@ -156,7 +156,7 @@ impl PlayerState {
     }
 
     /// `Player::EnterDeathState`.
-    pub fn enter_death_state(
+    pub fn die(
         &mut self,
         game_manager: &mut GameManager,
         rng: &mut Rng,
@@ -345,14 +345,14 @@ impl PlayerState {
             && self.state_timer.current <= 0
             && self.find_collision_at_player().is_some()
         {
-            self.enter_death_state(game_manager, rng, inputs);
+            self.die(game_manager, rng, inputs);
             return true;
         }
         false
     }
 
     /// `Player::CheckBulletCollision`.
-    pub fn check_bullet_collision(
+    pub fn check_hit_areas(
         &mut self,
         position: Float3,
         _collision_size: Float3,
@@ -432,7 +432,7 @@ impl PlayerState {
                         extra_attribute: bullet.extra_attribute,
                     }),
                 });
-                self.add_respawn_resource(0.2);
+                self.add_unknown30388(0.2);
                 self.events.push(PlayerEvent::PlaySound {
                     id: SOUND_BULLET_ERASE,
                     pan: self.side_pan(),
@@ -466,7 +466,7 @@ impl PlayerState {
     }
 
     /// `Player::CheckGrazeCollision`.
-    pub fn check_graze_collision(
+    pub fn check_graze(
         &mut self,
         position: Float3,
         collision_size: Float3,
@@ -475,7 +475,7 @@ impl PlayerState {
         rng: &mut Rng,
         inputs: &PlayerFrameInputs,
     ) -> i32 {
-        if self.check_bullet_collision(position, collision_size, bullet, game_manager, rng, inputs) != 0 {
+        if self.check_hit_areas(position, collision_size, bullet, game_manager, rng, inputs) != 0 {
             return 2;
         }
         let incoming_min_x = position.x - collision_size.x * 0.5 - 60.0;
@@ -540,7 +540,7 @@ impl PlayerState {
         }
         let state = self.get_update_state();
         if state != 2 && state != 4 && state != 1 {
-            self.update_movement_and_options(
+            self.handle_input(
                 input,
                 config,
                 game_manager,
@@ -551,7 +551,7 @@ impl PlayerState {
             target: PlayerVmTarget::Main,
             side: self.side_index,
         });
-        self.update_shots(
+        self.update_bullets(
             game_manager,
             inputs.framerate_multiplier,
             inputs.volatile_flags,

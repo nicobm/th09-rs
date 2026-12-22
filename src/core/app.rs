@@ -841,7 +841,7 @@ impl App {
     }
 
     /// `App::UpdatePlayTime`.
-    pub fn update_play_time(&mut self, host: &mut dyn SupervisorHost, stats: &mut PlayStatsRecord) {
+    pub fn add_play_time(&mut self, host: &mut dyn SupervisorHost, stats: &mut PlayStatsRecord) {
         let play_time = host.now_ms();
         if play_time < self.total_play_time {
             self.total_play_time = play_time;
@@ -852,7 +852,7 @@ impl App {
     }
 
     /// `App::UpdateGameTime`.
-    pub fn update_game_time(&mut self, host: &mut dyn SupervisorHost, stats: &mut PlayStatsRecord) {
+    pub fn add_total_play_time(&mut self, host: &mut dyn SupervisorHost, stats: &mut PlayStatsRecord) {
         let game_time = host.now_ms();
         if game_time < self.system_time {
             self.system_time = 0;
@@ -938,7 +938,7 @@ pub fn check_version_data(
 }
 
 impl App {
-    pub fn check_version(&self, version: &str, exe_size: i32, exe_checksum: i32) -> i32 {
+    pub fn check_version_file(&self, version: &str, exe_size: i32, exe_checksum: i32) -> i32 {
         check_version_data(
             self.version_data.as_deref(),
             version,
@@ -1181,7 +1181,7 @@ pub fn supervisor_initialize_d3d(
 }
 
 impl App {
-    pub fn play_music(
+    pub fn play_music_by_id(
         &mut self,
         track_id: i32,
         host: &mut dyn SupervisorHost,
@@ -1218,7 +1218,7 @@ impl App {
         0
     }
 
-    pub fn play_audio(
+    pub fn play_music(
         &mut self,
         path: &str,
         bgm_unlock_index: i32,
@@ -1255,7 +1255,7 @@ impl App {
         0
     }
 
-    pub fn load_music(&mut self, track_id: i32, host: &mut dyn SupervisorHost) -> i32 {
+    pub fn load_bgm(&mut self, track_id: i32, host: &mut dyn SupervisorHost) -> i32 {
         let Some(index) = MUSIC_TRACKS.iter().position(|(id, ..)| *id == track_id) else {
             return 1;
         };
@@ -1275,7 +1275,7 @@ impl App {
         1
     }
 
-    pub fn start_loaded_music(&mut self, host: &mut dyn SupervisorHost) -> i32 {
+    pub fn play_bgm(&mut self, host: &mut dyn SupervisorHost) -> i32 {
         if self.config.music_mode == 2 {
             if self.midi_output_present {
                 host.midi_play();
@@ -1287,7 +1287,7 @@ impl App {
         0
     }
 
-    pub fn release_music(&mut self, track_id: i32, host: &mut dyn SupervisorHost) -> i32 {
+    pub fn unload_bgm(&mut self, track_id: i32, host: &mut dyn SupervisorHost) -> i32 {
         let Some(index) = MUSIC_TRACKS.iter().position(|(id, ..)| *id == track_id) else {
             return 1;
         };
@@ -1305,7 +1305,7 @@ impl App {
         0
     }
 
-    pub fn stop_audio(&mut self, host: &mut dyn SupervisorHost) -> i32 {
+    pub fn stop_music(&mut self, host: &mut dyn SupervisorHost) -> i32 {
         if self.config.music_mode == 2 {
             if self.midi_output_present {
                 host.midi_stop();
@@ -1351,7 +1351,7 @@ impl App {
 impl App {
     /// `App::SetupLoadingVms`: initialize and position the three
     /// loading ANM VMs once.
-    pub fn setup_loading_vms(
+    pub fn start_loading_sprites(
         &mut self,
         position: Float3,
         host: &mut dyn SupervisorHost,
@@ -1367,7 +1367,7 @@ impl App {
     }
 
     /// `SupervisorSetupLayout::SetupLoadingVmsAndInitCapture`.
-    pub fn setup_loading_vms_and_init_capture(
+    pub fn start_loading_sprites_over_screen(
         &mut self,
         position: Float3,
         host: &mut dyn SupervisorHost,
@@ -1383,7 +1383,7 @@ impl App {
     }
 
     /// `App::HideLoadingVms`.
-    pub fn hide_loading_vms(&mut self, host: &mut dyn SupervisorHost) {
+    pub fn stop_loading_sprites(&mut self, host: &mut dyn SupervisorHost) {
         if self.loading_vms_have_been_setup == 1 {
             for vm in &mut self.loading_vms {
                 vm.set_interrupt(1);
@@ -1397,7 +1397,7 @@ impl App {
     }
 
     /// `FinishLoading`.
-    pub fn finish_loading(&mut self, host: &mut dyn SupervisorHost) {
+    pub fn finish_loading_sprites(&mut self, host: &mut dyn SupervisorHost) {
         if self.loading_vms_have_been_setup == 1 {
             for vm in &mut self.loading_vms {
                 vm.set_interrupt(2);
@@ -1411,7 +1411,7 @@ impl App {
     }
 
     /// `SupervisorStartEffectView::StartEffect`.
-    pub fn start_effect(&mut self, index: i32, host: &mut dyn SupervisorHost) {
+    pub fn start_loading_screen_effect(&mut self, index: i32, host: &mut dyn SupervisorHost) {
         if !self.screen_effect_active {
             let kind = index + 5;
             self.screen_effect_kind = kind;
@@ -1421,7 +1421,7 @@ impl App {
     }
 
     /// `SupervisorDrawLoading`: advance and draw the three loading VMs.
-    pub fn draw_loading(&mut self, host: &mut dyn SupervisorHost) -> i32 {
+    pub fn on_draw_loading(&mut self, host: &mut dyn SupervisorHost) -> i32 {
         for (index, vm) in self.loading_vms.iter_mut().enumerate() {
             vm.pos += vm.pos2;
             host.draw_loading_vm(index, vm);
@@ -1437,7 +1437,7 @@ impl App {
     }
 
     /// `SupervisorDrawMain`: loading text fade and surface 8 backbuffer copy.
-    pub fn draw_main(&mut self, host: &mut dyn SupervisorHost) -> i32 {
+    pub fn on_draw(&mut self, host: &mut dyn SupervisorHost) -> i32 {
         host.anm_reset_draw_state();
         if self.loading_vms_have_been_setup >= 2 {
             self.loading_vms_have_been_setup = self.loading_vms_have_been_setup.wrapping_add(1);
@@ -1915,7 +1915,7 @@ impl App {
         }
         host.setup_vertex_buffer();
         host.create_text_buffer();
-        self.setup_loading_vms(Float3::new(500.0, 440.0, 0.0), host);
+        self.start_loading_sprites(Float3::new(500.0, 440.0, 0.0), host);
         self.startup_thread_state = 1;
         let _ = self.thread_start(host);
         0
@@ -2127,7 +2127,7 @@ impl App {
         self.wanted_state = self.cur_state;
         self.calc_count = self.calc_count.wrapping_add(1);
         if self.calc_count % 4000 == 3999
-            && self.check_version("0150a", self.exe_size, self.exe_checksum) != 0
+            && self.check_version_file("0150a", self.exe_size, self.exe_checksum) != 0
         {
             return 4;
         }
@@ -2760,22 +2760,22 @@ mod tests {
         // time went from 0 to 3,723,456ms then back? first UpdatePlayTime.
         let mut host2 = MockHost::new();
         host2.now_values = vec![3_723_456, 3_723_456];
-        sup.update_play_time(&mut host2, &mut stats);
+        sup.add_play_time(&mut host2, &mut stats);
         assert_eq!(stats.total_ms, [1, 2, 3, 456]);
-        sup.update_play_time(&mut host2, &mut stats);
+        sup.add_play_time(&mut host2, &mut stats);
         assert_eq!(stats.total_ms, [1, 2, 3, 456]);
         sup.system_time = 0;
         let mut host3 = MockHost::new();
         host3.now_values = vec![3_600_000, 3_600_000];
-        sup.update_game_time(&mut host3, &mut stats);
+        sup.add_total_play_time(&mut host3, &mut stats);
         assert_eq!(stats.game_ms, [1, 0, 0, 0]);
-        sup.update_game_time(&mut host3, &mut stats);
+        sup.add_total_play_time(&mut host3, &mut stats);
         assert_eq!(stats.game_ms, [1, 0, 0, 0]);
         // Wrapping clock resets systemTime to 0.
         sup.system_time = 100;
         host3.now_index = 0;
         host3.now_values = vec![50, 50];
-        sup.update_game_time(&mut host3, &mut stats);
+        sup.add_total_play_time(&mut host3, &mut stats);
         assert_eq!(stats.game_ms[3], 50);
 
         // TickTimer fractional and integer branches.
@@ -2800,7 +2800,7 @@ mod tests {
         assert_eq!(check_version_data(Some(b""), "0150a", 0, 0), -1);
         assert_eq!(check_version_data(Some(b"no newline"), "0150a", 0, 0), -1);
         sup.version_data = Some(data.to_vec());
-        assert_eq!(sup.check_version("0150a", 1234, -567), 0);
+        assert_eq!(sup.check_version_file("0150a", 1234, -567), 0);
         // Empty non-NULL version buffer reaches the scan and fails.
         sup.version_data = Some(Vec::new());
         assert_eq!(check_version_data(Some(&[]), "0150a", 0, 0), -1);
@@ -2942,33 +2942,33 @@ mod tests {
         sup.midi_output_present = true;
         sup.config.music_mode = 2;
         // Track 2 resolves to path/table entry; unlock index 1 set.
-        assert_eq!(sup.play_music(2, &mut host, &mut stats), 0);
+        assert_eq!(sup.play_music_by_id(2, &mut host, &mut stats), 0);
         assert_eq!(host.midi_commands, vec!["play_track:2"]);
         assert_eq!(stats.bgm_unlocked[1], 1);
         // Replay neutral or game flag bit1 does not unlock.
         stats.bgm_unlocked[2] = 0;
         host.replay_neutral = true;
-        assert_eq!(sup.play_music(3, &mut host, &mut stats), 0);
+        assert_eq!(sup.play_music_by_id(3, &mut host, &mut stats), 0);
         assert_eq!(stats.bgm_unlocked[2], 0);
         host.replay_neutral = false;
         host.game_flags = 2;
-        assert_eq!(sup.play_music(3, &mut host, &mut stats), 0);
+        assert_eq!(sup.play_music_by_id(3, &mut host, &mut stats), 0);
         assert_eq!(stats.bgm_unlocked[2], 0);
         host.game_flags = 0;
         // Unknown track returns 1.
-        assert_eq!(sup.play_music(999, &mut host, &mut stats), 1);
+        assert_eq!(sup.play_music_by_id(999, &mut host, &mut stats), 1);
         // MIDI PlayAudio/PlayPath unlock and command.
-        assert_eq!(sup.play_audio("bgm/test.mid", 3, &mut host, &mut stats), 0);
+        assert_eq!(sup.play_music("bgm/test.mid", 3, &mut host, &mut stats), 0);
         assert_eq!(host.midi_commands.last().map(String::as_str), Some("play_path:bgm/test.mid"));
         assert_eq!(stats.bgm_unlocked[3], 1);
         // Load/Start/Release/Stop/Fade.
-        assert_eq!(sup.load_music(0, &mut host), 0);
+        assert_eq!(sup.load_bgm(0, &mut host), 0);
         assert_eq!(host.midi_commands.last().map(String::as_str), Some("load:0:th09_00.mid"));
-        assert_eq!(sup.start_loaded_music(&mut host), 0);
+        assert_eq!(sup.play_bgm(&mut host), 0);
         assert_eq!(host.midi_commands.last().map(String::as_str), Some("play"));
-        assert_eq!(sup.release_music(0, &mut host), 0);
+        assert_eq!(sup.unload_bgm(0, &mut host), 0);
         assert_eq!(host.midi_commands.last().map(String::as_str), Some("release:0"));
-        assert_eq!(sup.stop_audio(&mut host), 0);
+        assert_eq!(sup.stop_music(&mut host), 0);
         assert_eq!(host.midi_commands.last().map(String::as_str), Some("stop"));
         assert_eq!(sup.fade_out_music(1.5, &mut host), 0);
         assert_eq!(host.midi_commands.last().map(String::as_str), Some("fade:1500"));
@@ -2978,35 +2978,35 @@ mod tests {
         host.midi_commands.clear();
         host.sound_commands.clear();
         stats.bgm_unlocked = [0; 32];
-        assert_eq!(sup.play_music(4, &mut host, &mut stats), 0);
+        assert_eq!(sup.play_music_by_id(4, &mut host, &mut stats), 0);
         assert_eq!(host.sound_commands.last().cloned(), Some((2, 4, "dummy".into())));
         assert_eq!(sup.last_audio_bgm_value, 2);
         assert_eq!(stats.bgm_unlocked[3], 1);
         host.sound_commands.clear();
-        assert_eq!(sup.play_audio("th09_01.mid", 1, &mut host, &mut stats), 0);
+        assert_eq!(sup.play_music("th09_01.mid", 1, &mut host, &mut stats), 0);
         assert_eq!(
             host.sound_commands.last().cloned(),
             Some((2, -1, "th09_01.wav".into()))
         );
-        assert_eq!(sup.load_music(5, &mut host), 1);
+        assert_eq!(sup.load_bgm(5, &mut host), 1);
         assert_eq!(
             host.sound_commands.last().cloned(),
             Some((1, 5, "th07_10_b.wav".into()))
         );
-        assert_eq!(sup.load_music(999, &mut host), 1);
+        assert_eq!(sup.load_bgm(999, &mut host), 1);
         host.sound_commands.clear();
-        assert_eq!(sup.start_loaded_music(&mut host), 0);
+        assert_eq!(sup.play_bgm(&mut host), 0);
         assert_eq!(host.sound_commands.last().cloned(), Some((10, 0, "dummy".into())));
         host.sound_commands.clear();
-        assert_eq!(sup.release_music(0, &mut host), 0);
+        assert_eq!(sup.unload_bgm(0, &mut host), 0);
         assert_eq!(host.sound_commands.last().cloned(), Some((9, 0, "dummy".into())));
         host.sound_commands.clear();
         sup.config.options &= !(1 << 4);
-        assert_eq!(sup.stop_audio(&mut host), 0);
+        assert_eq!(sup.stop_music(&mut host), 0);
         assert_eq!(host.sound_commands.last().cloned(), Some((3, 0, "dummy".into())));
         sup.config.options |= 1 << 4;
         host.sound_commands.clear();
-        assert_eq!(sup.stop_audio(&mut host), 0);
+        assert_eq!(sup.stop_music(&mut host), 0);
         assert_eq!(host.sound_commands.last().cloned(), Some((4, 0, "dummy".into())));
         // Fade duration scales by gameSpeed when in (0,1], truncated to int.
         sup.game_speed = 0.5;
@@ -3023,19 +3023,19 @@ mod tests {
         assert_eq!(host.sound_commands.last().cloned(), Some((5, 2, String::new())));
         // Unsupported musicMode returns 0 for PlayMusic (sets value) and -1 others.
         sup.config.music_mode = 0;
-        assert_eq!(sup.play_music(0, &mut host, &mut stats), 0);
-        assert_eq!(sup.play_audio("x", 0, &mut host, &mut stats), -1);
-        assert_eq!(sup.release_music(0, &mut host), -1);
-        assert_eq!(sup.stop_audio(&mut host), -1);
+        assert_eq!(sup.play_music_by_id(0, &mut host, &mut stats), 0);
+        assert_eq!(sup.play_music("x", 0, &mut host, &mut stats), -1);
+        assert_eq!(sup.unload_bgm(0, &mut host), -1);
+        assert_eq!(sup.stop_music(&mut host), -1);
         assert_eq!(sup.fade_out_music(1.0, &mut host), -1);
         // MIDI mode with absent midiOutput returns 0 for release/stop/load etc.
         sup.config.music_mode = 2;
         sup.midi_output_present = false;
         host.midi_commands.clear();
-        assert_eq!(sup.release_music(0, &mut host), 0);
-        assert_eq!(sup.stop_audio(&mut host), 0);
-        assert_eq!(sup.load_music(0, &mut host), 0);
-        assert_eq!(sup.start_loaded_music(&mut host), 0);
+        assert_eq!(sup.unload_bgm(0, &mut host), 0);
+        assert_eq!(sup.stop_music(&mut host), 0);
+        assert_eq!(sup.load_bgm(0, &mut host), 0);
+        assert_eq!(sup.play_bgm(&mut host), 0);
         assert!(host.midi_commands.is_empty());
     }
 
@@ -3097,31 +3097,31 @@ mod tests {
 
         // Loading/hide/finish/start effect transitions.
         assert_eq!(sup.loading_vms_have_been_setup, 0);
-        sup.start_effect(2, &mut host);
+        sup.start_loading_screen_effect(2, &mut host);
         assert_eq!(host.screen_effects, vec![(7, 60, 0, 0, 0, 1, 2)]);
         assert!(sup.screen_effect_active);
-        sup.start_effect(3, &mut host);
+        sup.start_loading_screen_effect(3, &mut host);
         assert_eq!(host.screen_effects.len(), 1);
-        sup.setup_loading_vms(Float3::new(10.0, 20.0, 0.0), &mut host);
+        sup.start_loading_sprites(Float3::new(10.0, 20.0, 0.0), &mut host);
         assert_eq!(host.exec_loading_idx, vec![0, 1, 2]);
         assert_eq!(sup.loading_vms_have_been_setup, 1);
         assert_eq!(sup.loading_vms[1].pos, Float3::new(10.0, 20.0, 0.0));
-        sup.setup_loading_vms(Float3::new(99.0, 99.0, 0.0), &mut host);
+        sup.start_loading_sprites(Float3::new(99.0, 99.0, 0.0), &mut host);
         assert_eq!(host.exec_loading_idx.len(), 3);
-        sup.setup_loading_vms_and_init_capture(Float3::new(7.0, 8.0, 0.0), &mut host);
+        sup.start_loading_sprites_over_screen(Float3::new(7.0, 8.0, 0.0), &mut host);
         assert_eq!(host.queue_captures, vec![[8, 0, 0, 640, 480, 0, 0, 640, 480]]);
         assert_eq!(sup.loading_vms[0].pos, Float3::new(10.0, 20.0, 0.0));
-        sup.hide_loading_vms(&mut host);
+        sup.stop_loading_sprites(&mut host);
         assert_eq!(sup.loading_vms_have_been_setup, 0);
         assert_eq!(sup.loading_vms[0].pending_interrupt, 1);
         assert_eq!(host.screen_effect_releases, 1);
         assert!(!sup.screen_effect_active);
-        sup.setup_loading_vms(Float3::new(1.0, 2.0, 0.0), &mut host);
-        sup.finish_loading(&mut host);
+        sup.start_loading_sprites(Float3::new(1.0, 2.0, 0.0), &mut host);
+        sup.finish_loading_sprites(&mut host);
         assert_eq!(sup.loading_vms_have_been_setup, 2);
         assert_eq!(sup.loading_vms[0].pending_interrupt, 2);
         sup.loading_vms[0].pos2 = Float3::new(2.0, -1.0, 0.0);
-        sup.draw_loading(&mut host);
+        sup.on_draw_loading(&mut host);
         assert_eq!(host.loading_vm_draws, 3);
         assert_eq!(sup.loading_vms[0].pos, Float3::new(1.0, 2.0, 0.0));
     }
@@ -3634,18 +3634,18 @@ mod tests {
         let mut host = MockHost::new();
         sup.loading_vms_have_been_setup = 0;
         host.create_surface = true;
-        assert_eq!(sup.draw_main(&mut host), 1);
+        assert_eq!(sup.on_draw(&mut host), 1);
         assert_eq!(host.released_surfaces, vec![8]);
         sup.loading_vms_have_been_setup = 1;
-        assert_eq!(sup.draw_main(&mut host), 1);
+        assert_eq!(sup.on_draw(&mut host), 1);
         assert!(host.draw_calls.iter().any(|c| c.starts_with("copy:8")));
         sup.loading_vms_have_been_setup = 5;
-        assert_eq!(sup.draw_main(&mut host), 1);
+        assert_eq!(sup.on_draw(&mut host), 1);
         assert_eq!(sup.loading_vms_have_been_setup, 6);
         assert_eq!(host.ascii_scale, vec![(0.5, 0.5), (1.0, 1.0)]);
         assert!(!host.loading_alpha.is_empty());
         sup.loading_vms_have_been_setup = 65;
-        assert_eq!(sup.draw_main(&mut host), 1);
+        assert_eq!(sup.on_draw(&mut host), 1);
         assert_eq!(sup.loading_vms_have_been_setup, 5);
         assert_eq!(sup.draw_fps(&mut host), 1);
 
@@ -3765,6 +3765,6 @@ mod tests {
         // game speed / BMG unlock out-of-range guards.
         let mut sup = App::new();
         init_config(&mut sup);
-        assert_eq!(sup.load_music(999, &mut MockHost::new()), 1);
+        assert_eq!(sup.load_bgm(999, &mut MockHost::new()), 1);
     }
 }

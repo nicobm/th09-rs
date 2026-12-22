@@ -585,7 +585,7 @@ fn case_live_hud_and_result_transition(assets: &Path, _binary: &Path) -> Result<
     session.gameplay.gm.sides[0].runtime.value00 = 0.0;
     session.gameplay.players[0].header.state84 = 1;
     let frame_inputs = PlayerFrameInputs::default();
-    session.gameplay.players[0].enter_death_state(
+    session.gameplay.players[0].die(
         &mut session.gameplay.gm,
         &mut session.rng,
         &frame_inputs,

@@ -393,11 +393,11 @@ impl ExAttackManagerContext<'_> {
         &mut self.players[index]
     }
 
-    fn check_bullet_collision(&mut self, side: i32, position: Float3, size: Float3) -> i32 {
+    fn check_hit_areas(&mut self, side: i32, position: Float3, size: Float3) -> i32 {
         let index = usize::try_from(side).unwrap_or(0) & 1;
         let mut inputs = self.frame_inputs.clone();
         inputs.render_origin = self.render_origins.get(index).copied().unwrap_or_default();
-        self.players[index].check_bullet_collision(
+        self.players[index].check_hit_areas(
             position,
             size,
             None,
@@ -1594,7 +1594,7 @@ impl ExAttackManager {
             1 => {
                 if timer > 20 {
                     let position = self.records[index].position;
-                    if context.check_bullet_collision(opponent, position, collision_size) == 2 {
+                    if context.check_hit_areas(opponent, position, collision_size) == 2 {
                         extra.state = 2;
                         self.records[index].timer.set_current(0);
                         self.interrupt_record_vms(index);
@@ -1741,9 +1741,9 @@ impl ExAttackManager {
                     context.game_manager.inverse_transform_popup_y(origin.y, history24.y),
                     0.0,
                 );
-                let hit = context.check_bullet_collision(opponent, pos0, size) == 2
-                    || context.check_bullet_collision(opponent, pos1, size) == 2
-                    || context.check_bullet_collision(opponent, pos2, size) == 2;
+                let hit = context.check_hit_areas(opponent, pos0, size) == 2
+                    || context.check_hit_areas(opponent, pos1, size) == 2
+                    || context.check_hit_areas(opponent, pos2, size) == 2;
                 if hit {
                     self.records[index].timer.set_current(0);
                     extra.state = 1;
@@ -1853,7 +1853,7 @@ impl ExAttackManager {
             1 => {
                 if timer > 12 {
                     let position = self.records[index].position;
-                    if context.check_bullet_collision(opponent, position, collision_size) == 2 {
+                    if context.check_hit_areas(opponent, position, collision_size) == 2 {
                         extra.state = 2;
                         self.records[index].timer.set_current(0);
                         self.interrupt_record_vms(index);
@@ -1937,7 +1937,7 @@ impl ExAttackManager {
             1 => {
                 if timer > 20 {
                     let position = self.records[index].position;
-                    if context.check_bullet_collision(opponent, position, collision_size) == 2 {
+                    if context.check_hit_areas(opponent, position, collision_size) == 2 {
                         extra.state = 2;
                         self.records[index].timer.set_current(0);
                         self.interrupt_record_vms(index);
@@ -2119,7 +2119,7 @@ impl ExAttackManager {
                 }
                 if timer > 20 {
                     let position = self.records[index].position;
-                    if context.check_bullet_collision(opponent, position, collision_size) == 2 {
+                    if context.check_hit_areas(opponent, position, collision_size) == 2 {
                         extra.state = 2;
                         self.records[index].timer.set_current(0);
                         self.interrupt_record_vms(index);
@@ -2212,7 +2212,7 @@ impl ExAttackManager {
                 let delta = opponent_pos - position;
                 self.records[index].position += extra.motion04;
                 let new_pos = self.records[index].position;
-                if context.check_bullet_collision(opponent, new_pos, collision_size) == 2
+                if context.check_hit_areas(opponent, new_pos, collision_size) == 2
                     || new_pos.y > 480.0
                 {
                     finish = true;
@@ -2237,7 +2237,7 @@ impl ExAttackManager {
                 let value50 = extra.value50;
                 let position = self.records[index].position;
                 if timer > 1 {
-                    if context.check_bullet_collision(opponent, position, collision_size) == 2 {
+                    if context.check_hit_areas(opponent, position, collision_size) == 2 {
                         extra.state += 1;
                         self.records[index].timer.set_current(0);
                     } else {
@@ -2383,7 +2383,7 @@ impl ExAttackManager {
             1 => {
                 if timer > 20 {
                     let pos = self.records[index].position;
-                    if context.check_bullet_collision(opponent, pos, collision_size) == 2 {
+                    if context.check_hit_areas(opponent, pos, collision_size) == 2 {
                         extra.state = 2;
                         self.records[index].timer.set_current(0);
                         self.interrupt_record_vms(index);
@@ -2468,7 +2468,7 @@ impl ExAttackManager {
             1 => {
                 if timer > 20 {
                     let pos = self.records[index].position;
-                    if context.check_bullet_collision(opponent, pos, collision_size) == 2 {
+                    if context.check_hit_areas(opponent, pos, collision_size) == 2 {
                         extra.state = 2;
                         self.records[index].timer.set_current(0);
                         self.interrupt_record_vms(index);
@@ -2559,7 +2559,7 @@ impl ExAttackManager {
                     self.records[index].header_state = opponent;
                     self.records[index].timer.set_current(0);
                     let pos = self.records[index].position;
-                    extra.angle4c = context.players[opponent as usize].angle_to_point(pos);
+                    extra.angle4c = context.players[opponent as usize].angle_to_player(pos);
                     extra.speed50 = 0.2;
                     extra.reflected54 = 0;
                     extra.trail_positions58 = [pos; 16];
@@ -2608,7 +2608,7 @@ impl ExAttackManager {
                     let p = crate::core::unsorted::fmath::polar(extra.angle4c, extra.speed50);
                     extra.motion04 = Float3::new(p[0], p[1], 0.0);
                     extra.speed50 += 0.1;
-                    if context.check_bullet_collision(opponent, pos, collision_size) == 2 {
+                    if context.check_hit_areas(opponent, pos, collision_size) == 2 {
                         extra.state = 2;
                         self.records[index].timer.set_current(0);
                         self.interrupt_record_vms(index);

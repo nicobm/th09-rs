@@ -625,7 +625,7 @@ impl PlayerState {
 
     /// `Player::AddedCallback` resource setup followed by
     /// `Player::InitializeAddedState`.
-    pub fn initialize_added(
+    pub fn added_callback(
         &mut self,
         sht: ShtFile,
         game_manager: &mut GameManager,
@@ -667,7 +667,7 @@ impl PlayerState {
         self.header.state94 = 0;
         self.callback30404 = character_id.min(15);
         self.callback30408 = character_id.min(15);
-        self.initialize_added_state(game_manager, rng);
+        self.reset(game_manager, rng);
     }
 
     /// `PlayerOwnerState::Reset`: reset owner counters, publish pending
@@ -686,7 +686,7 @@ impl PlayerState {
 
     /// `Player::InitializeAddedState`: reset position, collision pool, shots,
     /// movement multipliers, history and life/difficulty state.
-    pub fn initialize_added_state(&mut self, game_manager: &mut GameManager, rng: &mut Rng) {
+    pub fn reset(&mut self, game_manager: &mut GameManager, rng: &mut Rng) {
         self.position = Float3::new(-160.0, game_manager.playfield_height - 64.0, 0.49);
         self.previous_position = self.position;
         for (index, region) in self.collision_regions.iter_mut().enumerate() {
@@ -758,7 +758,7 @@ impl PlayerState {
     }
 
     /// `Player::AddRespawnResource`.
-    pub fn add_respawn_resource(&mut self, value: f32) {
+    pub fn add_unknown30388(&mut self, value: f32) {
         let previous_level = (self.scalar30388 as i32) / 100;
         self.scalar30388 += value;
         if self.character_id == 1 {
@@ -829,7 +829,7 @@ impl PlayerState {
     }
 
     /// `Player::UpdateMovementAndOptions`.
-    pub fn update_movement_and_options(
+    pub fn handle_input(
         &mut self,
         input: &crate::core::unsorted::input::ReplayInputState,
         config: &GameConfig,
@@ -1394,7 +1394,7 @@ mod tests {
         gm.sides[0].character_id = 2;
         let mut rng = Rng::new(123);
         let mut player = PlayerState::new(0, 0, 0);
-        player.initialize_added(sht.clone(), &mut gm, &mut rng);
+        player.added_callback(sht.clone(), &mut gm, &mut rng);
         (player, sht, gm, rng, GameConfig::initialize())
     }
 
@@ -1424,7 +1424,7 @@ mod tests {
         player.options[0].update_callback = 7;
         player.header.state84 = 10;
         assert_eq!(
-            player.update_movement_and_options(&input, &cfg, &gm, 1.0),
+            player.handle_input(&input, &cfg, &gm, 1.0),
             0
         );
         assert_eq!(player.movement_direction, 4);
@@ -1482,7 +1482,7 @@ mod tests {
         input.history_current = UP | LEFT | FOCUS;
         player.position = Float3::new(-135.0, 18.0, 0.49);
         player.events.clear();
-        player.update_movement_and_options(&input, &cfg, &gm, 1.0);
+        player.handle_input(&input, &cfg, &gm, 1.0);
         assert_eq!(player.movement_direction, 5);
         assert_eq!(player.position.x, -136.0);
         assert!((player.position.y - 16.585_787).abs() < 1e-4);
@@ -1492,7 +1492,7 @@ mod tests {
         input.history_current = RIGHT;
         player.position = Float3::new(0.0, 100.0, 0.49);
         player.events.clear();
-        player.update_movement_and_options(&input, &cfg, &gm, 1.0);
+        player.handle_input(&input, &cfg, &gm, 1.0);
         assert_eq!(player.focus_state(), 0);
         assert_eq!(player.horizontal_speed, 4.0);
         assert!(player.events.contains(&PlayerEvent::InterruptFixedEffect {
@@ -1508,7 +1508,7 @@ mod tests {
         input.history_current = 0;
         player.events.clear();
         let previous_position = player.position;
-        player.update_movement_and_options(&input, &cfg, &gm, 1.0);
+        player.handle_input(&input, &cfg, &gm, 1.0);
         assert_eq!(player.position, previous_position);
         assert!(player.events.contains(&PlayerEvent::SetAndExecuteScript {
             target: PlayerVmTarget::Main,
@@ -1524,10 +1524,10 @@ mod tests {
         input.history_current = FOCUS;
         player.position = Float3::new(0.0, 100.0, 0.49);
         player.events.clear();
-        player.update_movement_and_options(&input, &mode_cfg, &gm, 1.0);
+        player.handle_input(&input, &mode_cfg, &gm, 1.0);
         assert_eq!(player.focus_state(), 1);
         input.auxiliary_2a = 7;
-        player.update_movement_and_options(&input, &mode_cfg, &gm, 1.0);
+        player.handle_input(&input, &mode_cfg, &gm, 1.0);
         assert_eq!(player.focus_state(), 0);
         let _ = &mut gm;
     }
@@ -1676,7 +1676,7 @@ mod tests {
         gm.side1_life_setting = 10;
         let mut rng = Rng::new(7);
         let mut player = PlayerState::new(0, 0, 0);
-        player.initialize_added(sht, &mut gm, &mut rng);
+        player.added_callback(sht, &mut gm, &mut rng);
         player.header.state84 = 10;
         player.position = Float3::new(10.0, 20.0, 0.49);
         player.tracking.tracked_x = 100.0;
@@ -1698,7 +1698,7 @@ mod tests {
 
         // Type 2 update moves the shot to the player and spawns trail boxes.
         player.events.clear();
-        player.update_shots(&gm, 1.0, 0);
+        player.update_bullets(&gm, 1.0, 0);
         assert_eq!(player.transition_state.timer00.current, 29);
         assert_eq!(player.shots[0].state, 1);
         assert!((player.shots[0].position.x - (11.0 + libm::cosf(0.5) * 4.0)).abs() < 1e-5);
@@ -1709,7 +1709,7 @@ mod tests {
             target: PlayerVmTarget::Shot(0),
             side: 0,
         }));
-        player.update_shots(&gm, 1.0, 0);
+        player.update_bullets(&gm, 1.0, 0);
         assert!(!player.active_regions.is_empty());
 
         // Value 7 traverses spawn type 4 (returns 0, emits effect) without
@@ -1746,7 +1746,7 @@ mod tests {
         // Run the transition timer down and ensure type 2 deactivates it.
         player.shots[0].timer.set_current(0);
         for _ in 0..30 {
-            player.update_shots(&gm, 1.0, 0);
+            player.update_bullets(&gm, 1.0, 0);
         }
         assert_eq!(player.shots[0].state, 0);
         assert_eq!(player.transition_state.shot, None);
@@ -1766,7 +1766,7 @@ mod tests {
         } else {
             panic!("aimed shot missing");
         }
-        player.update_shots(&gm, 1.0, 0);
+        player.update_bullets(&gm, 1.0, 0);
         let aimed = player
             .shots
             .iter()
@@ -1860,7 +1860,7 @@ mod tests {
         player.create_circle_type4(Float3::new(0.0, 0.0, 0.0), 5.0, 0.0, 2, 0, 0);
         player.create_rect_type4(Float3::new(50.0, 50.0, 0.0), 10.0, 10.0, 5, 0, 0);
         let mut secondary = 0;
-        let damage = player.calc_damage_to_enemy(
+        let damage = player.calc_damage(
             Float3::new(0.0, 0.0, 0.0),
             Float3::new(20.0, 20.0, 0.0),
             &mut secondary,
@@ -1879,7 +1879,7 @@ mod tests {
         player.timer303c8.previous = player.timer303c8.current;
         // Timer has not ticked this frame, so damage returns zero.
         assert_eq!(
-            player.calc_damage_to_enemy(
+            player.calc_damage(
                 Float3::new(0.0, 0.0, 0.0),
                 Float3::new(20.0, 20.0, 0.0),
                 &mut secondary,
@@ -2086,7 +2086,7 @@ mod tests {
         let mut non_cancel = bullet;
         non_cancel.bullet_type = 1;
         assert_eq!(
-            player.check_bullet_collision(
+            player.check_hit_areas(
                 Float3::new(0.0, 0.0, 0.0),
                 Float3::new(4.0, 4.0, 0.0),
                 Some(non_cancel),
@@ -2097,7 +2097,7 @@ mod tests {
             0
         );
         assert_eq!(
-            player.check_bullet_collision(
+            player.check_hit_areas(
                 Float3::new(0.0, 0.0, 0.0),
                 Float3::new(4.0, 4.0, 0.0),
                 Some(bullet),
@@ -2137,7 +2137,7 @@ mod tests {
         // Graze uses a 60-pixel outer expansion around graze bounds.
         player.events.clear();
         assert_eq!(
-            player.check_graze_collision(
+            player.check_graze(
                 Float3::new(20.0, 0.0, 0.0),
                 Float3::new(2.0, 2.0, 0.0),
                 None,
@@ -2148,7 +2148,7 @@ mod tests {
             1
         );
         assert_eq!(
-            player.check_graze_collision(
+            player.check_graze(
                 Float3::new(200.0, 0.0, 0.0),
                 Float3::new(2.0, 2.0, 0.0),
                 None,
@@ -2170,7 +2170,7 @@ mod tests {
         player.owner_state.max_value = 500;
         gm.rank_tier = 1;
         gm.ex_gauge_bonus = 2000;
-        player.enter_death_state(&mut gm, &mut rng, &inputs);
+        player.die(&mut gm, &mut rng, &inputs);
         assert_eq!(player.header.state84, 0);
         assert_eq!(player.get_update_state(), 4);
         assert_eq!(player.timer303c8.current, 0);
@@ -2200,7 +2200,7 @@ mod tests {
         let (mut player, _sht, mut gm, mut rng, _cfg) = setup_player();
         gm.rank_tier = 2;
         player.header.state84 = 3;
-        player.enter_death_state(&mut gm, &mut rng, &inputs);
+        player.die(&mut gm, &mut rng, &inputs);
         assert_eq!(player.header.state84, 1);
         assert!(player.events.contains(&PlayerEvent::FrontClearState { side: 0, state: 0 }));
         assert!(player.events.contains(&PlayerEvent::PlaySound {
@@ -2214,7 +2214,7 @@ mod tests {
         player.header.state84 = 1;
         player.scalar30388 = 400.0;
         player.scalar30384 = 150.0;
-        player.enter_death_state(&mut gm, &mut rng, &inputs);
+        player.die(&mut gm, &mut rng, &inputs);
         assert_eq!(player.get_update_state(), 3);
         assert_eq!(player.timer303c8.current, 0x80);
         assert_eq!(player.scalar30384, 0.0);
