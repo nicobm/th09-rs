@@ -133,6 +133,10 @@ pub struct Gameplay {
     pub music_id: i32,
     pub focus_modes: [u8; 2],
     pub recorded_fps: i32,
+    pub score: ScoreData,
+    pub background_transition_modes: [i32; 2],
+    pub background_transition_frames: [i32; 2],
+    pub background_tints: [u32; 2],
     pending_sounds: Vec<(i32, i32)>,
 }
 
@@ -407,8 +411,59 @@ impl Gameplay {
             music_id: 2 + stage_index.clamp(0, 8),
             focus_modes: gameplay_config.side_focus_mode,
             recorded_fps: 60,
+            score: score.clone(),
+            background_transition_modes: [0; 2],
+            background_transition_frames: [0; 2],
+            background_tints: [0; 2],
             pending_sounds: Vec::new(),
         })
+    }
+
+    /// `GameManagerSetupLayout::CleanupGameplayState` applied to the flat
+    /// playable-session owners.
+    pub fn cleanup_gameplay_state(&mut self, rng: &mut Rng) {
+        for side in &mut self.gm.sides {
+            side.flags &= !1;
+        }
+        self.gm.rank_elapsed_frames = 0;
+        self.gm.rank_tier = 2;
+        self.gm.rank_tier_frames = 0;
+        self.gm.active_frames = 0;
+        self.gm.value_bc = 0;
+        self.gm.gameplay_setup_wait_frames = 0;
+        self.gm.playtime_frames = 0;
+        self.gm.replay_pause_recorded = 0;
+        self.gm.in_game_menu = 0;
+        self.gm.menu_state_97c8_active = 0;
+        self.gm.menu_state_a7a8_active = 0;
+        self.gm.value_380 = 0;
+        self.ascii.reset();
+        self.front_manager
+            .initialize_message_runtime(&self.gm, &mut self.anm, rng);
+        self.ex_attack.release_all();
+        for side in 0..2 {
+            self.gm.sides[side].flags &= !1;
+            if let Some(player) = self.players.get_mut(side) {
+                player.initialize_added_state(&mut self.gm, rng);
+            }
+            if let Some(etama) = self.etamas.get_mut(side) {
+                etama.reset_projectiles();
+            }
+            if let Some(effects) = self.effects.get_mut(side) {
+                effects.reset_pool();
+            }
+            if let Some(enemies) = self.enemies.get_mut(side) {
+                enemies.reset_for_gameplay_cleanup();
+            }
+            if let Some(card_attack) = self.card_attacks.get_mut(side) {
+                card_attack.refresh_resource();
+            }
+            if let Some(front) = self.front_sides.get_mut(side) {
+                front.reset_transition_state();
+            }
+        }
+        self.shared_effects.reset_pool();
+        self.gm.cleanup_rank_state();
     }
 
     pub fn take_sounds(&mut self) -> Vec<(i32, i32)> {
@@ -457,6 +512,23 @@ impl Gameplay {
         }
         self.frame = self.frame.wrapping_add(1);
         self.update_counters();
+        if self.gm.flags & 0x1800 == 0 {
+            for side in 0..2 {
+                if self.background_transition_modes[side] != 0 {
+                    let frames = self.background_transition_frames[side].wrapping_sub(1);
+                    self.background_transition_frames[side] = frames;
+                    if frames <= 0 {
+                        self.background_transition_modes[side] = 0;
+                        self.background_transition_frames[side] = 0;
+                    } else {
+                        self.background_tints[side] = match self.background_transition_modes[side] {
+                            1 => 0x80F0_0000,
+                            _ => 0x8030_3040,
+                        };
+                    }
+                }
+            }
+        }
         self.screen_effects.update(&self.gm, rng);
         let shared_input = inputs.shared().clone();
 
@@ -585,6 +657,8 @@ impl Gameplay {
             rng,
             speed,
             music_id,
+            &mut self.score,
+            config,
         );
         for event in front_events {
             match event {
@@ -607,6 +681,41 @@ impl Gameplay {
                         35,
                         2,
                     );
+                }
+                FrontManagerEvent::PlaySound { id, pan } => self.push_sound(id, pan),
+                FrontManagerEvent::ClearCardAttackTimer { side } => {
+                    if let Some(attack) = self.card_attacks.get_mut(side) {
+                        attack.timer98.set_current(0);
+                    }
+                }
+                FrontManagerEvent::SetBackgroundTransition { side, mode, frames } => {
+                    if side < 2 {
+                        self.background_transition_modes[side] = mode;
+                        self.background_transition_frames[side] = frames;
+                    }
+                }
+                FrontManagerEvent::StartShake {
+                    duration,
+                    primary,
+                    context,
+                } => {
+                    let _ = self.screen_effects.register(
+                        ScreenEffectKind::Shake,
+                        duration,
+                        primary,
+                        0,
+                        0,
+                        35,
+                        context,
+                    );
+                }
+                FrontManagerEvent::BeginAuxTransition => {
+                    for front in &mut self.front_sides {
+                        front.begin_aux_transition();
+                    }
+                }
+                FrontManagerEvent::CleanupGameplayState => {
+                    self.cleanup_gameplay_state(rng);
                 }
                 FrontManagerEvent::PlayMusic { .. }
                 | FrontManagerEvent::StopMusic
@@ -1111,8 +1220,16 @@ impl Gameplay {
                 PlayerEvent::SetFrontNativeTimer { side: s, timer, color } => {
                     front_manager.set_panel_flash(s.min(1), timer, color);
                 }
-                PlayerEvent::SelectOpponentSide { .. }
-                | PlayerEvent::OptionUpdateCallback { .. }
+                PlayerEvent::SelectOpponentSide { side } => {
+                    let side_index = i32::try_from(side).unwrap_or(0);
+                    front_manager.select_opponent_side(
+                        side_index,
+                        gm,
+                        anm,
+                        rng,
+                    );
+                }
+                PlayerEvent::OptionUpdateCallback { .. }
                 | PlayerEvent::CreateScorePopup { .. }
                 | PlayerEvent::DeactivateStateEffect { .. } => {}
             }
@@ -2263,6 +2380,15 @@ impl Gameplay {
             origin,
             rec,
         );
+        if self.background_tints[side] >> 24 != 0 {
+            rec.rect(
+                x,
+                y,
+                PLAYFIELD_W,
+                PLAYFIELD_H,
+                d3d_to_rgba(self.background_tints[side]),
+            );
+        }
         rec.set_viewport(crate::out::drawlist::FULLSCREEN);
         let outer = [112, 134, 156, 255];
         rec.rect(x - 2.0, y - 2.0, PLAYFIELD_W + 4.0, 2.0, outer);
@@ -2582,6 +2708,10 @@ fn reset_game_manager_setup(
     gm.sides[1].runtime.value14 = 0;
     gm.seed = rng.seed;
     gm.seed_copy = rng.seed;
+    gm.runtime_values[0] = gm.rank_min;
+    gm.runtime_values[1] = if gm.game_mode == 2 { 2 } else { 1 };
+    gm.runtime_values[2] = 0;
+    gm.runtime_values[3] = 0;
 }
 
 fn apply_rank_setup(gm: &mut GameManagerState) {
@@ -3024,6 +3154,10 @@ mod tests {
             music_id: 2,
             focus_modes: [0, 0],
             recorded_fps: 60,
+            score: ScoreData::default(),
+            background_transition_modes: [0; 2],
+            background_transition_frames: [0; 2],
+            background_tints: [0; 2],
             pending_sounds: Vec::new(),
         });
         (

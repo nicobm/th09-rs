@@ -57,9 +57,9 @@ function snapshot and the Rust module ledger.
 | :--- | ---: | ---: |
 | C++ reference authored functions exact | 1036 / 1036 (100.00%) | 290,096 / 290,096 (100.00%) |
 | Rust implementation present (verified + ported + partial) | 1036 / 1036 (100.00%) | 290,096 / 290,096 (100.00%) |
-| Rust verified by module tests | 672 / 1036 (64.86%) | 203,521 / 290,096 (70.16%) |
+| Rust verified by module tests | 694 / 1036 (66.99%) | 214,622 / 290,096 (73.98%) |
 | Rust ported (not unit-verified per module) | 31 / 1036 (2.99%) | 4,431 / 290,096 (1.53%) |
-| Rust partial / approximate | 333 / 1036 (32.14%) | 82,144 / 290,096 (28.32%) |
+| Rust partial / approximate | 311 / 1036 (30.02%) | 71,043 / 290,096 (24.49%) |
 | Excluded (debug-only C++ code) | 0 / 1036 (0.00%) | 0 / 290,096 (0.00%) |
 <!-- PORT-LEDGER:END -->
 

@@ -185,6 +185,72 @@ impl GameManagerState {
         self.game_mode == 2
     }
 
+    /// `GameManagerSetupLayout::CleanupGameplayState` rank/state tail.
+    pub fn cleanup_rank_state(&mut self) {
+        if self.game_mode == 2 {
+            self.rank_level =
+                (self.rank_level as u32).wrapping_sub(8) as i32;
+            if self.rank_level < self.rank_min {
+                self.rank_level = self.rank_min;
+            }
+        } else {
+            let stage_value = self.rank_min;
+            match self.difficulty {
+                0 => {
+                    self.rank_level = self.stage_number / 3 + 1;
+                    self.rank_max = self.stage_number / 2 + 6;
+                    self.rank_step_interval = 600u32
+                        .wrapping_mul((stage_value as u32).wrapping_add(3));
+                }
+                1 => {
+                    self.rank_level =
+                        (self.stage_number as u32).wrapping_add(1) as i32;
+                    self.rank_max =
+                        (self.stage_number as u32).wrapping_add(10) as i32;
+                    self.rank_step_interval = 600u32
+                        .wrapping_mul((stage_value as u32).wrapping_add(2));
+                }
+                2 => {
+                    self.rank_level =
+                        (self.stage_number as u32).wrapping_add(3) as i32;
+                    self.rank_max = self.stage_number / 2 + 15;
+                    self.rank_step_interval = 600u32
+                        .wrapping_mul(stage_value as u32)
+                        .wrapping_add(900);
+                }
+                3 => {
+                    self.rank_level =
+                        (self.stage_number as u32).wrapping_add(6) as i32;
+                    self.rank_max = self.stage_number / 2 + 17;
+                    self.rank_step_interval = 600u32
+                        .wrapping_mul(stage_value as u32)
+                        .wrapping_add(900);
+                }
+                4 => {
+                    self.rank_level = 18;
+                    self.rank_max = 22;
+                    self.rank_step_interval = 600u32
+                        .wrapping_mul((stage_value as u32).wrapping_add(1));
+                }
+                _ => {}
+            }
+            self.rank_level = (self.rank_level as u32)
+                .wrapping_sub(
+                    (2i32.wrapping_mul(stage_value)) as u32,
+                ) as i32;
+            if self.rank_level < 1 {
+                self.rank_level = 1;
+            }
+        }
+        self.rank_elapsed_frames = 0;
+        self.stage_frame_count = 0;
+        self.ex_gauge_bonus = (self.ex_gauge_bonus as u32)
+            .wrapping_sub(1000) as i32;
+        if self.ex_gauge_bonus < 0 {
+            self.ex_gauge_bonus = 0;
+        }
+    }
+
     pub fn is_replay_neutral(&self) -> bool {
         ((self.flags >> 3) & 1) != 0
     }
@@ -806,6 +872,15 @@ const OPPONENT_LISTS: [&[OpponentSelectionEntry]; 14] = [
     &OPPONENT_LIST_13,
 
 ];
+
+/// `g_OpponentParameterTable[index]` shared by setup, transitions and tests.
+pub fn opponent_parameter_at(index: i32) -> i32 {
+    usize::try_from(index)
+        .ok()
+        .and_then(|index| OPPONENT_PARAMETER_TABLE.get(index))
+        .copied()
+        .unwrap_or(0)
+}
 
 const OPPONENT_PARAMETER_TABLE: [i32; 225] = [
     5, 4, 3, 2, 1,

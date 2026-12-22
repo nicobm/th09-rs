@@ -345,12 +345,17 @@ Milestone M0/M1/M2/M3 foundation — title menus/selection and a playable first-
       pauses/resumes BGM and Q while paused returns to title. The original
       Slow/Charge focus-mode semantics are verified: default Slow taps
       fire/holds charge, Charge mode holds Z/J to autofire with Shift charging.
-      FrontFactory round/result transition flow, stage progression/endings and
       replay recording remain pending.
 - [x] `core::screen_effect`: screen-effect chain callbacks and draw passes for
       full fade-in/out/hold, split fade, arcade fade/pulse, shake and shake
       envelope, with camera/ANM shake outputs; title fade-in and dialogue
       `StartScreenFade` are wired into title/gameplay rendering.
+- [x] `FrontFactory` round/result transition flow: `SelectOpponentSide`
+      rounds/win counters and result VM scripts, 0/30/60/160/190-frame death
+      phase (collision circles, owner reset, death sound/shakes/background
+      tint, neutral/random message setup, aux transitions, gameplay cleanup and
+      opponent parameter selection), result-bonus values/score/unlocks and
+      supervisor-state handoff events.
 - [x] `core::ending`: ending script interpreter (`end00..end13.end` and
       `data/endstaff.end`), NUL-terminated parameters, fades, text VMs, music
       events, play-stat unlock rules and real-asset host bridge; smoke run
@@ -377,7 +382,7 @@ Milestone M0/M1/M2/M3 foundation — title menus/selection and a playable first-
 - [x] Text rasteriser updated to TH09 `TextHelper` semantics (gentle falloff
       only for the shadowless path) and CJK font fallback order prefers static
       Regular faces (WenQuanYi / Droid) over Thin-default Noto VF.
-- [x] 232 unit tests + 5 ledger-tool tests + 12 CLI integration tests = 249
+- [x] 235 unit tests + 5 ledger-tool tests + 12 CLI integration tests = 252
       passing; clippy clean.
 - [x] Pure-Rust dependency audit: replaced `chrono` with `src/datetime.rs`
       (Gregorian civil conversion + TZif v1/v2/v3 local-offset parser),

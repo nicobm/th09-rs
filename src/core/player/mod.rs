@@ -618,6 +618,20 @@ impl PlayerState {
         self.initialize_added_state(game_manager, rng);
     }
 
+    /// `PlayerOwnerState::Reset`: reset owner counters, publish pending
+    /// maxValue into the side score and clear timer14/value0C.
+    pub fn reset_owner_state(&mut self, game_manager: &mut GameManagerState) {
+        self.owner_state.prepare_reset();
+        self.owner_state.state = 0;
+        self.owner_state.state38 = 0;
+        if let Some(side) = game_manager.sides.get_mut(self.side_index) {
+            side.add_score(self.owner_state.max_value);
+        }
+        self.owner_state.max_value = 0;
+        self.owner_state.value0c = 0;
+        self.owner_state.timer14.set_current(0);
+    }
+
     /// `Player::InitializeAddedState`: reset position, collision pool, shots,
     /// movement multipliers, history and life/difficulty state.
     pub fn initialize_added_state(&mut self, game_manager: &mut GameManagerState, rng: &mut Rng) {
@@ -652,15 +666,7 @@ impl PlayerState {
         self.timer303b0.set_current(6);
         let random_value = rng.f32_in_range(400.0) + 100.0;
         self.random_range_7c = if random_value >= 400.0 { 400.0 } else { random_value };
-        self.owner_state.prepare_reset();
-        self.owner_state.state = 0;
-        self.owner_state.state38 = 0;
-        if let Some(side) = game_manager.sides.get_mut(self.side_index) {
-            side.add_score(self.owner_state.max_value);
-        }
-        self.owner_state.max_value = 0;
-        self.owner_state.value0c = 0;
-        self.owner_state.timer14.set_current(0);
+        self.reset_owner_state(game_manager);
         self.state_timer.set_current(0);
         self.scalar30384 = 0.0;
         self.scalar30388 = if self.scalar30388 == 0.0 { 100.0 } else { self.scalar30388 };

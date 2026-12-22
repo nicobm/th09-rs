@@ -11,12 +11,14 @@ use crate::core::front_message::{
     FrontMessageEvent, FrontMessageHost, FrontMessageRuntime,
 };
 use crate::core::front_side::FRONT_ANM_SLOT;
-use crate::core::game_manager::GameManagerState;
+use crate::core::game_manager::{opponent_parameter_at, GameManagerState};
 use crate::core::input::ReplayInputState;
 use crate::core::player::PlayerState;
 use crate::core::rng::Rng;
 use crate::core::types::Float3;
+use crate::formats::cfg::GameConfig;
 use crate::formats::frontmsg::MessageFile;
+use crate::formats::score::ScoreData;
 use crate::out::drawlist::{Blend, Rect, Recorder, FULLSCREEN, Vertex};
 
 pub const FRONT_TEXT_ANM_SLOT: usize = 0;
@@ -67,6 +69,16 @@ pub enum FrontManagerEvent {
     LoadFrontSideScript67,
     SetSupervisorState { state: i32 },
     SetPendingStageLabel { label: i32 },
+    PlaySound { id: i32, pan: i32 },
+    ClearCardAttackTimer { side: usize },
+    SetBackgroundTransition { side: usize, mode: i32, frames: i32 },
+    StartShake {
+        duration: i32,
+        primary: i32,
+        context: i32,
+    },
+    BeginAuxTransition,
+    CleanupGameplayState,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -418,7 +430,8 @@ impl FrontManager {
                     out.push(FrontManagerEvent::FadeOutMusic { seconds });
                 }
                 FrontMessageEvent::InitializeResultBonus => {
-                    out.push(FrontManagerEvent::InitializeResultBonus);
+                    // Handled directly by the enclosing FrontCalcCallback
+                    // so result VMs execute in the same frame.
                 }
                 FrontMessageEvent::StartScreenFade {
                     duration,
@@ -443,6 +456,142 @@ impl FrontManager {
         out
     }
 
+    fn execute_result_vm(
+        &mut self,
+        index: usize,
+        script: i32,
+        anm: &mut AnmManager,
+        rng: &mut Rng,
+    ) {
+        if let Some(vm) = self.result_vms.get_mut(index)
+            && anm.has_anm(FRONT_ANM_SLOT)
+        {
+            anm.execute_anm_idx_array(
+                FRONT_ANM_SLOT,
+                std::slice::from_mut(vm),
+                script as usize,
+                rng,
+            );
+        }
+    }
+
+    /// `FrontFactoryConstructView::SelectOpponentSide`.
+    pub fn select_opponent_side(
+        &mut self,
+        side_index: i32,
+        gm: &mut GameManagerState,
+        anm: &mut AnmManager,
+        rng: &mut Rng,
+    ) {
+        self.transition_state = 1;
+        gm.runtime_values[0] = gm.runtime_values[0].wrapping_add(1);
+        gm.rank_min = gm.runtime_values[0];
+        let side = if side_index == 1 { 1usize } else { 0usize };
+        let side_count = gm.runtime_values[2 + side].wrapping_add(1);
+        gm.runtime_values[2 + side] = side_count;
+        if side_count >= gm.runtime_values[1] {
+            for (index, script) in [60, 61, 62].into_iter().enumerate() {
+                self.execute_result_vm(index, script, anm, rng);
+            }
+            self.result_vms[1].pos2.x = -999.0;
+            self.result_vms[2].pos2.x = -999.0;
+            self.result_vms[1].pos.x = -999.0;
+            self.result_vms[2].pos.x = -999.0;
+            if let Some(vm) = self.result_vms.get_mut(1 + side) {
+                anm.set_sprite(FRONT_ANM_SLOT, vm, 44);
+            }
+            if let Some(vm) = self.result_vms.get_mut(2 - side) {
+                anm.set_sprite(FRONT_ANM_SLOT, vm, 45);
+            }
+        }
+        self.transition_side = side_index;
+        self.transition_vm_count = 1;
+        self.transition_frame = 0;
+        self.transition_started = false;
+    }
+
+    /// `FrontFactoryConstructView::InitializeResultBonus`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn initialize_result_bonus(
+        &mut self,
+        gm: &mut GameManagerState,
+        players: &mut [PlayerState; 2],
+        anm: &mut AnmManager,
+        rng: &mut Rng,
+        score: &mut ScoreData,
+        config: &GameConfig,
+    ) {
+        self.execute_result_vm(3, FRONT_RESULT_BONUS_SCRIPT_A as i32, anm, rng);
+        self.execute_result_vm(6, FRONT_RESULT_BONUS_SCRIPT_B as i32, anm, rng);
+        let side = if self.transition_side == 1 { 1usize } else { 0usize };
+        self.transition_frame = 0;
+        self.transition_vm_count = 2;
+
+        let (state84, max_state, state8c, state90, state94) = {
+            let player = &players[side];
+            (
+                player.header.state84,
+                player.owner_state.max_state,
+                player.header.state8c,
+                player.header.state90,
+                player.header.state94,
+            )
+        };
+        self.result_values[0] = 100_000i32.wrapping_mul(state84);
+        self.result_values[1] = if max_state < 1000 {
+            10_000i32.wrapping_mul(max_state)
+        } else {
+            9_999_990
+        };
+        self.result_values[2] = if state8c > 66 {
+            9_999_990
+        } else {
+            150_000i32.wrapping_mul(state8c)
+        };
+        self.result_values[3] = if state90 > 33 {
+            9_999_990
+        } else {
+            300_000i32.wrapping_mul(state90)
+        };
+        self.result_values[4] = if state94 > 33 {
+            9_999_990
+        } else {
+            300_000i32.wrapping_mul(state94)
+        };
+        if gm.stage_number == 8 {
+            let value = gm.sides[side].runtime.value00;
+            self.result_values[5] = if value >= 10.0 {
+                99_999_990
+            } else {
+                (value as i32).wrapping_mul(10_000_000)
+            };
+        } else {
+            self.result_values[5] = 0;
+        }
+        let mut total = self.result_values[2];
+        total = total.wrapping_add(self.result_values[5]);
+        total = total.wrapping_add(self.result_values[3]);
+        total = total.wrapping_add(self.result_values[4]);
+        total = total.wrapping_add(self.result_values[1]);
+        total = total.wrapping_add(self.result_values[0]);
+        self.result_values[6] = total;
+
+        if (gm.is_game_mode0() || gm.is_game_mode1()) && side == 0 {
+            score
+                .play_stats
+                .set_character_unlocked0(gm.sides[1].character_id);
+            if gm.stage_number == 8 {
+                self.execute_result_vm(4, 64, anm, rng);
+                gm.sides[0].runtime.phase = 9999;
+            }
+            if config.value_ac > 0 && gm.is_game_mode0() {
+                self.execute_result_vm(5, 65, anm, rng);
+                self.result_values[6] = 0;
+            }
+        }
+        gm.sides[side].add_score(self.result_values[6]);
+    }
+
     /// `FrontCalcCallback`, `FrontMessageRuntimeView::Update` and the message
     /// VM script pass.
     #[allow(clippy::too_many_arguments)]
@@ -455,6 +604,8 @@ impl FrontManager {
         rng: &mut Rng,
         speed: f32,
         bgm_id: i32,
+        score: &mut ScoreData,
+        config: &GameConfig,
     ) -> Vec<FrontManagerEvent> {
         for vm in &mut self.front_vms {
             if vm.script_index >= 0 {
@@ -521,7 +672,13 @@ impl FrontManager {
             .message
             .update(shared_input, gm, &self.message_host, speed);
         let events = std::mem::take(&mut self.message.events);
-        let out = self.apply_message_events(events, anm, rng, Some(players));
+        let initialize_bonus = events
+            .iter()
+            .any(|event| matches!(event, FrontMessageEvent::InitializeResultBonus));
+        let mut out = self.apply_message_events(events, anm, rng, Some(players));
+        if initialize_bonus {
+            self.initialize_result_bonus(gm, players, anm, rng, score, config);
+        }
 
         if result != -1 {
             for index in [0usize, 2, 1, 3, 4, 6, 5, 7] {
@@ -557,6 +714,106 @@ impl FrontManager {
                         && vm.script_index >= 0
                     {
                         anm.execute_script_with_timing(vm, rng, speed, 0);
+                    }
+                }
+                if self.message.current_index < 0 {
+                    if gm.is_game_mode0() || gm.is_game_mode1() {
+                        if self.transition_side == 0 {
+                            if gm.stage_number >= 8 {
+                                let state = if gm.is_replay_neutral() { 1 } else { 9 };
+                                out.push(FrontManagerEvent::SetSupervisorState { state });
+                            } else {
+                                out.push(FrontManagerEvent::SetSupervisorState { state: 3 });
+                            }
+                        } else {
+                            gm.menu_state_97c8_active = 1;
+                        }
+                    } else {
+                        gm.menu_state_a7a8_active = 1;
+                    }
+                }
+            } else {
+                let frame = self.transition_frame;
+                if frame == 0 {
+                    let side = if self.transition_side == 1 { 1u32 } else { 0 };
+                    let target_bit = (1u32 << (1 - side)) << 11;
+                    gm.flags ^= (gm.flags ^ target_bit) & 0x1800;
+                    let opposite = if self.transition_side == 0 { 1 } else { 0 };
+                    out.push(FrontManagerEvent::ClearCardAttackTimer { side: opposite });
+                    let point = Float3::new(0.0, 224.0, 0.0);
+                    for player in players.iter_mut() {
+                        player.create_circle_type1(point, 500.0, 0.0, 30000, 0);
+                        player.create_circle_type4(point, 500.0, 0.0, 200, 30000, 0);
+                        player.reset_owner_state(gm);
+                    }
+                } else if frame == 30 {
+                    out.push(FrontManagerEvent::PlaySound { id: 49, pan: 0 });
+                    let side = if self.transition_side == 1 { 1usize } else { 0 };
+                    out.push(FrontManagerEvent::SetBackgroundTransition {
+                        side: 1 - side,
+                        mode: 1,
+                        frames: 30,
+                    });
+                    out.push(FrontManagerEvent::StartShake {
+                        duration: 60,
+                        primary: 16,
+                        context: (1 - side) as i32,
+                    });
+                    out.push(FrontManagerEvent::StartShake {
+                        duration: 60,
+                        primary: 4,
+                        context: side as i32,
+                    });
+                } else if frame == 60 {
+                    if !gm.is_game_mode2() {
+                        if self.transition_side != 0
+                            && gm.sides[0].runtime.value00 > 0.0
+                        {
+                            gm.sides[0].runtime.value00 -= 1.0;
+                            gm.sides[0].runtime.result_transition += 1.0;
+                            self.transition_started = true;
+                        } else if self.transition_side == 0 {
+                            let index = i32::from(gm.selected_entry.field08);
+                            self.message.setup(index, 0);
+                        } else {
+                            let index = i32::from(gm.selected_entry.field0a);
+                            self.message.setup(index, 0);
+                        }
+                    } else if gm.runtime_values[2] >= gm.runtime_values[1]
+                        || gm.runtime_values[3] >= gm.runtime_values[1]
+                    {
+                        let other = if self.transition_side == 0 { 1 } else { 0 };
+                        let opponent_character = gm.sides[other].character_id;
+                        self.message.setup_random_for_side(
+                            self.transition_side,
+                            opponent_character,
+                            rng,
+                        );
+                    } else {
+                        self.transition_started = true;
+                    }
+                } else if self.transition_started && frame == 160 {
+                    out.push(FrontManagerEvent::BeginAuxTransition);
+                } else if self.transition_started && frame == 190 {
+                    out.push(FrontManagerEvent::CleanupGameplayState);
+                    if gm.is_game_mode0() || gm.is_game_mode1() {
+                        let mode_value = gm.runtime_values[0];
+                        if mode_value >= 4 && gm.flags & 0x4000 != 0 {
+                            let index = 45i32
+                                .wrapping_mul(gm.difficulty)
+                                .wrapping_add(5i32.wrapping_mul(gm.stage_number))
+                                .wrapping_add(4);
+                            gm.sides[1].selected_parameter =
+                                opponent_parameter_at(index);
+                        } else {
+                            let index = 45i32
+                                .wrapping_mul(gm.difficulty)
+                                .wrapping_add(5i32.wrapping_mul(gm.stage_number))
+                                .wrapping_add(mode_value)
+                                .wrapping_add(1);
+                            gm.sides[1].selected_parameter =
+                                opponent_parameter_at(index);
+                        }
                     }
                 }
             }
@@ -869,16 +1126,48 @@ mod tests {
         gm.initialize_coordinate_bounds();
         let mut players = [PlayerState::new(0, 0, 0), PlayerState::new(1, 0, 0)];
         let input = ReplayInputState::default();
-        manager.update(&input, &mut gm, &mut players, &mut anm, &mut rng, 1.0, 2);
+        let mut score = ScoreData::default();
+        let config = GameConfig::initialize();
+        manager.update(
+            &input,
+            &mut gm,
+            &mut players,
+            &mut anm,
+            &mut rng,
+            1.0,
+            2,
+            &mut score,
+            &config,
+        );
         for vertex in &manager.panel_vertices[1] {
             assert_eq!(vertex.diffuse, 0xFFFF_FFFF);
         }
         assert_eq!(manager.panel_timers[1], 1);
-        manager.update(&input, &mut gm, &mut players, &mut anm, &mut rng, 1.0, 2);
+        manager.update(
+            &input,
+            &mut gm,
+            &mut players,
+            &mut anm,
+            &mut rng,
+            1.0,
+            2,
+            &mut score,
+            &config,
+        );
         for vertex in &manager.panel_vertices[1] {
             assert_eq!(vertex.diffuse, 0x80FF_0000);
         }
-        manager.update(&input, &mut gm, &mut players, &mut anm, &mut rng, 1.0, 2);
+        manager.update(
+            &input,
+            &mut gm,
+            &mut players,
+            &mut anm,
+            &mut rng,
+            1.0,
+            2,
+            &mut score,
+            &config,
+        );
         for vertex in &manager.panel_vertices[1] {
             assert_eq!(vertex.diffuse, FRONT_PANEL_NORMAL_COLOR);
         }
@@ -929,6 +1218,8 @@ mod tests {
         let mut players = [PlayerState::new(0, 0, 0), PlayerState::new(1, 0, 0)];
         players[0].set_update_state(5);
         let input = ReplayInputState::default();
+        let mut score = ScoreData::default();
+        let config = GameConfig::initialize();
         let mut saw_script67 = false;
         let mut frames = 0;
         while manager.is_blocked() && frames < 10 {
@@ -940,6 +1231,8 @@ mod tests {
                 &mut rng,
                 1.0,
                 2,
+                &mut score,
+                &config,
             );
             if events
                 .iter()
@@ -958,5 +1251,196 @@ mod tests {
         }
         assert!(saw_script67);
         assert!(!manager.is_blocked());
+    }
+
+    #[test]
+    fn select_opponent_side_advances_match_wins_and_initializes_result_vms() {
+        let mut manager = FrontManager::new();
+        let mut gm = GameManagerState::default();
+        gm.runtime_values = [1, 2, 0, 0];
+        let mut anm = AnmManager::new();
+        let mut rng = Rng::new(4);
+        manager.select_opponent_side(1, &mut gm, &mut anm, &mut rng);
+        assert_eq!(gm.runtime_values[0], 2);
+        assert_eq!(gm.rank_min, 2);
+        assert_eq!(gm.runtime_values[3], 1);
+        assert_eq!(manager.transition_state, 1);
+        assert_eq!(manager.transition_side, 1);
+        assert_eq!(manager.transition_vm_count, 1);
+        assert_eq!(manager.transition_frame, 0);
+        assert!(!manager.transition_started);
+        assert_eq!(manager.result_vms[1].pos2.x, 0.0);
+
+        manager.select_opponent_side(1, &mut gm, &mut anm, &mut rng);
+        assert_eq!(gm.runtime_values[3], 2);
+        assert_eq!(manager.result_vms[1].pos2.x, -999.0);
+        assert_eq!(manager.result_vms[2].pos2.x, -999.0);
+        assert_eq!(manager.result_vms[1].pos.x, -999.0);
+        assert_eq!(manager.result_vms[2].pos.x, -999.0);
+    }
+
+    #[test]
+    fn initialize_result_bonus_computes_values_unlocks_and_adds_score() {
+        let mut manager = FrontManager::new();
+        manager.transition_side = 0;
+        let mut gm = GameManagerState::default();
+        gm.game_mode = 0;
+        gm.difficulty = 1;
+        gm.stage_number = 8;
+        gm.sides[0].runtime.value00 = 3.5;
+        gm.sides[1].character_id = 6;
+        let mut players = [PlayerState::new(0, 0, 0), PlayerState::new(1, 0, 0)];
+        players[0].header.state84 = 3;
+        players[0].owner_state.max_state = 4;
+        players[0].header.state8c = 2;
+        players[0].header.state90 = 1;
+        players[0].header.state94 = 2;
+        let mut anm = AnmManager::new();
+        let mut rng = Rng::new(5);
+        let mut score = ScoreData::default();
+        let mut config = GameConfig::initialize();
+        config.value_ac = 0;
+        manager.initialize_result_bonus(
+            &mut gm,
+            &mut players,
+            &mut anm,
+            &mut rng,
+            &mut score,
+            &config,
+        );
+        assert_eq!(manager.transition_vm_count, 2);
+        assert_eq!(manager.transition_frame, 0);
+        assert_eq!(
+            manager.result_values,
+            [
+                300_000,
+                40_000,
+                300_000,
+                300_000,
+                600_000,
+                30_000_000,
+                31_540_000
+            ]
+        );
+        assert!(score.play_stats.character_unlocked[0][6] != 0);
+        assert_eq!(gm.sides[0].runtime.phase, 9999);
+        assert_eq!(gm.sides[0].runtime.score, 3_154_000);
+
+        let mut no_bonus = FrontManager::new();
+        no_bonus.transition_side = 0;
+        let mut gm2 = GameManagerState::default();
+        gm2.game_mode = 0;
+        gm2.difficulty = 1;
+        gm2.stage_number = 8;
+        gm2.sides[0].runtime.value00 = 3.5;
+        let mut score2 = ScoreData::default();
+        let mut config2 = GameConfig::initialize();
+        config2.value_ac = 1;
+        no_bonus.initialize_result_bonus(
+            &mut gm2,
+            &mut players,
+            &mut anm,
+            &mut rng,
+            &mut score2,
+            &config2,
+        );
+        assert_eq!(no_bonus.result_values[6], 0);
+        assert_eq!(gm2.sides[0].runtime.score, 0);
+    }
+
+    #[test]
+    fn transition_frames_emit_shakes_aux_cleanup_and_parameter() {
+        let mut manager = FrontManager::new();
+        manager.transition_vm_count = 1;
+        manager.transition_side = 1;
+        let mut gm = GameManagerState::default();
+        gm.game_mode = 0;
+        gm.difficulty = 1;
+        gm.stage_number = 0;
+        gm.runtime_values = [0, 1, 0, 0];
+        gm.sides[0].runtime.value00 = 1.5;
+        gm.sides[1].runtime.result_transition = 0.0;
+        let mut players = [PlayerState::new(0, 0, 0), PlayerState::new(1, 0, 0)];
+        let mut anm = AnmManager::new();
+        let mut rng = Rng::new(6);
+        for player in &mut players {
+            player.initialize_added_state(&mut gm, &mut rng);
+        }
+        players[0].owner_state.max_value = 100;
+        let input = ReplayInputState::default();
+        let mut score = ScoreData::default();
+        let config = GameConfig::initialize();
+        gm.sides[0].runtime.score = 0;
+        gm.sides[0].runtime.value00 = 1.5;
+        gm.sides[1].runtime.result_transition = 0.0;
+        let mut saw_frame0 = false;
+        let mut saw_frame30 = false;
+        let mut saw_frame160 = false;
+        let mut saw_frame190 = false;
+        for _ in 0..191 {
+            let events = manager.update(
+                &input,
+                &mut gm,
+                &mut players,
+                &mut anm,
+                &mut rng,
+                1.0,
+                2,
+                &mut score,
+                &config,
+            );
+            match manager.transition_frame.wrapping_sub(1) {
+                0 => {
+                    assert!(events.contains(&FrontManagerEvent::ClearCardAttackTimer {
+                        side: 0
+                    }));
+                    assert_eq!(gm.flags & 0x1800, 0x800);
+                    assert_eq!(gm.sides[0].runtime.score, 10);
+                    assert!(players[0].active_regions.len() >= 2);
+                    saw_frame0 = true;
+                }
+                30 => {
+                    assert!(events.contains(&FrontManagerEvent::PlaySound {
+                        id: 49,
+                        pan: 0
+                    }));
+                    assert!(events.contains(&FrontManagerEvent::SetBackgroundTransition {
+                        side: 0,
+                        mode: 1,
+                        frames: 30
+                    }));
+                    assert!(events.contains(&FrontManagerEvent::StartShake {
+                        duration: 60,
+                        primary: 16,
+                        context: 0
+                    }));
+                    assert!(events.contains(&FrontManagerEvent::StartShake {
+                        duration: 60,
+                        primary: 4,
+                        context: 1
+                    }));
+                    saw_frame30 = true;
+                }
+                60 => {
+                    assert!((gm.sides[0].runtime.value00 - 0.5).abs() < f32::EPSILON);
+                    assert_eq!(gm.sides[0].runtime.result_transition, 1.0);
+                    assert!(manager.transition_started);
+                }
+                160 => {
+                    assert!(events.contains(&FrontManagerEvent::BeginAuxTransition));
+                    saw_frame160 = true;
+                }
+                190 => {
+                    assert!(events.contains(&FrontManagerEvent::CleanupGameplayState));
+                    assert_eq!(
+                        gm.sides[1].selected_parameter,
+                        opponent_parameter_at(46)
+                    );
+                    saw_frame190 = true;
+                }
+                _ => {}
+            }
+        }
+        assert!(saw_frame0 && saw_frame30 && saw_frame160 && saw_frame190);
     }
 }

@@ -36,10 +36,10 @@ percentage is a measure of translated C++ source, not a proof of identical
 runtime behavior; correctness still relies on `cargo test`, real-asset checks,
 and gameplay verification. Because the TH09 port is an in-progress vertical
 slice, several modules are deliberately `partial`: pending areas include
-ending/result transition wiring, some 3D ANM draw paths, MIDI synthesis and
-netplay. The screen-effect chain, ending script runtime and replay
-recording/playback runtime are translated and tested, while remaining
-FrontFactory/GameManager flow handoffs are still being wired. Wholly pending
+some 3D ANM draw paths, MIDI synthesis and netplay. The screen-effect chain,
+ending script runtime, replay recording/playback runtime and FrontFactory
+round/result transition flow are translated and tested, while remaining
+GameManager/Supervisor flow handoffs are still being wired. Wholly pending
 modules use `partial` with
 `notes` explaining that they are not translated yet, since the schema has no
 separate `unported` state; their presence in the `implementation present` row
@@ -80,9 +80,9 @@ reference checkout (only `matches.csv` joined with `function-origins.csv` and
 | :--- | ---: | ---: |
 | C++ reference authored functions exact | 1036 / 1036 (100.00%) | 290,096 / 290,096 (100.00%) |
 | Rust implementation present (verified + ported + partial) | 1036 / 1036 (100.00%) | 290,096 / 290,096 (100.00%) |
-| Rust verified by module tests | 672 / 1036 (64.86%) | 203,521 / 290,096 (70.16%) |
+| Rust verified by module tests | 694 / 1036 (66.99%) | 214,622 / 290,096 (73.98%) |
 | Rust ported (not unit-verified per module) | 31 / 1036 (2.99%) | 4,431 / 290,096 (1.53%) |
-| Rust partial / approximate | 333 / 1036 (32.14%) | 82,144 / 290,096 (28.32%) |
+| Rust partial / approximate | 311 / 1036 (30.02%) | 71,043 / 290,096 (24.49%) |
 | Excluded (debug-only C++ code) | 0 / 1036 (0.00%) | 0 / 290,096 (0.00%) |
 
 ### Per-module ledger
@@ -97,7 +97,7 @@ reference checkout (only `matches.csv` joined with `function-origins.csv` and
 | `Effect` | `src/core/effect.rs` | verified | 51 | 15,755 | EffectManager pools, 38 template rows, initialize/update/draw callbacks, draw groups and typed bridge events |
 | `Supervisor` | `src/app.rs`<br>`src/core/game.rs`<br>`src/core/gameplay.rs`<br>`src/core/front_manager.rs`<br>`src/audio/audio.rs`<br>`src/platform.rs`<br>`src/pacer.rs`<br>`src/render/gfx.rs` | partial | 79 | 14,920 | App lifecycle, startup/config load, viewports, pacing, audio/music control and screen state wiring mapped onto Wayland/wgpu/oxisound; Windows D3D/DirectInput/thread/snapshot/FPS debug paths and network service updates not reproduced |
 | `EnemyManager` | `src/core/enemy_manager.rs`<br>`src/core/enemy_timeline.rs`<br>`src/core/ecl_vm.rs`<br>`src/core/gameplay.rs` | verified | 41 | 12,578 | Enemy pool/spawn templates, schedule timeline, active update loop, movement/facing, death modes/rewards, draw groups and gameplay integration |
-| `Front` | `src/core/front_manager.rs`<br>`src/core/front_message.rs`<br>`src/formats/frontmsg.rs`<br>`src/core/gameplay.rs` | partial | 22 | 11,101 | FrontFactory top panel, markers, labels, message VM/input interpreter, screen-fade events and spell cut-ins translated; round/result transition flow and result-bonus handoff remain pending |
+| `Front` | `src/core/front_manager.rs`<br>`src/core/front_message.rs`<br>`src/formats/frontmsg.rs`<br>`src/core/gameplay.rs` | verified | 22 | 11,101 | FrontFactory top panel, markers, labels, message VM/input interpreter, screen-fade events, spell cut-ins, round/result transition state machine, result bonus/score/unlock math, death-side selection, shakes/background transition events and gameplay cleanup wiring |
 | `BulletManager` | `src/core/etama.rs`<br>`src/core/bullet.rs`<br>`src/core/gameplay.rs` | verified | 42 | 10,606 | Etama primary/secondary/laser pools, spawn patterns, 18-record transform program, graze/collision, draw buckets and bullet events |
 | `Background` | `src/core/background.rs`<br>`src/core/stage_background.rs`<br>`src/formats/std.rs` | verified | 17 | 9,352 | STD parser, 35-opcode stage script, camera/fog interpolation, projected object/instance rendering and ribbons |
 | `FrontSide` | `src/core/front_side.rs` | verified | 17 | 7,205 | Per-side front.anm HUD VM groups, score/charge/life digits, meter/marker/timing state, aux overlay scripts and transition triangles |
