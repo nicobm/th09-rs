@@ -843,6 +843,14 @@ impl Gfx {
         self.queue.submit([enc.finish()]);
     }
 
+    /// Rebind the window surface to a freshly created window (used on COSMIC
+    /// when switching fullscreen -> windowed without resizing the old window).
+    pub fn replace_window(&mut self, window: Arc<winit::window::Window>) -> anyhow::Result<()> {
+        self.surface = None;
+        self.window = None;
+        self.attach(window)
+    }
+
     // A surface for `window` on the same device, same format and present mode (new or lost surface).
     fn attach(&mut self, window: Arc<winit::window::Window>) -> anyhow::Result<()> {
         if self.headless {

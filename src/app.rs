@@ -72,10 +72,10 @@ struct Running {
     /// configure updates the frame state; keep re-applying for the whole
     /// window rather than trusting the first optimistic Resized event.
     windowed_resize_frames: u16,
-    /// COSMIC only: map one 1024x768 windowed frame before entering fullscreen
-    /// so cosmic-comp records the fixed 4:3 geometry to restore later.
-    launch_fullscreen_frames: u8,
-    launch_fullscreen_pending: bool,
+    /// COSMIC marks floating windows tiled and keeps their first size; create
+    /// a fresh fixed 1024x768 window on fullscreen -> windowed instead of
+    /// asking the compositor to resize the existing one.
+    pending_windowed_recreate: bool,
     gameplay: Option<Gameplay>,
 }
 
@@ -196,7 +196,7 @@ async fn load(
     let headless = settings.headless;
     Ok(Box::new(Running {
         window,
-        fullscreen: false,
+        fullscreen: true,
         data,
         session,
         host: AppHost::new(Storage::new(settings.save_dir.clone())),
@@ -221,8 +221,7 @@ async fn load(
             arrow: true,
         },
         windowed_resize_frames: 0,
-        launch_fullscreen_frames: if headless { 0 } else { u8::from(is_cosmic_desktop()) },
-        launch_fullscreen_pending: false,
+        pending_windowed_recreate: false,
         gameplay: None,
     }))
 }
@@ -233,11 +232,7 @@ impl ApplicationHandler<UserEvent> for App {
             return;
         }
         let window = Arc::new(
-            el.create_window(window_attrs(
-                    self.setup.headless,
-                    self.fullscreen,
-                    is_cosmic_desktop(),
-                ))
+            el.create_window(window_attrs(self.setup.headless, self.fullscreen))
                 .expect("create Wayland window"),
         );
         activate_game_window(&window);
@@ -261,11 +256,11 @@ impl ApplicationHandler<UserEvent> for App {
         match ev {
             UserEvent::Ready(mut r) => {
                 let fullscreen = !r.headless;
-                if !r.headless && r.launch_fullscreen_frames == 0 {
+                if !r.headless {
                     apply_window_mode(&r.window, fullscreen);
                 }
-                r.fullscreen = fullscreen && r.launch_fullscreen_frames == 0;
-                self.fullscreen = r.fullscreen;
+                r.fullscreen = fullscreen;
+                self.fullscreen = fullscreen;
                 r.pacer.start(Instant::now());
                 self.shell = Shell::Running(r);
                 if let Shell::Running(r) = &self.shell
@@ -318,7 +313,14 @@ impl ApplicationHandler<UserEvent> for App {
         el.set_control_flow(ControlFlow::Wait);
     }
 
-    fn window_event(&mut self, el: &ActiveEventLoop, _: WindowId, ev: WindowEvent) {
+    fn window_event(&mut self, el: &ActiveEventLoop, window_id: WindowId, ev: WindowEvent) {
+        if self
+            .window
+            .as_ref()
+            .is_some_and(|window| window.id() != window_id)
+        {
+            return;
+        }
         if let WindowEvent::ModifiersChanged(m) = &ev {
             self.alt = m.state().alt_key();
         }
@@ -332,6 +334,7 @@ impl ApplicationHandler<UserEvent> for App {
                     Shell::Loading => self.fullscreen,
                 };
                 self.apply_fullscreen_mode(!current);
+                self.flush_pending_window_change(el);
             }
             return;
         }
@@ -351,6 +354,7 @@ impl ApplicationHandler<UserEvent> for App {
                 }
             }
         }
+        self.flush_pending_window_change(el);
     }
 }
 
@@ -379,10 +383,43 @@ impl App {
     fn apply_fullscreen_mode(&mut self, on: bool) {
         self.fullscreen = on;
         if let Shell::Running(r) = &mut self.shell {
+            if !on && is_cosmic_desktop() && !r.headless {
+                r.pending_windowed_recreate = true;
+                return;
+            }
             r.fullscreen = on;
             r.windowed_resize_frames = if on { 0 } else { 180 };
         }
         apply_window_mode(self.window(), on);
+    }
+
+    fn flush_pending_window_change(&mut self, el: &ActiveEventLoop) {
+        let Shell::Running(r) = &mut self.shell else {
+            return;
+        };
+        if !r.pending_windowed_recreate || r.headless {
+            return;
+        }
+        r.pending_windowed_recreate = false;
+        let new_window = Arc::new(
+            el.create_window(window_attrs(false, false))
+                .expect("create windowed Wayland window"),
+        );
+        activate_game_window(&new_window);
+        if let Err(e) = r.gfx.replace_window(new_window.clone()) {
+            log::error!("windowed surface: {e:#}");
+        }
+        r.window = new_window.clone();
+        self.window = Some(new_window.clone());
+        r.fullscreen = false;
+        r.windowed_resize_frames = 0;
+        r.wake = Some(Instant::now());
+        log::debug!(
+            "window mode: fullscreen=false inner={}x{} (recreated window)",
+            new_window.inner_size().width,
+            new_window.inner_size().height
+        );
+        new_window.request_redraw();
     }
 }
 
@@ -474,9 +511,13 @@ fn frame(r: &mut Running) -> Frame {
                 TitleEvent::VolumesChanged { bgm, sfx } => r.audio.set_volumes(bgm, sfx),
                 TitleEvent::FullscreenChanged(fullscreen) => {
                     if !r.headless {
-                        r.fullscreen = fullscreen;
-                        r.windowed_resize_frames = if fullscreen { 0 } else { 180 };
-                        apply_window_mode(&r.window, fullscreen);
+                        if !fullscreen && is_cosmic_desktop() {
+                            r.pending_windowed_recreate = true;
+                        } else {
+                            r.fullscreen = fullscreen;
+                            r.windowed_resize_frames = if fullscreen { 0 } else { 180 };
+                            apply_window_mode(&r.window, fullscreen);
+                        }
                     }
                 }
                 TitleEvent::PlayAudio(path) => {
@@ -593,12 +634,6 @@ fn frame(r: &mut Running) -> Frame {
     }
     r.rec.present();
     r.gfx.submit(&mut r.rec);
-    if r.launch_fullscreen_frames > 0 && !r.fast_frames {
-        r.launch_fullscreen_frames -= 1;
-        if r.launch_fullscreen_frames == 0 {
-            r.launch_fullscreen_pending = true;
-        }
-    }
     if !r.fast_frames {
         r.window.request_redraw();
     }
@@ -653,12 +688,6 @@ fn game_event(el: &ActiveEventLoop, r: &mut Running, window: &Arc<Window>, ev: &
         WindowEvent::RedrawRequested => {
             if r.fast_frames {
                 return;
-            }
-            if r.launch_fullscreen_pending {
-                r.launch_fullscreen_pending = false;
-                r.fullscreen = true;
-                r.windowed_resize_frames = 0;
-                apply_window_mode(&r.window, true);
             }
             match frame(r) {
                 Frame::Continue => {}
@@ -916,9 +945,9 @@ fn apply_window_mode(window: &Window, fullscreen: bool) {
 
 /// COSMIC marks every floating window with xdg tiled states (for corner
 /// clipping), so cosmic-comp keeps a window's first size and ignores later
-/// min/max/request_inner_size changes (pop-os/cosmic-comp#3029). Creating the
-/// window windowed at 1024x768 first lets it record that fixed 4:3 geometry;
-/// the regular fullscreen request then runs in UserEvent::Ready.
+/// min/max/request_inner_size changes (pop-os/cosmic-comp#3029). Switching to
+/// windowed mode creates a fresh fixed 1024x768 window whose first size is
+/// therefore the requested 4:3 one.
 fn desktop_is_cosmic(value: &str) -> bool {
     value.to_ascii_uppercase().contains("COSMIC")
 }
@@ -930,11 +959,7 @@ fn is_cosmic_desktop() -> bool {
         .any(|value| desktop_is_cosmic(&value))
 }
 
-fn window_attrs(
-    headless: bool,
-    fullscreen: bool,
-    defer_fullscreen: bool,
-) -> winit::window::WindowAttributes {
+fn window_attrs(headless: bool, fullscreen: bool) -> winit::window::WindowAttributes {
     let mut attrs = Window::default_attributes()
         .with_title(WINDOW_TITLE)
         .with_inner_size(default_windowed_size())
@@ -942,7 +967,7 @@ fn window_attrs(
         // Wayland compositors keep the 4:3 min/max hints across transitions.
         .with_resizable(false)
         .with_visible(!headless);
-    if !headless && fullscreen && !defer_fullscreen {
+    if !headless && fullscreen {
         attrs = attrs.with_fullscreen(Some(Fullscreen::Borderless(None)));
     }
     crate::icon::attrs(attrs)
