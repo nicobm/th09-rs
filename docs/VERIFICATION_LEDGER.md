@@ -125,13 +125,13 @@ diagnostic; do not copy its output by hand into these tables.
 
 | Metric | Covered | Required | Coverage |
 | :--- | ---: | ---: | ---: |
-| Golden format / pipeline checks | 39 | 39 | 100.00% |
+| Golden format / pipeline checks | 43 | 43 | 100.00% |
 | Headless scenarios | 38 | 38 | 100.00% |
 | Live-asset scenarios | 8 | 8 | 100.00% |
 | All required scenarios | 46 | 46 | 100.00% |
 | Engineering guardrails | 3 | 3 | 100.00% |
 
-Detected Rust `#[test]` functions: 296.
+Detected Rust `#[test]` functions: 302.
 
 ### Engineering guardrails
 
@@ -160,6 +160,10 @@ Guardrails passing: 3 / 3 (100.00%).
 | WAV parser + mixer | audio | `test:src/audio/audio.rs::wav_parse_and_mixer_render` | covered | RIFF/WAVE PCM parsing and SE mixer rendering |
 | BGM PCM ring | audio | `test:src/audio/bgm.rs::pcm_writer_blocks_cut_and_pad` | covered | Streaming PCM block publication and padding |
 | ANM entry/texture layout | anm | `test:src/formats/anm.rs::decode_covers_signature_table` | covered | THTX signature table and ANM entry layout |
+| SMF header and track parsing | midi | `test:src/formats/midi.rs::parse_header_and_tracks` | covered | Standard MIDI header format/division and MTrk body extraction plus rejection cases |
+| MIDI sequencer events and timing | midi | `test:src/audio/midi.rs::parse_events_tempo_running_status_channels_and_sysex` | covered | Tempo fold, channel messages, control state, SysEx pending headers and end-of-track |
+| MIDI loop markers and fades | midi | `test:src/audio/midi.rs::loop_markers_restore_all_track_cursors_and_timing` | covered | CC2/CC4 loop checkpoint timing and cursor restoration |
+| MIDI fade and volume controllers | midi | `test:src/audio/midi.rs::fade_out_and_channel_volume_scaling` | covered | SetFadeOut 1 ms progression and CC7 channel volume scaling |
 | ANM projection absolute helper | anm | `test:src/core/fmath.rs::anm_projection_abs_handles_signs_and_nan` | covered | AnmProjectionAbs sign/NaN behavior used by projected anchor offsets |
 | ANM VM execution | anm | `test:src/core/anmvm.rs::anim_format_ins_api_is_exercised` | covered | ANM opcode/interpolation execution API |
 | ANM 3D projection and draws | anm | `test:src/core/anm_manager.rs::draw_3d_uses_matrix2_texture_matrix_mix_and_camera_state` | covered | D3DXVec3Project derivatives, VM matrix cache, texture transform, mix color and camera-mode projection state |

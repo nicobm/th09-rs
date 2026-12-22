@@ -419,7 +419,7 @@ fn frame(r: &mut Running) -> Frame {
                     if r.session.config.music_mode == 1 {
                         r.audio.play_music_id(id);
                     } else if r.session.config.music_mode == 2 {
-                        log::info!("MIDI mode selected; track {id} not rendered yet");
+                        r.audio.play_midi_id(id);
                     }
                 }
                 TitleEvent::StopMusic => r.audio.stop_bgm(),
@@ -442,11 +442,21 @@ fn frame(r: &mut Running) -> Frame {
                 TitleEvent::PlayAudio(path) => {
                     let stem = path.rsplit_once('.').map_or(path.as_str(), |(s, _)| s);
                     let base = stem.rsplit(['/', '\\']).next().unwrap_or(stem);
-                    let wav = format!("{base}.wav");
-                    r.audio.play_bgm_by_name(&wav);
+                    if r.session.config.music_mode == 2 {
+                        r.audio.play_midi_name(&format!("{base}.mid"));
+                    } else {
+                        let wav = format!("{base}.wav");
+                        r.audio.play_bgm_by_name(&wav);
+                    }
                 }
                 TitleEvent::PauseMusic(paused) => r.audio.pause_bgm(paused),
-                TitleEvent::FadeOutMusic => r.audio.fade_out_bgm(20.0),
+                TitleEvent::FadeOutMusic => {
+                    if r.session.config.music_mode == 2 {
+                        r.audio.fade_out_midi(20_000);
+                    } else {
+                        r.audio.fade_out_bgm(20.0);
+                    }
+                }
                 TitleEvent::SaveScore(bytes) => {
                     if let Err(e) = r.data.write_save("score.dat", &bytes) {
                         log::warn!("score.dat: {e}");
@@ -616,7 +626,11 @@ fn update_gameplay(r: &mut Running) -> GameplayStep {
     let music_mode = r.session.config.music_mode;
     let fade_out_music = gameplay.take_fade_out_music();
     if fade_out_music {
-        r.audio.fade_out_bgm(3.0);
+        if music_mode == 2 {
+            r.audio.fade_out_midi(3_000);
+        } else {
+            r.audio.fade_out_bgm(3.0);
+        }
     }
     let events = gameplay.take_ascii_events();
     let mut step = GameplayStep::Continue;
@@ -639,6 +653,8 @@ fn update_gameplay(r: &mut Running) -> GameplayStep {
             crate::core::ascii::AsciiEvent::StartLoadedMusic => {
                 if music_mode == 1 {
                     r.audio.play_music_id(music_id);
+                } else if music_mode == 2 {
+                    r.audio.play_midi_id(music_id);
                 }
             }
             crate::core::ascii::AsciiEvent::SetSupervisorState(state) => match state {
@@ -688,7 +704,7 @@ fn start_gameplay(r: &mut Running, info: GameManagerState) -> anyhow::Result<()>
     if r.session.config.music_mode == 1 {
         r.audio.play_music_id(music_id);
     } else if r.session.config.music_mode == 2 {
-        log::info!("MIDI mode selected; stage track {music_id} not rendered yet");
+        r.audio.play_midi_id(music_id);
     }
     Ok(())
 }
@@ -732,6 +748,8 @@ fn reset_to_title(r: &mut Running) {
     }
     if r.session.config.music_mode == 1 {
         r.audio.play_music_id(0);
+    } else if r.session.config.music_mode == 2 {
+        r.audio.play_midi_id(0);
     }
 }
 

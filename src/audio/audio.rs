@@ -409,21 +409,53 @@ struct Mixer {
     bgm_fade_accum: f32,
     bgm_ended: bool,
     stopped: bool,
+    midi: Option<crate::audio::midi::Player>,
+    font: Option<Arc<rustysynth::SoundFont>>,
 }
 
 impl Mixer {
-    fn bgm_gain(&self) -> f32 {
-        db_gain(shape_bgm_volume_db(
-            self.bgm_fade.volume_db,
-            i32::from(self.bgm_volume),
-        ))
+    /// The MIDI player for the current output rate, recreated from the
+    /// SoundFont when the device rate changes.
+    fn midi(&mut self) -> Option<&mut crate::audio::midi::Player> {
+        let rate = self.out_rate as u32;
+        if self.midi.as_ref().is_none_or(|p| p.rate() != rate) {
+            let font = self.font.as_ref()?.clone();
+            let mut player = match crate::audio::midi::Player::new(&font, rate) {
+                Ok(player) => player,
+                Err(e) => {
+                    log::warn!("midi synth: {e:#}");
+                    self.font = None;
+                    return None;
+                }
+            };
+            if let Some(old) = self.midi.take() {
+                player.seq = old.seq;
+                player.playing = old.playing;
+            }
+            self.midi = Some(player);
+        }
+        self.midi.as_mut()
+    }
+
+    fn stop_midi(&mut self) {
+        if let Some(player) = self.midi.as_mut() {
+            player.stop();
+        }
     }
 
     fn render(&mut self, out: &mut [f32], channels: usize) {
         let step = BGM_RATE / self.out_rate;
         let tick = (self.out_rate / 60.0) as f32;
-        let mut bgm_gain = self.bgm_gain();
-        for fr in out.chunks_exact_mut(channels) {
+        let frames = out.len() / channels;
+        if self.midi.is_some() {
+            self.midi();
+        }
+        let midi = self.midi.as_mut().map(|p| p.render(frames));
+        let mut bgm_gain = db_gain(shape_bgm_volume_db(
+            self.bgm_fade.volume_db,
+            i32::from(self.bgm_volume),
+        ));
+        for (frame_index, fr) in out.chunks_exact_mut(channels).enumerate() {
             if self.bgm_fade.fade_type != FADE_NONE {
                 self.bgm_fade_accum += 1.0;
                 while self.bgm_fade_accum >= tick {
@@ -434,7 +466,10 @@ impl Mixer {
                         self.bgm_ended = true;
                     }
                 }
-                bgm_gain = self.bgm_gain();
+                bgm_gain = db_gain(shape_bgm_volume_db(
+                    self.bgm_fade.volume_db,
+                    i32::from(self.bgm_volume),
+                ));
             }
             let (mut l, mut r) = if !self.stopped && !self.bgm_ended {
                 match &mut self.music {
@@ -446,6 +481,15 @@ impl Mixer {
             };
             l *= bgm_gain;
             r *= bgm_gain;
+            if let Some((midi_left, midi_right)) = midi
+                && let (Some(&ml), Some(&mr)) = (
+                    midi_left.get(frame_index),
+                    midi_right.get(frame_index),
+                )
+            {
+                l += ml;
+                r += mr;
+            }
             for vc in self.voices.iter_mut().filter(|v| v.playing) {
                 let Some(w) = &vc.wave else { continue };
                 let i = vc.pos as usize;
@@ -486,10 +530,12 @@ pub struct Audio {
     tracks: Vec<Track>,
     bgm_path: Option<PathBuf>,
     open_stream: OpenStream,
+    midi_files: HashMap<String, Arc<[u8]>>,
 }
 
 impl Audio {
     pub fn new(cfg: AudioConfig) -> Self {
+        let no_audio = cfg.no_audio || std::env::var_os("TH09_NO_AUDIO").is_some();
         let mixer = Arc::new(Mutex::new(Mixer {
             voices: vec![Voice::default(); 54],
             out_rate: BGM_RATE,
@@ -497,26 +543,67 @@ impl Audio {
             sfx_volume: 100,
             ..Default::default()
         }));
+        if !no_audio {
+            let configured = std::env::var_os("TH09_SOUNDFONT").map(PathBuf::from);
+            let dirs = crate::startup::soundfont_dirs();
+            if let Some(path) = crate::audio::midi::find_soundfont(
+                configured.as_deref(),
+                &dirs,
+            ) {
+                match crate::audio::midi::load_soundfont(&path) {
+                    Ok(font) => {
+                        log::info!("midi: soundfont {}", path.display());
+                        lock(&mixer).font = Some(font);
+                    }
+                    Err(e) => log::warn!("midi: {e:#}"),
+                }
+            } else {
+                log::info!("midi: no SoundFont found (set TH09_SOUNDFONT); MIDI mode stays silent");
+            }
+        }
         Self {
             mixer,
             stream: None,
             lost: Arc::new(AtomicBool::new(false)),
             started: false,
-            no_audio: cfg.no_audio || std::env::var_os("TH09_NO_AUDIO").is_some(),
+            no_audio,
             retry_at: None,
             tracks: Vec::new(),
             bgm_path: None,
             open_stream,
+            midi_files: HashMap::new(),
         }
     }
 
-    /// Load `bgm/thbgm.fmt` (from the archive) and locate `thbgm.dat`.
+    /// Load `bgm/thbgm.fmt` (from the archive), locate `thbgm.dat`, and
+    /// collect archive `.mid` members for MIDI music mode.
     pub fn init_bgm(&mut self, archive: &Archive, bgm_path: Option<PathBuf>) {
         self.bgm_path = bgm_path;
         match archive.read("bgm/thbgm.fmt") {
             Ok(data) => self.tracks = thbgm::parse_fmt(&data),
             Err(e) => log::warn!("bgm/thbgm.fmt: {e}"),
         }
+        let mut midi_files = HashMap::new();
+        for entry in archive.entries() {
+            let base = entry
+                .name
+                .rsplit(['/', '\\'])
+                .next()
+                .unwrap_or(&entry.name);
+            if !base.to_ascii_lowercase().ends_with(".mid") {
+                continue;
+            }
+            match archive.read(&entry.name) {
+                Ok(data) => {
+                    midi_files.insert(
+                        base.to_ascii_lowercase(),
+                        Arc::<[u8]>::from(data),
+                    );
+                }
+                Err(e) => log::warn!("midi {}: {e}", entry.name),
+            }
+        }
+        self.midi_files = midi_files;
     }
 
     /// Apply the 0..100 BGM/SFX volume settings from `GameConfiguration`.
@@ -602,6 +689,51 @@ impl Audio {
         self.play_bgm_by_name(wav);
     }
 
+    /// `Supervisor::PlayMusic` MIDI mode: convert the table WAV name to its
+    /// archive `.mid` counterpart and play it through the MIDI sequencer.
+    pub fn play_midi_id(&mut self, id: i32) {
+        let Some((_, wav, _, _)) = MUSIC_TRACKS.iter().find(|(tid, ..)| *tid == id) else {
+            log::warn!("music id {id}: unknown");
+            return;
+        };
+        let midi = match wav.strip_suffix(".wav") {
+            Some(stem) => format!("{stem}.mid"),
+            None => wav.to_string(),
+        };
+        self.play_midi_name(&midi);
+    }
+
+    pub fn play_midi_name(&mut self, midi_name: &str) {
+        let Some(bytes) = self
+            .midi_files
+            .get(&midi_name.to_ascii_lowercase())
+            .cloned()
+        else {
+            log::warn!("midi: {midi_name} not in archive");
+            return;
+        };
+        let mut m = lock(&self.mixer);
+        m.generation += 1;
+        m.music = None;
+        m.stopped = false;
+        m.bgm_ended = false;
+        m.bgm_fade = StreamingFade::default();
+        m.bgm_fade_accum = 0.0;
+        if let Some(player) = m.midi() {
+            if let Err(e) = player.load_and_play(bytes.as_ref()) {
+                log::warn!("midi: {midi_name}: {e:#}");
+            }
+        } else {
+            log::warn!("midi: no SoundFont; {midi_name} cannot play");
+        }
+    }
+
+    pub fn fade_out_midi(&mut self, ms: u32) {
+        if let Some(player) = lock(&self.mixer).midi() {
+            player.fade_out_ms(ms);
+        }
+    }
+
     fn play_track(&mut self, t: Track) {
         if self.no_audio {
             return;
@@ -612,6 +744,7 @@ impl Audio {
         };
         let generation = {
             let mut m = lock(&self.mixer);
+            m.stop_midi();
             m.generation += 1;
             m.music = None;
             m.stopped = false;
@@ -659,6 +792,7 @@ impl Audio {
         if let Some(music) = &mut m.music {
             music.cursor = 0.0;
         }
+        m.stop_midi();
     }
 
     pub fn pause_bgm(&mut self, paused: bool) {
@@ -675,6 +809,7 @@ impl Audio {
 
     pub fn release_bgm(&mut self) {
         let mut m = lock(&self.mixer);
+        m.stop_midi();
         m.generation += 1;
         m.music = None;
         m.bgm_fade = StreamingFade::default();

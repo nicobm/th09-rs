@@ -3,3 +3,4 @@
 #[allow(clippy::module_inception)]
 pub mod audio;
 pub mod bgm;
+pub mod midi;

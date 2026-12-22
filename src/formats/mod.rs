@@ -12,6 +12,7 @@ pub mod ecl;
 pub mod frontmsg;
 pub mod img;
 pub mod lzss;
+pub mod midi;
 pub mod reader;
 pub mod replay;
 pub mod score;
