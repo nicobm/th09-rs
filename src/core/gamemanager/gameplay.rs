@@ -1135,13 +1135,13 @@ impl Gameplay {
                     match pool {
                         EffectPool::Side(s) => {
                             if let Some(manager) = effects.get_mut(s) {
-                                manager.spawn_effect_in_fixed_slot(
+                                manager.spawn_reserved_effect(
                                     id, position, slot_index, color, &mut ctx,
                                 );
                             }
                         }
                         EffectPool::Shared => {
-                            shared_effects.spawn_effect_in_fixed_slot(
+                            shared_effects.spawn_reserved_effect(
                                 id, position, slot_index, color, &mut ctx,
                             );
                         }
@@ -3708,7 +3708,7 @@ mod tests {
                 input.update_live(SHOT);
                 input.capture_live_to_history();
                 input.update_history();
-                player.update_charge_attack(&input, &cfg, &mut gm, 1.0, false);
+                player.update_shot_input(&input, &cfg, &mut gm, 1.0, false);
             }
             (
                 player.timer303a4.current,

@@ -438,8 +438,8 @@ impl PlayerState {
         });
     }
 
-    /// `Player::CalcItemBoxCollision`.
-    pub fn calc_item_box_collision(&self, position: Float3, half_size: Float3) -> bool {
+    /// `Player::CheckHitBox`.
+    pub fn check_hit_box(&self, position: Float3, half_size: Float3) -> bool {
         let incoming_min_x = position.x - half_size.x;
         let incoming_min_y = position.y - half_size.y;
         let incoming_max_x = position.x + half_size.x;
@@ -450,15 +450,15 @@ impl PlayerState {
             || self.collision_bounds_max.y < incoming_min_y)
     }
 
-    /// `Player::CalcCircleCollision`.
-    pub fn calc_circle_collision(&self, position: Float3, radius: f32) -> bool {
+    /// `Player::CheckHitCircle`.
+    pub fn check_hit_circle(&self, position: Float3, radius: f32) -> bool {
         let delta = self.position - position;
         let collision_radius =
             radius + self.primary_sht.as_ref().map_or(0.0, |sht| sht.hurtbox_size);
         delta.x * delta.x + delta.y * delta.y < collision_radius * collision_radius
     }
 
-    /// `Player::CalcLaserHitbox`.
+    /// `Player::CheckLaserHit`.
     pub fn check_laser_hit(
         &self,
         position: Float3,
@@ -499,8 +499,8 @@ impl PlayerState {
         }
     }
 
-    /// `Player::CalcItemCollectionCollision`.
-    pub fn calc_item_collection_collision(&self, position: Float3, size: Float3) -> bool {
+    /// `Player::TouchesGrazeBox`.
+    pub fn touches_graze_box(&self, position: Float3, size: Float3) -> bool {
         if self.update_state != 0 && self.update_state != 3 {
             return false;
         }
@@ -522,7 +522,7 @@ impl PlayerState {
         for (index, record) in self.collision_query.iter().copied().enumerate() {
             let hit = if record.radius == 0.0 {
                 if record.angle == 0.0 {
-                    self.calc_item_box_collision(record.position, record.half_size)
+                    self.check_hit_box(record.position, record.half_size)
                 } else {
                     self.check_laser_hit(
                         record.position,
@@ -533,7 +533,7 @@ impl PlayerState {
                     ) != 0
                 }
             } else {
-                self.calc_circle_collision(record.position, record.radius)
+                self.check_hit_circle(record.position, record.radius)
             };
             if hit {
                 return Some(index);
@@ -562,7 +562,7 @@ impl PlayerState {
         for (index, record) in self.collision_query.iter().copied().enumerate() {
             let hit = if record.radius == 0.0 {
                 if record.angle == 0.0 {
-                    self.calc_item_box_collision(record.position, record.half_size)
+                    self.check_hit_box(record.position, record.half_size)
                 } else {
                     self.check_laser_hit(
                         record.position,
@@ -573,7 +573,7 @@ impl PlayerState {
                     ) != 0
                 }
             } else {
-                self.calc_circle_collision(
+                self.check_hit_circle(
                     record.position,
                     extra_radius + record.radius,
                 )

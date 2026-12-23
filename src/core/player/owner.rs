@@ -325,7 +325,7 @@ impl PlayerState {
             }
             let tail_position = self.tail_states[tail_index].position;
             let tail_kind = self.tail_states[tail_index].kind;
-            if self.calc_item_collection_collision(tail_position, collection_size) {
+            if self.touches_graze_box(tail_position, collection_size) {
                 match tail_kind {
                     TAIL_RESPAWN_RESOURCE => self.add_unknown30388(400.0),
                     TAIL_OPPONENT_BURST => {

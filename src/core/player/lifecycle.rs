@@ -354,7 +354,7 @@ impl PlayerState {
         false
     }
 
-    /// `Player::CheckBulletCollision`.
+    /// `Player::CheckHitAreas`.
     pub fn check_hit_areas(
         &mut self,
         position: Float3,
@@ -468,7 +468,7 @@ impl PlayerState {
         0
     }
 
-    /// `Player::CheckGrazeCollision`.
+    /// `Player::CheckGraze`.
     pub fn check_graze(
         &mut self,
         position: Float3,
@@ -591,7 +591,7 @@ impl PlayerState {
                 }
             }
             if inputs.front_transition_vm_count == 0 {
-                self.update_charge_attack(
+                self.update_shot_input(
                     input,
                     config,
                     game_manager,

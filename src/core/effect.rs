@@ -483,7 +483,7 @@ impl EffectManager {
         self.primary_count.wrapping_add(self.secondary_count)
     }
 
-    /// `EffectManager::ResetPool`.
+    /// `EffectManager::Reset`.
     pub fn reset(&mut self) {
         let len = self.effects.len();
         self.effects = (0..len).map(|_| Effect::default()).collect();
@@ -491,7 +491,7 @@ impl EffectManager {
         self.draw_tails = [None; EFFECT_DRAW_GROUP_COUNT];
     }
 
-    /// `EffectManager::ReleasePool`.
+    /// `EffectManager::FreeEffects`.
     pub fn free_effects(&mut self) -> i32 {
         self.effects.clear();
         0
@@ -522,8 +522,8 @@ impl EffectManager {
             .and_then(|index| self.effects.get_mut(index))
     }
 
-    /// `EffectManager::InitializeEffect`.
-    pub fn initialize_effect_at(
+    /// `EffectManager::StartEffect`.
+    pub fn start_effect(
         &mut self,
         index: usize,
         effect_id: i32,
@@ -639,7 +639,7 @@ impl EffectManager {
                 .get(effect_slot)
                 .map_or(0, |effect| effect.active);
             if active == 0 {
-                self.initialize_effect_at(
+                self.start_effect(
                     effect_slot,
                     effect_id,
                     position,
@@ -669,8 +669,8 @@ impl EffectManager {
         }
     }
 
-    /// `EffectManager::SpawnEffectInFixedSlot`.
-    pub fn spawn_effect_in_fixed_slot(
+    /// `EffectManager::SpawnReservedEffect`.
+    pub fn spawn_reserved_effect(
         &mut self,
         effect_id: i32,
         position: Float3,
@@ -682,7 +682,7 @@ impl EffectManager {
         if index >= self.effects.len() {
             return self.sentinel_index();
         }
-        self.initialize_effect_at(
+        self.start_effect(
             index,
             effect_id,
             position,
@@ -981,11 +981,10 @@ fn hermite_position(effect: &mut Effect) {
         + a * effect.axis0.y;
 }
 
-fn random_axes_initialize(
+fn initialize_random_axes(
     effect: &mut Effect,
     context: &mut EffectSpawnContext<'_>,
-    clear_delay: bool,
-) -> i32 {
+) {
     effect.axis0 = effect.position;
     effect.axis1.x = context
         .game_manager
@@ -1001,10 +1000,87 @@ fn random_axes_initialize(
     let angle1 = context.rng.f32_signed_in_range(PI);
     set_polar2d(&mut effect.origin, angle1, mag1);
     effect.frequency_or_duration = context.rng.f32_in_range(100.0) + 60.0;
-    if clear_delay {
-        effect.rotation_or_delay = 0.0;
+}
+
+/// `effect.cpp: InitEffectTypes1And2`.
+fn init_effect_types1_and_2(
+    effect: &mut Effect,
+    context: &mut EffectSpawnContext<'_>,
+) -> i32 {
+    initialize_random_axes(effect, context);
+    effect.rotation_or_delay = 0.0;
+    0
+}
+
+/// `effect.cpp: InitEffectTypes3And4`.
+fn init_effect_types3_and_4(
+    effect: &mut Effect,
+    context: &mut EffectSpawnContext<'_>,
+) -> i32 {
+    initialize_random_axes(effect, context);
+    0
+}
+
+/// `effect.cpp: InitOrientedEffect`.
+fn init_oriented_effect(effect: &mut Effect) -> i32 {
+    let offset = polar(effect.velocity.x, 256.0);
+    effect.position.x += offset[0];
+    effect.position.y += offset[1];
+    if let Some(vm) = effect.vms.first_mut() {
+        vm.rotation.z = wrap_add(effect.velocity.x, FRAC_PI_2);
     }
     0
+}
+
+/// `effect.cpp: EffectInitRing`.
+fn effect_init_ring(effect: &mut Effect) -> i32 {
+    let mut vertices = vec![EffectRingVertex::default(); 258];
+    effect.vertices = EffectVertices::Ring(vertices.clone());
+    effect.origin = effect.position;
+    effect.angle = effect.velocity.x;
+    effect.segments = 3;
+    effect.axis0 = Float3::new(0.0, 0.0, 1.0);
+    effect.axis1 = Float3::new(0.0, -1.0, 0.0);
+    effect.radius = effect.velocity.y;
+    effect.thickness = effect.velocity.z;
+    if let Some(vm) = effect.vms.first() {
+        fill_sprite_strip_vertices(vm, &mut vertices, 6);
+    }
+    if let EffectVertices::Ring(slot) = &mut effect.vertices {
+        *slot = vertices;
+    }
+    effect.ellipse_y = 0.0;
+    effect.rotation_or_delay = 0.0;
+    effect.frequency_or_duration = 0.0;
+    effect.draw_flag = 1;
+    effect.segments = 24;
+    0
+}
+
+/// `effect.cpp: UpdateEffectFromSprite`.
+fn update_effect_from_sprite(effect: &mut Effect) -> i32 {
+    let Some(vm) = effect.vms.first() else {
+        return 1;
+    };
+    effect.segments = vm.int_vars[0];
+    effect.frequency_or_duration = vm.int_vars[1] as f32;
+    effect.thickness = vm.scale.x;
+    effect.radius = vm.pos2.x;
+    effect.ellipse_y = vm.pos2.y;
+    effect.angle = vm.rotation.z;
+    effect.rotation_or_delay = vm.rotation.y;
+    effect.draw_flag = 1;
+    1
+}
+
+/// `effect.cpp: EffectUpdateFollowPlayer`.
+fn effect_update_follow_player(
+    effect: &mut Effect,
+    context: &EffectUpdateContext<'_>,
+    side_index: usize,
+) -> i32 {
+    effect.position = player_position(context.players, side_index);
+    1
 }
 
 fn run_initialize_callback(
@@ -1016,40 +1092,10 @@ fn run_initialize_callback(
     events: &mut Vec<EffectEvent>,
 ) -> i32 {
     match callback {
-        EffectInitializeCallback::Type1Type2 => random_axes_initialize(effect, context, true),
-        EffectInitializeCallback::Type3Type4 => random_axes_initialize(effect, context, false),
-        EffectInitializeCallback::OrientedOffset => {
-            let offset = polar(effect.velocity.x, 256.0);
-            effect.position.x += offset[0];
-            effect.position.y += offset[1];
-            if let Some(vm) = effect.vms.first_mut() {
-                vm.rotation.z = wrap_add(effect.velocity.x, FRAC_PI_2);
-            }
-            0
-        }
-        EffectInitializeCallback::Ring => {
-            let mut vertices = vec![EffectRingVertex::default(); 258];
-            effect.vertices = EffectVertices::Ring(vertices.clone());
-            effect.origin = effect.position;
-            effect.angle = effect.velocity.x;
-            effect.segments = 3;
-            effect.axis0 = Float3::new(0.0, 0.0, 1.0);
-            effect.axis1 = Float3::new(0.0, -1.0, 0.0);
-            effect.radius = effect.velocity.y;
-            effect.thickness = effect.velocity.z;
-            if let Some(vm) = effect.vms.first() {
-                fill_sprite_strip_vertices(vm, &mut vertices, 6);
-            }
-            if let EffectVertices::Ring(slot) = &mut effect.vertices {
-                *slot = vertices;
-            }
-            effect.ellipse_y = 0.0;
-            effect.rotation_or_delay = 0.0;
-            effect.frequency_or_duration = 0.0;
-            effect.draw_flag = 1;
-            effect.segments = 24;
-            0
-        }
+        EffectInitializeCallback::Type1Type2 => init_effect_types1_and_2(effect, context),
+        EffectInitializeCallback::Type3Type4 => init_effect_types3_and_4(effect, context),
+        EffectInitializeCallback::OrientedOffset => init_oriented_effect(effect),
+        EffectInitializeCallback::Ring => effect_init_ring(effect),
         EffectInitializeCallback::RadialFan => {
             effect.vertices = EffectVertices::Flat(vec![EffectVertex::default(); 33]);
             effect.origin = effect.position;
@@ -1199,25 +1245,15 @@ fn run_update_callback(
     events: &mut Vec<EffectEvent>,
 ) -> i32 {
     match callback {
-        EffectUpdateCallback::Type1Type2 => update_type1_type2(effect, side_index, context, events),
-        EffectUpdateCallback::Type3Type4 => update_type3_type4(effect, context, events),
-        EffectUpdateCallback::FromVm => {
-            let Some(vm) = effect.vms.first() else {
-                return 1;
-            };
-            effect.segments = vm.int_vars[0];
-            effect.frequency_or_duration = vm.int_vars[1] as f32;
-            effect.thickness = vm.scale.x;
-            effect.radius = vm.pos2.x;
-            effect.ellipse_y = vm.pos2.y;
-            effect.angle = vm.rotation.z;
-            effect.rotation_or_delay = vm.rotation.y;
-            effect.draw_flag = 1;
-            1
+        EffectUpdateCallback::Type1Type2 => {
+            update_effect_types1_and_2(effect, side_index, context, events)
         }
+        EffectUpdateCallback::Type3Type4 => {
+            update_effect_types3_and_4(effect, context, events)
+        }
+        EffectUpdateCallback::FromVm => update_effect_from_sprite(effect),
         EffectUpdateCallback::FollowPlayer => {
-            effect.position = player_position(context.players, side_index);
-            1
+            effect_update_follow_player(effect, context, side_index)
         }
         EffectUpdateCallback::Type10 => {
             crate::core::pl00::update_effect_type10(effect, context, side_index)
@@ -1274,7 +1310,7 @@ fn run_update_callback(
     }
 }
 
-fn update_type1_type2(
+fn update_effect_types1_and_2(
     effect: &mut Effect,
     side_index: usize,
     context: &mut EffectUpdateContext<'_>,
@@ -1362,7 +1398,7 @@ fn update_type1_type2(
     0
 }
 
-fn update_type3_type4(
+fn update_effect_types3_and_4(
     effect: &mut Effect,
     context: &mut EffectUpdateContext<'_>,
     events: &mut Vec<EffectEvent>,
@@ -1424,7 +1460,9 @@ fn run_draw_callback(
     events: &mut Vec<EffectEvent>,
 ) {
     match callback {
-        EffectDrawCallback::Ring => draw_ring(effect, effect_index, game_manager, render_origin, events),
+        EffectDrawCallback::Ring => {
+            effect_draw_ring(effect, effect_index, game_manager, render_origin, events)
+        }
         EffectDrawCallback::Type10
         | EffectDrawCallback::Type18
         | EffectDrawCallback::Type24
@@ -1636,7 +1674,7 @@ fn draw_double_fan(
     });
 }
 
-fn draw_ring(
+fn effect_draw_ring(
     effect: &mut Effect,
     effect_index: usize,
     game_manager: &GameManager,
@@ -2019,7 +2057,7 @@ mod tests {
                 render_origin: PlayerRenderOrigin::default(),
                 anm: &mut anm,
             };
-            manager.spawn_effect_in_fixed_slot(
+            manager.spawn_reserved_effect(
                 5,
                 Float3::new(1.0, 2.0, 0.0),
                 1,

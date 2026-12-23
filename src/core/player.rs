@@ -843,7 +843,7 @@ impl PlayerState {
         self.emit_effect_spawn(effect_id, self.position, 1, u32::MAX);
     }
 
-    /// `Player::UpdateMovementAndOptions`.
+    /// `Player::HandleInput`.
     pub fn handle_input(
         &mut self,
         input: &crate::core::unsorted::input::ReplayInputState,
@@ -1036,8 +1036,8 @@ impl PlayerState {
         0
     }
 
-    /// `Player::UpdateChargeAttack`.
-    pub fn update_charge_attack(
+    /// `Player::UpdateShotInput`.
+    pub fn update_shot_input(
         &mut self,
         input: &crate::core::unsorted::input::ReplayInputState,
         config: &GameConfig,
@@ -1560,7 +1560,7 @@ mod tests {
         player.scalar30384 = 250.0;
         player.scalar30388 = 300.0;
         // First frame presses shot: starts normal firing timer303a4 = 0.
-        player.update_charge_attack(&input, &cfg, &mut gm, 1.0, false);
+        player.update_shot_input(&input, &cfg, &mut gm, 1.0, false);
         assert_eq!(player.timer303a4.current, 1);
         assert_eq!(player.shots[0].state, 1);
         assert_eq!(player.shots[0].descriptor.map(|d| d.fire_interval), Some(0));
@@ -1575,7 +1575,7 @@ mod tests {
         input.history_pressed = 0;
         player.events.clear();
         for _ in 0..9 {
-            player.update_charge_attack(&input, &cfg, &mut gm, 1.0, false);
+            player.update_shot_input(&input, &cfg, &mut gm, 1.0, false);
         }
         assert!(player.scalar30384 >= 251.0);
         assert!(!player.charge_attack_active());
@@ -1584,7 +1584,7 @@ mod tests {
         // resource pays 100 and the charge shot power level 1 spawns.
         input.history_current = 0;
         player.events.clear();
-        player.update_charge_attack(&input, &cfg, &mut gm, 1.0, false);
+        player.update_shot_input(&input, &cfg, &mut gm, 1.0, false);
         assert!(player.charge_attack_active());
         assert_eq!(player.get_update_state(), 3);
         assert_eq!(player.timer303c8.current, 0x30);
@@ -1624,7 +1624,7 @@ mod tests {
         let mut input = ReplayInputState::new();
         player.header.state84 = 10;
         player.scalar30384 = 400.0;
-        player.update_charge_attack(&input, &cfg, &mut gm, 1.0, true);
+        player.update_shot_input(&input, &cfg, &mut gm, 1.0, true);
         assert!(player.events.iter().any(|event| matches!(
             event,
             PlayerEvent::StartCardAttack {
@@ -1642,7 +1642,7 @@ mod tests {
         player.scalar30384 = 400.0;
         player.scalar30388 = 400.0;
         input.history_current = 0;
-        player.update_charge_attack(&input, &cfg, &mut gm, 1.0, false);
+        player.update_shot_input(&input, &cfg, &mut gm, 1.0, false);
         assert!(player.events.iter().any(|event| matches!(
             event,
             PlayerEvent::StartCardAttack {
@@ -1844,14 +1844,14 @@ mod tests {
         assert_eq!(player.collision_query[0].unknown2c, 42);
         assert!(player.find_collision(Float3::new(10.0, 0.0, 0.0), Float3::new(4.0, 4.0, 5.0), 0.0).is_some());
         assert!(player.find_collision(Float3::new(100.0, 100.0, 0.0), Float3::new(4.0, 4.0, 5.0), 0.0).is_none());
-        assert!(!player.calc_circle_collision(Float3::new(100.0, 0.0, 0.0), 2.0));
-        assert!(!player.calc_item_collection_collision(Float3::new(100.0, 100.0, 0.0), Float3::new(1.0, 1.0, 0.0)));
+        assert!(!player.check_hit_circle(Float3::new(100.0, 0.0, 0.0), 2.0));
+        assert!(!player.touches_graze_box(Float3::new(100.0, 100.0, 0.0), Float3::new(1.0, 1.0, 0.0)));
         player.update_state = 3;
-        assert!(player.calc_item_collection_collision(Float3::new(0.0, 0.0, 0.0), Float3::new(1.0, 1.0, 0.0)));
+        assert!(player.touches_graze_box(Float3::new(0.0, 0.0, 0.0), Float3::new(1.0, 1.0, 0.0)));
         player.update_state = 0;
         player.collision_bounds_min = player.position - player.hurtbox_half_size;
         player.collision_bounds_max = player.position + player.hurtbox_half_size;
-        assert!(player.calc_item_box_collision(Float3::new(0.0, 0.0, 0.0), Float3::new(1.0, 1.0, 0.0)));
+        assert!(player.check_hit_box(Float3::new(0.0, 0.0, 0.0), Float3::new(1.0, 1.0, 0.0)));
     }
 
     #[test]
