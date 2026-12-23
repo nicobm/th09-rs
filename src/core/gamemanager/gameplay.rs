@@ -105,6 +105,15 @@ const STAGE_PALETTES: [[[u8; 4]; 4]; 16] = [
 
 type EffectDrawEvents = Vec<(usize, EffectEvent)>;
 
+/// Snapshot of a finished recording session used to write a T9RP replay from
+/// the post-game replay-save screen.
+#[derive(Clone, Debug)]
+pub struct ReplaySaveSnapshot {
+    pub replay: ReplayManager,
+    pub gm: GameManager,
+    pub date: [u8; 10],
+}
+
 /// One playable stage session: all translated gameplay owners plus their
 /// private ANM resource table and HUD ASCII queue.
 pub struct Gameplay {
@@ -144,6 +153,7 @@ pub struct Gameplay {
     pending_sounds: Vec<(i32, i32)>,
     ascii_events: Vec<AsciiEvent>,
     fade_out_music_pending: bool,
+    pending_supervisor_state: Option<i32>,
 }
 
 impl Gameplay {
@@ -446,6 +456,7 @@ impl Gameplay {
             pending_sounds: Vec::new(),
             ascii_events: Vec::new(),
             fade_out_music_pending: false,
+            pending_supervisor_state: None,
         })
     }
 
@@ -508,6 +519,26 @@ impl Gameplay {
         std::mem::take(&mut self.fade_out_music_pending)
     }
 
+    /// Return the latest `SetSupervisorState` scene transition requested by
+    /// the translated gameplay/front end.
+    pub fn take_supervisor_state(&mut self) -> Option<i32> {
+        self.pending_supervisor_state.take()
+    }
+
+    /// Clone the recording manager, final game state and date for the
+    /// post-game replay save screen. Returns `None` for playback sessions or
+    /// when no recording was started.
+    pub fn replay_save_snapshot(&self) -> Option<ReplaySaveSnapshot> {
+        if self.replay.replay_mode != 0 || self.replay.replay_data.is_none() {
+            return None;
+        }
+        Some(ReplaySaveSnapshot {
+            replay: self.replay.clone(),
+            gm: self.gm.clone(),
+            date: self.result_date,
+        })
+    }
+
     /// `GameManagerSetupLayout::DeletedCallback` score-record publication:
     /// copy the first side's final score/digit/category and the setup date
     /// into a fresh `TitleScoreRecord` for the result/name-entry flow.
@@ -562,6 +593,12 @@ impl Gameplay {
     ) {
         if self.paused {
             return;
+        }
+        if self.replay.replay_mode == 0 {
+            self.replay
+                .record_on_update2(inputs, &mut self.gm, rng, config);
+        } else if self.gm.flags & 8 != 0 {
+            self.replay.play_on_update(inputs, &self.gm, config);
         }
         let shared_input = inputs.shared().clone();
         let speed = self.gm.speed;
@@ -631,9 +668,6 @@ impl Gameplay {
             || self.gm.menu_state_a7a8_active != 0
         {
             return;
-        }
-        if self.gm.flags & 8 != 0 {
-            self.replay.play_on_update(inputs, &self.gm, config);
         }
         self.frame = self.frame.wrapping_add(1);
         self.update_counters(rng);
@@ -842,11 +876,13 @@ impl Gameplay {
                 GuiEvent::CleanupGameplayState => {
                     self.cleanup_gameplay_state(rng);
                 }
+                GuiEvent::SetSupervisorState { state } => {
+                    self.pending_supervisor_state = Some(state);
+                }
                 GuiEvent::PlayMusic { .. }
                 | GuiEvent::StopMusic
                 | GuiEvent::FadeOutMusic { .. }
                 | GuiEvent::InitializeResultBonus
-                | GuiEvent::SetSupervisorState { .. }
                 | GuiEvent::SetPendingStageLabel { .. } => {}
             }
         }
@@ -3259,7 +3295,7 @@ fn draw_effect_events(
 #[allow(clippy::field_reassign_with_default)]
 mod tests {
     use super::*;
-    use crate::core::unsorted::input::{LEFT, SHOT};
+    use crate::core::unsorted::input::{ENTER, LEFT, SHOT};
     use crate::formats::sjis::SjisString;
     use crate::formats::sht::{ShtDescriptor, ShtPowerLevel};
 
@@ -3375,6 +3411,7 @@ mod tests {
             pending_sounds: Vec::new(),
             ascii_events: Vec::new(),
             fade_out_music_pending: false,
+            pending_supervisor_state: None,
         });
         (
             gameplay,
@@ -3532,6 +3569,38 @@ mod tests {
             assert_eq!(enemy.runtime.score, 10000);
             assert_eq!(enemy.runtime.position, Float3::new(0.0, -32.0, 0.0));
         }
+    }
+
+    #[test]
+    fn gameplay_update_records_replay_and_exposes_save_snapshot() {
+        let (mut gameplay, mut inputs, mut rng, cfg) = test_gameplay();
+        gameplay.replay = ReplayManager::register_chain(0, None);
+        gameplay.gm.flags = 4;
+        gameplay.gm.stage_number = 0;
+        gameplay.replay.record_added_callback(&gameplay.gm, &cfg);
+        inputs.states[0].update_live(LEFT);
+        inputs.states[1].update_live(SHOT);
+        inputs.states[2].update_live(ENTER);
+        let start_x = gameplay.players[0].position.x;
+        gameplay.update(&mut inputs, &mut rng, &cfg);
+        assert!(gameplay.players[0].position.x < start_x);
+        assert_eq!(gameplay.replay.frame_counter, 1);
+        let mut snapshot = gameplay
+            .replay_save_snapshot()
+            .expect("recording snapshot");
+        let mut encode_rng = Rng::new(1);
+        let bytes = snapshot
+            .replay
+            .save_replay(b"TESTER\0", &snapshot.date, &snapshot.gm, &mut encode_rng)
+            .expect("save replay");
+        let parsed = crate::formats::replay::Replay::parse(&bytes).expect("parse replay");
+        let stream0 = parsed.streams[0][0].as_ref().expect("stream0");
+        let stream1 = parsed.streams[1][0].as_ref().expect("stream1");
+        let stream2 = parsed.streams[2][0].as_ref().expect("stream2");
+        assert_eq!(stream0.inputs, vec![LEFT]);
+        assert_eq!(stream1.inputs, vec![SHOT]);
+        assert_eq!(stream2.inputs, vec![ENTER]);
+        assert_eq!(&parsed.payload.player_name[..6], b"TESTER");
     }
 
     #[test]

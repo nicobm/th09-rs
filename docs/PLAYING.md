@@ -17,9 +17,10 @@ required.
 > play the real `FrontMessage` portraits/text (Z/Enter advances, Shift skips),
 > the `FrontFactory` top panel/borders, enemy markers and BGM/stage labels are
 > drawn, and CardAttack spell cut-ins use real `front.anm`/`text.anm` VMs. The
-> Music Room, Replay browser and Player Data Result rankings are also playable.
-> Multi-round/result transition flow, stage progression/endings and replay
-> recording remain pending.
+> Music Room, Replay browser and Player Data Result rankings are also playable,
+> and finished games can save T9RP replays from the post-game result flow.
+> Multi-round/result transition flow and the ending runtime are translated;
+> stage progression and ending handoff from the main scene remain pending.
 
 ## Install
 

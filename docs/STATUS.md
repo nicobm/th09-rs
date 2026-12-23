@@ -1,5 +1,12 @@
 # Status
 
+> Historical milestone notes from the translation slices. Current module names
+> follow the Cirno-aligned `core` layout (`spriteengine`/`sprite`,
+> `mainmenu`, `gamemanager`, `ecl`, `enemy`, `bullet`, `spellcard`, `effect`,
+> `exattack`, `gui`, `ascii`, `stage`, `replay`, etc.); the generated
+> Translation and Verification ledgers are the authoritative coverage/status
+> summary.
+
 Milestone M0/M1/M2/M3 foundation — title menus/selection and a playable first-stage gameplay vertical slice (current tree).
 
 ## Complete and tested
@@ -314,7 +321,8 @@ Milestone M0/M1/M2/M3 foundation — title menus/selection and a playable first-
       fixed-slot reload/25-row list, vertical slot selection, overwrite
       confirmation for occupied slots, slide animation, 6×16 replay-name
       keyboard, cancel/backspace, save request event with `replay/th9_NN.rpy`
-      path and last-name update (replay recorder itself pending).
+      path and last-name update; gameplay records frames through the replay
+      manager and the app writes the encoded T9RP image on save.
 - [x] Music Room subscreen: parses `sprt/musiccmt.txt`, builds the 159+ track
       VMs/text strips, unlock-aware list visibility with scrolling, timed song
       comments/warnings via `embeddedVms[49..56]`, track playback/pause/reset/

@@ -57,8 +57,9 @@ Technical choices and why they were made.
   `FrontFactory` top panel, borders, enemy markers, BGM/stage labels and
   panel flash, `FrontSide` renders the per-side `front.anm` HUD, and
   CardAttack spell cut-ins execute/render their presentation scripts and
-  centered spell text. Pausing with Esc and Q-to-title keep the session
-  recoverable while the FrontFactory round/result transition flow, stage
-  progression/endings and replay recording remain pending. The default Slow
+  centered spell text. The round/result transition flow, replay
+  recording/save and ending runtime are translated; pausing with Esc and
+  Q-to-title keep the session recoverable while multi-stage progression and
+  ending handoff from the main scene remain pending. The default Slow
   charge type preserves the original tap-to-shoot/hold-to-charge behavior;
   Options → Key Config → Charge selects hold-to-autofire with Shift charging.

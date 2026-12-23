@@ -9,10 +9,11 @@ use crate::core::spriteengine::SpriteEngine;
 use crate::core::ascii::ASCII_ANM_SLOT;
 use crate::core::gamemanager::session::Session;
 use crate::core::gamemanager::GameManager;
-use crate::core::gamemanager::gameplay::Gameplay;
+use crate::core::gamemanager::gameplay::{Gameplay, ReplaySaveSnapshot};
 use crate::core::screeneffect::{ScreenEffectKind, ScreenEffectManager};
 use crate::core::mainmenu::{
-    RESULT_TEXT_ANM_SLOT, TEXT_ANM_SLOT, TITLE_ANM_SLOT, MainMenuEvent, MainMenu,
+    RESULT_TEXT_ANM_SLOT, TEXT_ANM_SLOT, TITLE_ANM_SLOT,
+    TITLE_SCREEN_RESULT_NAME_ENTRY, MainMenuEvent, MainMenu,
 };
 use crate::formats::cfg::GameConfig;
 use crate::formats::replay::Replay;
@@ -78,6 +79,7 @@ struct Running {
     /// reuse it so COSMIC restores the same user position and size.
     cosmic_windowed_ready: bool,
     gameplay: Option<Gameplay>,
+    pending_replay: Option<ReplaySaveSnapshot>,
 }
 
 enum Shell {
@@ -223,6 +225,7 @@ async fn load(
         pending_windowed_recreate: false,
         cosmic_windowed_ready: false,
         gameplay: None,
+        pending_replay: None,
     }))
 }
 
@@ -468,10 +471,10 @@ fn frame(r: &mut Running) -> Frame {
         }
         r.session.begin_frame(&raw);
         if r.gameplay.is_some() {
-            // Gameplay systems consume the history pressed/held fields.
-            r.session.capture_history();
-            if update_gameplay(r) == GameplayStep::ExitToTitle {
-                reset_to_title(r);
+            match update_gameplay(r) {
+                GameplayStep::Continue => {}
+                GameplayStep::ExitToTitle => reset_to_title(r, false),
+                GameplayStep::ExitToResult => reset_to_title(r, true),
             }
             continue;
         }
@@ -557,10 +560,36 @@ fn frame(r: &mut Running) -> Frame {
                     }
                 }
                 MainMenuEvent::SaveReplay { path, name } => {
-                    log::warn!(
-                        "replay save requested ({path}, {:?}) but replay recording runtime is pending",
-                        String::from_utf8_lossy(&name)
-                    );
+                    let Some(mut snapshot) = r.pending_replay.take() else {
+                        log::warn!(
+                            "replay save requested ({path}, {:?}) but no recording is pending",
+                            String::from_utf8_lossy(&name)
+                        );
+                        continue;
+                    };
+                    let Some(bytes) = snapshot.replay.save_replay(
+                        &name,
+                        &snapshot.date,
+                        &snapshot.gm,
+                        &mut r.session.rng,
+                    ) else {
+                        log::warn!("replay save requested ({path}) but no recording data exists");
+                        continue;
+                    };
+                    let target = r.data.dir.join(&path);
+                    if let Some(parent) = target.parent()
+                        && let Err(e) = std::fs::create_dir_all(parent)
+                    {
+                        log::warn!("replay save {path}: {e}");
+                        continue;
+                    }
+                    match std::fs::write(&target, &bytes) {
+                        Ok(()) => {
+                            log::info!("replay saved to {}", target.display());
+                            r.title.set_replay_slots(load_replay_slots(&r.data.dir));
+                        }
+                        Err(e) => log::warn!("replay save {path}: {e}"),
+                    }
                 }
                 MainMenuEvent::ReloadReplays => {
                     r.title.set_replay_slots(load_replay_slots(&r.data.dir));
@@ -744,6 +773,7 @@ fn load_replay_slots(dir: &std::path::Path) -> Vec<(usize, String, Replay)> {
 enum GameplayStep {
     Continue,
     ExitToTitle,
+    ExitToResult,
 }
 
 fn update_gameplay(r: &mut Running) -> GameplayStep {
@@ -797,7 +827,8 @@ fn update_gameplay(r: &mut Running) -> GameplayStep {
                 }
             }
             crate::core::ascii::AsciiEvent::SetSupervisorState(state) => match state {
-                1 | 6 => step = GameplayStep::ExitToTitle,
+                1 => step = GameplayStep::ExitToTitle,
+                6 => step = GameplayStep::ExitToResult,
                 10 | 11 | 13 => {
                     log::warn!("supervisor stage transition state {state} requested");
                 }
@@ -805,6 +836,13 @@ fn update_gameplay(r: &mut Running) -> GameplayStep {
             },
             crate::core::ascii::AsciiEvent::CleanupGameplayState
             | crate::core::ascii::AsciiEvent::ScreenTransitionCountdown(_) => {}
+        }
+    }
+    if let Some(state) = gameplay.take_supervisor_state() {
+        match state {
+            1 => step = GameplayStep::ExitToTitle,
+            6 => step = GameplayStep::ExitToResult,
+            _ => log::warn!("supervisor front transition state {state} requested"),
         }
     }
     step
@@ -848,20 +886,33 @@ fn start_gameplay(r: &mut Running, info: GameManager) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn reset_to_title(r: &mut Running) {
-    let result_record = r.gameplay.as_mut().map(|gameplay| {
+fn reset_to_title(r: &mut Running, show_result: bool) {
+    let mut result_record = None;
+    let mut gm_snapshot = None;
+    let mut replay_snapshot = None;
+    if let Some(gameplay) = r.gameplay.as_mut() {
         gameplay.gm.cut_chain();
-        let record = gameplay.finalize_result_record();
+        result_record = Some(gameplay.finalize_result_record());
+        gm_snapshot = Some(gameplay.gm.clone());
+        if show_result {
+            replay_snapshot = gameplay.replay_save_snapshot();
+        }
         gameplay.gm.finalize_deleted();
-        record
-    });
+    }
     r.gameplay = None;
+    r.pending_replay = replay_snapshot;
     r.audio.pause_bgm(false);
     r.title = MainMenu::new();
     if let Some(record) = result_record {
         r.title.set_result_score_record(record);
     }
+    if let Some(gm) = gm_snapshot {
+        r.title.gm = gm;
+    }
     r.title.loading_thread(&mut r.manager, &mut r.session.rng);
+    if show_result {
+        r.title.set_state(TITLE_SCREEN_RESULT_NAME_ENTRY);
+    }
     r.title_effects = ScreenEffectManager::new();
     r.title_effects.start_effect(
         ScreenEffectKind::FullFadeIn,

@@ -27,12 +27,12 @@
 5. **No `unsafe`, no C/C++ libraries.** Lints deny `unsafe_code`, `unwrap` and
    `panic` in library code. Any FFI or native dependency is a regression.
 6. **Truthful status.** No module is described as complete unless its
-   translation and tests exist. The first-stage gameplay slice is documented
-   with its remaining flow gaps (FrontFactory round/result transition and
-   stage progression/ending handoff; the intro `FrontMessage` dialogue,
-   `FrontFactory` top panel/markers, CardAttack spell cut-ins and per-side
-   `FrontSide` HUD are real ANM VM/text rendering) so it is not mistaken for
-   full flow parity; `.std` backgrounds use the real projected world-ANM
+   translation and tests exist. The playable stage is documented with its
+   remaining flow gaps (multi-stage progression and ending handoff from the
+   main scene; the intro `FrontMessage` dialogue, `Gui` top panel/markers,
+   CardAttack spell cut-ins, round/result transitions, replay recording/save
+   and per-side `GuiSide` HUD are translated) so it is not mistaken for full
+   flow parity; `.std` backgrounds use the real projected world-ANM
    object/instance path.
 7. **Tests without copyrighted data.** Unit/integration tests use synthetic
    in-memory fixtures that exercise the same byte layouts and edge cases; they

@@ -34,6 +34,7 @@ game_manager_timed_state	headless	test:src/core/gamemanager/gameplay.rs::timed_s
 game_manager_ex_gauge_reward	headless	test:src/core/gamemanager/gameplay.rs::ex_gauge_threshold_spawns_reward_lane_and_warning	Ex-gauge threshold lane reward spawns, warning sound and score clamp
 ending_runtime	headless	test:src/core/ending.rs::update_handles_text_wait_skip_and_staff_switch	Ending script text wait, skip and staff ANM switch
 replay_runtime_playback	headless	test:src/core/replay.rs::playback_restores_header_side_state_rng_and_input_streams	Replay runtime playback input/FPS restoration
+replay_runtime_recording	headless	test:src/core/gamemanager/gameplay.rs::gameplay_update_records_replay_and_exposes_save_snapshot	Gameplay frame-sync recording, save snapshot and T9RP replay encoding
 screen_effect_chain	headless	test:src/core/screeneffect.rs::fade_hold_release_and_arcade_pulse	Screen effect hold release and arcade pulse progression
 audio_mixer_render	headless	test:src/audio/audio.rs::wav_parse_and_mixer_render	WAV parse and pure-Rust mixer render
 cli_verify_install	headless	test:tools/cli.rs::verify_reports_checksums_and_never_writes_to_the_install_destination	Headless verify/install contract and destination safety

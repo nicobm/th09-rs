@@ -15,7 +15,7 @@ formats ──► core ──► app (winit Wayland + wgpu + oxisound-pulse)
 | :--- | :--- | :--- |
 | `src/datetime.rs`, `src/xdg.rs`, `src/logging.rs` | Pure-Rust civil/TZif local time, environment-only XDG base-directory helpers and `RUST_LOG` stderr logger (no chrono/directories/env_logger/libc user lookup) | filesystem writes, C time APIs |
 | `src/formats` | Pure parsers/writers: PBGZ archive, cipher table, LZSS, `th09.cfg`, replay `T9RP`, `score.dat`, `thbgm.fmt`, ANM, ECL (corrected timeline/subroutine table order), STD, FrontMessage, SHT player shot descriptors, Shift-JIS, PNG/JPEG header dims | filesystem, GPU, audio, `unsafe` |
-| `src/core` | Platform-free logic: input/replay state, RNG, ZunTimer, priority chain, vectors/colors/angles, pinned math, `.std` background script/camera/fog, ANM VM, `AnmManager` draw/text runtime, `AsciiManager` screen text, `TitleScreen` state machine, `GameManagerState` (runtime fields, coordinate bounds, opponent-selection tables/logic), `core::player` (movement/options, SHT shot spawn/update callbacks, charge attack, collision regions/queries and damage helpers), session state | window, GPU, audio device, filesystem |
+| `src/core` | Platform-free logic: input/replay state, RNG, ZunTimer, priority chain, vectors/colors/angles, pinned math, `.std` background script/camera/fog, ANM VM, `SpriteEngine` draw/text runtime, `AsciiText` screen text, `MainMenu` state machine, `GameManager` (runtime fields, coordinate bounds, opponent-selection tables/logic), `core::player` (movement/options, SHT shot spawn/update callbacks, charge attack, collision regions/queries and damage helpers), session state | window, GPU, audio device, filesystem |
 | `src/out` | `Recorder`, `DrawCmd`, `ResCmd` command lists and texture handles | game state |
 | `src/render` | `Gfx` (wgpu Vulkan only, 640×480 frame, scaled blit, device-loss reupload) and CPU text rasterizer | game state |
 | `src/audio` | `Audio` on `oxisound-core`/`oxisound-pulse`, WAV parsing, streaming BGM ring, 54 SFX slots | game state |
@@ -67,7 +67,7 @@ semantic buttons into the virtual DirectInput indexes in `th09.cfg`.
 ## ANM VM
 
 `formats::anm` parses version-3 ANM files (chained entries, cumulative sprites
-and scripts, all five THTX pixel formats). `core::anmvm` implements the 90-opcode
+and scripts, all five THTX pixel formats). `core::sprite` implements the 90-opcode
 interpreter:
 
 - ZunTimer clocks (`currentTimeInScript`, `waitTimer`, 7 interpolation
@@ -85,18 +85,18 @@ interpreter:
 
 ## Background `.std` script
 
-`core::ecl_runtime` translates the ECL execution state: `EclContext` banks,
+`core::ecl` translates the ECL execution state: `EclContext` banks,
 interpolation slots, `InitializeSubroutine`, the complete `ResolveInt` /
 `ResolveFloat` / int and float lvalue resolver families, and the Linear/Hermite
-interpolation callbacks. `core::ecl_vm` adds the `RunEcl` timing loop and
+interpolation callbacks. `core::ecl::vm` adds the `RunEcl` timing loop and
 control/arithmetic opcode family 1–53 with call-stack contexts, script-image
 literal writeback, comparisons/jumps, interpolation installation/application
 and post-dispatch slot ticking/position-velocity extraction. Movement opcodes
 54–82 mutate the shared `EclRuntime` movement/bounds/hitbox/primary and
 secondary flag fields and queue `EclAnmEvent`s for the ANM runtime.
-`core::enemy_timeline` walks the ECL timeline-data stream (`EnemyScheduleRuntime::Run`),
+`core::enemy` walks the ECL timeline-data stream (`EnemyScheduleRuntime::Run`),
 handles delay/timer/mask gating, remote-slot waits, event slots and emits typed
-spawn requests for the EnemyManager pool. `core::enemy_manager` owns the
+spawn requests for the EnemyManager pool. `core::enemy` owns the
 128-slot enemy pool, spawn-template defaults, timeline/ECL spawn allocation,
 initial-context bank copy, initial ECL frame execution/failure, reward fields
 and gameplay-cleanup reset. It also owns the 256-entry schedule table,
@@ -132,19 +132,19 @@ synthesizer (opening/secondary timers, 12×10 pattern grid search with
 collision probes, alternates/cooldowns, target/direction flag synthesis and
 Extra timing HUD events). Position predicate callbacks and enemy special-attack
 callbacks are exposed with explicit range-source/enemy-state structures. All
-host effects are typed `PlayerEvent`s. `core::card_attack` translates the
+host effects are typed `PlayerEvent`s. `core::spellcard` translates the
 per-side CardAttack callback rows, spawn/presentation requests, header
 counters, duration/category-3 completion and text/VM draw preparation.
-`core::ex_attack` owns the 256+1 ExAttack record pool, per-character side
+`core::exattack` owns the 256+1 ExAttack record pool, per-character side
 limits, spawn/update/draw-list scheduling, interpolation and all 27 type
 init/update/draw callbacks (bullet-pattern, enemy, ANM, effect and type-21
 bullet-conversion boundaries are typed events; player collision queries/cancel
 rewards are applied directly).
-`core::front_message` owns the dialogue interpreter: weighted message
+`core::gui::message` owns the dialogue interpreter: weighted message
 selection, text-line/portrait state, wait/skip input handling and the
 24-opcode message script interpreter emitting `FrontMessageEvent`s for ANM
 text/portrait, music, screen-fade and stage-transition requests.
-`core::front_manager` translates `FrontFactoryConstructView` and message
+`core::gui` translates `FrontFactoryConstructView` and message
 presentation: it binds `front.anm` border VMs (0..6), `ascii.anm` enemy
 indicators, result label VMs 85/86, the dynamic BGM label VM (script 87,
 sprites 82+id), per-side panel line strips with death-flash timers, the
@@ -155,7 +155,7 @@ CardAttack spell cut-ins execute presentation scripts 18/19 and 30..34 on
 `front.anm` and render the centered `text.anm` spell text. `core::bullet` owns bullet/laser
 descriptors, 18-slot transform records and installers, laser runtime state
 (with body/start-cap VMs) and `EclBulletEvent` requests; ECL opcodes 96–123
-populate descriptors and emit spawn/clear events. `core::etama` owns the
+populate descriptors and emit spawn/clear events. `core::bullet::manager` owns the
 EtamaController runtime: 175+1 primary and 360+1 secondary bullet pools (536
 linear scan) plus 48 lasers, `AddedCallback` 23-row sprite templates and
 collision-size/draw-bucket metadata, all 9 aim modes with RNG selection,
@@ -203,7 +203,7 @@ The window blits the 640×480 frame scaled and centered (4:3 letterboxed in full
 
 ## ANM manager and title runtime
 
-`core::anm_manager::AnmManager` owns 256 ANM file slots and 32 image surfaces.
+`core::spriteengine::SpriteEngine` owns 256 ANM file slots and 32 image surfaces.
 Loading parses chained ANM entries and uploads each THTX (or a blank `@`
 render target / external image) through `Recorder::create_anm_texture` /
 `load_image`; `AnmRuntimeFile` builds cumulative sprites with the real surface
@@ -214,26 +214,26 @@ whose loaded sprite has a texture) and `ExecuteScriptArray`. Drawing emits
 `Draw2D` (x87-style `sin_cos_f`); text uses `DrawTextLeft`/`DrawTextCentered`
 into the 512×256 `text.anm` render-target texture via `ResCmd::Text`.
 
-`core::game_manager::GameManagerState` carries the native runtime fields now
+`core::gamemanager::GameManager` carries the native runtime fields now
 used by setup/gameplay translation: coordinate bounds (`-144,0` offset and
 288x448 playfield), popup transforms, mode/flag checks, side score/gauge
 operations, and the complete Story/Extra opponent list tables, Match entries,
 parameter/mode tables with weighted selection, used-character skipping and
 stat decile increments. `formats::score::PlayStatsRecord` exposes the PLST
-unlock/stat helpers. `core::title::TitleScreen` translates the title state machine: start menu,
+unlock/stat helpers. `core::mainmenu::MainMenu` translates the title state machine: start menu,
 Options, Key Config (side/device/focus/pad-button mapping), difficulty/mode
 select, Story/Extra character select, Match character select (mode 0 and
 mode 1/2/3 paths), stage select screen 16, 57 embedded help/card VMs, selected
 sprite/help interrupts, config snapshot change detection and the title timing
 helpers. It emits platform-neutral `TitleEvent`s (SE/music/surface load/volume/
 fullscreen/audio/start-game/quit) that `app::frame` forwards to `Audio`,
-`AnmManager` and the window; `GameManagerState` carries the chosen mode/
-characters/stage/life settings to `core::gameplay::Gameplay`, which loads the
+`SpriteEngine` and the window; `GameManager` carries the chosen mode/
+characters/stage/life settings to `core::gamemanager::gameplay::Gameplay`, which loads the
 stage/player/enemy resources and starts the playable split-screen stage. The Music Room parses `sprt/musiccmt.txt`, renders track
 rows into title01's `@` 512×512 blank entry strips, draws timed comment lines
 through `text.anm` VMs 49..56 and streams selected tracks by basename through
 the BGM mixer (pause/reset/fade included). The Replay browser uses
-`AsciiManager` glyphs from `ascii.anm` slot 1 to draw the 2×25 replay list and
+`AsciiText` glyphs from `ascii.anm` slot 1 to draw the 2×25 replay list and
 selected replay/stage details over `replay00.png`; app preloads the 25 fixed
 and 25 user replay files with the pure-Rust T9RP parser and hands parsed
 replays to the title selector. Player Data Result rankings reuse the same
@@ -249,15 +249,15 @@ selected replay name over `replay00.png`.
 `app::frame` paces logic at 60 Hz (`Pacer`), polls host input (optionally ORed
 with `TH09_INPUT`), updates input live/history state, runs `TitleScreen::update`,
 applies its events, then draws the active title/selection screen through
-`AnmManager` into the 640×480 frame. A `StartGame` event calls
+`SpriteEngine` into the 640×480 frame. A `StartGame` event calls
 `Gameplay::load`: it applies the `GameplaySetupThread` selection/rank setup,
 loads `ascii.anm`, `text.anm`, the selected `worldNN.anm/.std`, `etama.anm`,
 `enemy*.anm`, both `plXX.anm`/`plXX.sht/.ecl` resources and the dialogue
-`.msg` files into a private `AnmManager`, parses `enemy.ecl`, and constructs
+`.msg` files into a private `SpriteEngine`, parses `enemy.ecl`, and constructs
 both players, etama/effect managers, enemy managers, CardAttack/ExAttack
 controllers, `FrontFactory`/message runtime and stage script/camera state.
-`core::front_side` translates `FrontSide` HUD ownership: `AddedCallback` binds `front.anm` slot 10 and initializes status 7..17, stock 35..39, gauge 52..58, score 20..29, rank 40..46 and counter 47..51 VM groups; `OnUpdate` executes every group, derives spell/score/life/charge digits and colors from the live player ledger/runtime, animates `GameSideRuntime.value04` toward the real score, drives auxiliary overlay VMs through the side player ANM slot (side+5) for CardAttack front scripts, and updates meter/marker/timing/state VMs plus aux transition timers; `OnDraw` places each group via popup/player coordinates and renders `front.anm` VMs and the transition triangles. `core::stage_background` executes the world-ANM script for each `.std` quad VM and projects the stage objects/instances with the current background camera: object positions, per-quad widths/heights, VM scale/rotation/anchor/UV-scroll/color/blend state, camera billboard/oriented corner projection, per-z-level painter sorting, depth fog and ribbon camera-facing strips are rendered as textured `Recorder::quad` calls. `Gfx::do_quad` triangulates the native D3D strip order (TL, TR, BL, BR) and rect/image paths use matching corner order so sprite/HUD quads render without missing halves.
-`core::gameplay` then drives the two split-screen viewports from
+`core::gui::side` translates `FrontSide` HUD ownership: `AddedCallback` binds `front.anm` slot 10 and initializes status 7..17, stock 35..39, gauge 52..58, score 20..29, rank 40..46 and counter 47..51 VM groups; `OnUpdate` executes every group, derives spell/score/life/charge digits and colors from the live player ledger/runtime, animates `GameSideRuntime.value04` toward the real score, drives auxiliary overlay VMs through the side player ANM slot (side+5) for CardAttack front scripts, and updates meter/marker/timing/state VMs plus aux transition timers; `OnDraw` places each group via popup/player coordinates and renders `front.anm` VMs and the transition triangles. `core::stage::render` executes the world-ANM script for each `.std` quad VM and projects the stage objects/instances with the current background camera: object positions, per-quad widths/heights, VM scale/rotation/anchor/UV-scroll/color/blend state, camera billboard/oriented corner projection, per-z-level painter sorting, depth fog and ribbon camera-facing strips are rendered as textured `Recorder::quad` calls. `Gfx::do_quad` triangulates the native D3D strip order (TL, TR, BL, BR) and rect/image paths use matching corner order so sprite/HUD quads render without missing halves.
+`core::gamemanager::gameplay` then drives the two split-screen viewports from
 `PlayerRenderOrigin` (16,16) and (336,16), 288×448 each: `ReplayInputState`
 feeds human P1 and the CPU pattern selector, players update shots/charge/
 collisions/owner rewards/tails/death respawn, enemy managers run ECL and spawn
@@ -272,5 +272,7 @@ buffers, CardAttack spell-cut-in VMs and centered text, the real `FrontSide`
 HUD from `front.anm`, the `FrontFactory` panels/markers/message dialogue and
 ASCII stage/timer labels/overlay. Esc toggles pause with BGM pause/resume; Q
 while paused returns to a freshly initialized title. `TH09_SHOT` captures that
-framebuffer. Remaining parity work: FrontFactory round/result transition and
-stage progression/endings and replay recording/playback; network play is intentionally omitted (local-only build).
+framebuffer. Round/result transition flow, replay recording/save and the
+ending runtime are translated; multi-stage progression and ending handoff from
+the main scene remain pending, and network play is intentionally omitted
+(local-only build).
