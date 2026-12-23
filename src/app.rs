@@ -560,36 +560,7 @@ fn frame(r: &mut Running) -> Frame {
                     }
                 }
                 MainMenuEvent::SaveReplay { path, name } => {
-                    let Some(mut snapshot) = r.pending_replay.take() else {
-                        log::warn!(
-                            "replay save requested ({path}, {:?}) but no recording is pending",
-                            String::from_utf8_lossy(&name)
-                        );
-                        continue;
-                    };
-                    let Some(bytes) = snapshot.replay.save_replay(
-                        &name,
-                        &snapshot.date,
-                        &snapshot.gm,
-                        &mut r.session.rng,
-                    ) else {
-                        log::warn!("replay save requested ({path}) but no recording data exists");
-                        continue;
-                    };
-                    let target = r.data.dir.join(&path);
-                    if let Some(parent) = target.parent()
-                        && let Err(e) = std::fs::create_dir_all(parent)
-                    {
-                        log::warn!("replay save {path}: {e}");
-                        continue;
-                    }
-                    match std::fs::write(&target, &bytes) {
-                        Ok(()) => {
-                            log::info!("replay saved to {}", target.display());
-                            r.title.set_replay_slots(load_replay_slots(&r.data.dir));
-                        }
-                        Err(e) => log::warn!("replay save {path}: {e}"),
-                    }
+                    save_pending_replay(r, &path, &name);
                 }
                 MainMenuEvent::ReloadReplays => {
                     r.title.set_replay_slots(load_replay_slots(&r.data.dir));
@@ -846,6 +817,39 @@ fn update_gameplay(r: &mut Running) -> GameplayStep {
         }
     }
     step
+}
+
+fn save_pending_replay(r: &mut Running, path: &str, name: &[u8; 9]) {
+    let Some(mut snapshot) = r.pending_replay.take() else {
+        log::warn!(
+            "replay save requested ({path}, {:?}) but no recording is pending",
+            String::from_utf8_lossy(name)
+        );
+        return;
+    };
+    let Some(bytes) = snapshot.replay.save_replay(
+        name,
+        &snapshot.date,
+        &snapshot.gm,
+        &mut r.session.rng,
+    ) else {
+        log::warn!("replay save requested ({path}) but no recording data exists");
+        return;
+    };
+    let target = r.data.dir.join(path);
+    if let Some(parent) = target.parent()
+        && let Err(e) = std::fs::create_dir_all(parent)
+    {
+        log::warn!("replay save {path}: {e}");
+        return;
+    }
+    match std::fs::write(&target, &bytes) {
+        Ok(()) => {
+            log::info!("replay saved to {}", target.display());
+            r.title.set_replay_slots(load_replay_slots(&r.data.dir));
+        }
+        Err(e) => log::warn!("replay save {path}: {e}"),
+    }
 }
 
 fn start_gameplay(r: &mut Running, info: GameManager) -> anyhow::Result<()> {
