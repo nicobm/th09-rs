@@ -18,14 +18,41 @@ Some files in N0zoM1z0/th09 carry `SPDX-License-Identifier: GPL-3.0-only`
 notices for portions adapted from Cirno-Labs/th09; those portions are used
 here under GPL-3.0-only, compatible with this repository.
 
-## Cirno-Labs/th09 — secondary cross-check
+MIT License
+
+Copyright (c) 2026 N0zoM1z0
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+## Cirno-Labs/th09 — independent matching decompilation
 
 - Repository: <https://github.com/Cirno-Labs/th09>
-- License: GNU General Public License v3.0 (GPL-3.0-only)
-- Used for: cross-checking input polling/tables, score records, replay layout
-  and format details against an independent clean-room matching decompilation.
-  No Cirno-Labs source file is copied verbatim; behavioral facts and constants
-  were verified against the original binary analysis shared by both projects.
+- License: GNU General Public License v3.0 (GPL-3.0-only; see `LICENSE`)
+- Used for: structural and API reference (module layout, subsystem order,
+  class/function organization) plus independent cross-checking of input
+  polling/tables, score records, replay layout, format details and behavior.
+  Any Cirno-Labs-derived code or adapted structure remains under GPL-3.0-only.
+
+The pragmatic reference policy for this port is to use N0zoM1z0/th09 as the
+primary semantic oracle and Cirno-Labs/th09 as the structural/API and
+independent behavior oracle; both references are consulted where they differ,
+and the combined port is distributed under GPL-3.0-only.
 
 ## nicobm sibling ports (th06-rs, th07-rs, th08-rs)
 
