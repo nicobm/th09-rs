@@ -448,35 +448,18 @@ Milestone M0/M1/M2/M3 foundation — title menus/selection and a playable first-
       attacks, score/lives, pause overlay and pause-Q return to title were
       verified by `TH09_SHOT` captures. `th09.cfg` is written on exit.
 
-## Next milestones
+## Current follow-up work
 
-1. **M1 — Title/menu + game manager setup (in progress):** title screens are
-   translated; next are `GameManager` dual-side states, stage setup/threads,
-   `Supervisor` state machine and replay manager (`RecordInputAndFps`,
-   `PlaybackInputAndFps`, including wiring the Replay save event to it).
-2. **M2 — ECL VM + stage/enemy runtime:** remaining `EclManager::RunEcl`
-   families (remote/spawn 86–95, bullet/laser 96–123, state/effects 124–187)
-   on top of the control/arithmetic/movement VM core; enemy spawn schedule
-   timeline runtime is translated.
-   Enemy pool/spawn template + timeline spawn consumer are now translated.
-   Next: manager-side remote-slot binding/spawn-event consumption, player
-   runtime and collision/damage integration, ANM script execution for enemies.
-   `EnemyManager` pools (128+1 per side), timelines, spawn/schedule,
-   bullets/lasers/Etama controller, collision, effects.
-3. **M3 — Player + PvP:** SHT, movement/shots/options, charge, collision
-   queries/damage, owner rewards/tails, death/bomb/state transitions, OnUpdate
-   orchestration, pattern selector AI, position/enemy callbacks and CardAttack
-   CardAttack, the complete ExAttack controller + 27 callback families,
-   the EtamaController bullet/laser runtime and EffectManager template
-   callbacks are translated. Next: EnemyManager player-damage/collision
-   integration, effect/player/etama event wiring and round/HUD state.
-4. **M4 — Front HUD, dialogue, endings:** FrontSide/FrontManager rendering,
-   24-opcode FrontMessage interpreter and intro dialogue, spell cut-ins and
-   centered text are translated; next are FrontFactory result/round
-   transitions, result screens, endings and staff roll.
-5. **M5 — Presentation & audio parity:** ANM manager draw batching for 3D/2D,
-   `.std` object rendering, BGM fade/preload commands, MIDI mode
-   (`midly`/`rustysynth` + SoundFont lookup), screenshots/offline verification,
-   replay/score golden vectors against real data (when provided locally).
-6. **M6 — Network (removed):** Network play is intentionally omitted; only local
-   gameplay, replay and score flows are supported.
+- All authored non-network runtime modules are translated, wired and marked
+  `verified` in the translation ledger; `SupervisorNetwork` remains
+  intentionally `excluded` for the local-only build.
+- The playable flow now covers title/menus, Story/Extra multi-stage
+  progression, fresh-stage retry commands, round/result transitions, ending
+  handoff, replay recording/playback/save and score publication.
+- The headless verification ledger covers 43 scenarios, 76 formats and 3
+  guardrails from Rust tests; the eight live-asset `verify_gameplay` cases
+  require user-supplied Japanese v1.50a assets and are not runnable in a
+  data-free checkout.
+- Remaining work is validation against user-supplied real assets and any
+  upstream behavioral corrections discovered there; no network or bundled game
+  data is planned.

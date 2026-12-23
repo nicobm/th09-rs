@@ -32,22 +32,18 @@ Each C++ module is mapped to one or more Rust targets in
 
 The `Rust implementation present` row is the sum of `verified`, `ported`, and
 `partial`. The `Rust verified` row counts only `verified`. A high coverage
-percentage is a measure of translated C++ source, not a proof of identical
-runtime behavior; correctness still relies on `cargo test`, real-asset checks,
-and gameplay verification. Because the TH09 port is an in-progress vertical
-slice, several modules are deliberately `partial`: pending areas include
-some 3D ANM draw paths and MIDI synthesis. Network play is intentionally
-excluded for the local-only build (`SupervisorNetwork` is marked `excluded`).
-The screen-effect chain,
-ending script runtime, replay recording/playback runtime, FrontFactory
-round/result transition flow and AsciiManager pause/game-over/retry menus are
-translated and tested, while remaining Supervisor flow handoffs
-are still being wired. Wholly pending
-modules use `partial` with
-`notes` explaining that they are not translated yet, since the schema has no
-separate `unported` state; their presence in the `implementation present` row
-does not mean the feature is playable. Those pending modules still measure C++
-source coverage, not completed gameplay parity.
+percentage is a measure of translated C++ source backed by module tests, not a
+proof of identical runtime behavior; correctness still relies on `cargo test`,
+real-asset checks and gameplay verification. All translated runtime modules
+are currently `verified` (the only `excluded` row is the deliberately omitted
+`SupervisorNetwork`); there are no `ported` or `partial` rows in the current
+ledger. The screen-effect chain, ending script runtime and handoff, replay
+recording/playback/save runtime, FrontFactory round/result transition flow,
+next-stage/fresh-stage progression, AsciiManager pause/game-over/retry menus
+and supervisor scene commands are translated, tested and wired into the app.
+The live-asset `verify_gameplay` harness covers the eight required real-asset
+scenarios when the user supplies their own TH09 assets; game data is never
+bundled in this repository.
 
 ## How to run it
 
