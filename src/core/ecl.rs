@@ -496,7 +496,7 @@ pub enum EclFloatLvalue {
 }
 
 /// Initialize a context to a code subroutine (`InitializeSubroutine`).
-pub fn initialize_context_subroutine(
+pub fn start_sub_context(
     context: &mut EclContext,
     ecl: &EclFile,
     subroutine_id: i16,
@@ -520,8 +520,8 @@ pub fn initialize_context_subroutine(
 impl EclRuntime {
     /// `EclManager::InitializeSubroutine`: install a code subroutine into the
     /// active context. Negative ids leave the context untouched.
-    pub fn initialize_subroutine(&mut self, ecl: &EclFile, subroutine_id: i16) -> bool {
-        initialize_context_subroutine(&mut self.context, ecl, subroutine_id)
+    pub fn start_sub(&mut self, ecl: &EclFile, subroutine_id: i16) -> bool {
+        start_sub_context(&mut self.context, ecl, subroutine_id)
     }
 
     /// `Th09EclRunControl::ResolveInt`.
@@ -1259,11 +1259,11 @@ mod tests {
         let ecl = EclFile::parse(data).expect("ecl");
         let mut rt = EclRuntime::default();
         rt.context.time.current = 99;
-        assert!(rt.initialize_subroutine(&ecl, 0));
+        assert!(rt.start_sub(&ecl, 0));
         assert_eq!(rt.context.current_instruction, Some(sub_off));
         assert_eq!(rt.context.time.current, 0);
         assert_eq!(rt.context.subroutine_id, 0);
-        assert!(!rt.initialize_subroutine(&ecl, -1));
+        assert!(!rt.start_sub(&ecl, -1));
     }
 }
 

@@ -4,7 +4,7 @@
 
 use crate::core::bullet::{EclBulletEvent, Laser};
 use crate::core::ecl::{
-    angle_to_player, initialize_context_subroutine, EclAnmEvent, EclChildBlock,
+    angle_to_player, start_sub_context, EclAnmEvent, EclChildBlock,
     EclFloatLvalue, EclHostEvent, EclIntLvalue, EclRuntime, EclVariableBanks,
     ECL_INTERPOLATION_SLOT_COUNT, ECL_MAIN_CALL_STACK_CAPACITY,
     OPERAND_OPPOSING_PLAYER_INITIAL_STATE,
@@ -226,7 +226,7 @@ fn call_subroutine(
     {
         *slot = runtime.context.clone();
     }
-    let _ = runtime.initialize_subroutine(program, raw_subroutine_id as i16);
+    let _ = runtime.start_sub(program, raw_subroutine_id as i16);
     runtime.context.int_variables_74 = runtime.shared_ints;
     if !call_stack_disabled(runtime)
         && runtime.active_call_depth < (ECL_MAIN_CALL_STACK_CAPACITY - 1) as i16
@@ -253,7 +253,7 @@ fn pending_subroutine(
         .and_then(|index| runtime.subroutine_slots.get(index))
         .copied()
         .unwrap_or(-1);
-    let _ = runtime.initialize_subroutine(program, slot_id);
+    let _ = runtime.start_sub(program, slot_id);
     if runtime.active_call_depth < (ECL_MAIN_CALL_STACK_CAPACITY - 1) as i16 {
         runtime.active_call_depth = runtime.active_call_depth.wrapping_add(1);
     }
@@ -1912,7 +1912,7 @@ fn execute_state_late_opcode(
             let subroutine = read_int(runtime, program, ins, 1, rng, game_manager);
             let mut child = Box::new(EclChildBlock::default());
             child.subroutine_id = subroutine;
-            let _ = initialize_context_subroutine(
+            let _ = start_sub_context(
                 &mut child.context,
                 program,
                 subroutine as i16,
@@ -2554,7 +2554,7 @@ impl EclRuntime {
     /// `EclManager::RunEcl` fixed-frame execution for the control/arithmetic
     /// opcode family, including instruction timing, call stack, interpolation
     /// installation and post-dispatch interpolation slot updates.
-    pub fn run_ecl(
+    pub fn run_enemy(
         &mut self,
         program: &mut EclFile,
         game_manager: &mut GameManager,
@@ -2562,10 +2562,10 @@ impl EclRuntime {
         timing: EclTiming,
     ) -> i32 {
         let mut remote = NoRemoteHost;
-        self.run_ecl_with_remote(program, game_manager, rng, timing, &mut remote)
+        self.run_enemy_with_remote(program, game_manager, rng, timing, &mut remote)
     }
 
-    pub fn run_ecl_with_remote(
+    pub fn run_enemy_with_remote(
         &mut self,
         program: &mut EclFile,
         game_manager: &mut GameManager,
@@ -2755,7 +2755,7 @@ mod tests {
     }
 
     fn init_sub(rt: &mut EclRuntime, program: &EclFile, sub: i16) {
-        assert!(rt.initialize_subroutine(program, sub));
+        assert!(rt.start_sub(program, sub));
     }
 
     #[test]
@@ -2821,7 +2821,7 @@ mod tests {
         init_sub(&mut rt, &program, 0);
         rt.context.float_variables_3c[3] = TWO_PI;
         let (mut gm, mut rng) = defaults();
-        assert_eq!(rt.run_ecl(&mut program, &mut gm, &mut rng, EclTiming::default()), -1);
+        assert_eq!(rt.run_enemy(&mut program, &mut gm, &mut rng, EclTiming::default()), -1);
         assert_eq!(rt.context.int_variables_1c[2], 2);
         assert_eq!(rt.context.int_variables_1c[3], 8);
         assert!((rt.context.float_variables_3c[2] - 2.5).abs() < 1e-6);
@@ -2860,7 +2860,7 @@ mod tests {
         let mut rt = EclRuntime::default();
         init_sub(&mut rt, &program, 0);
         let (mut gm, mut rng) = defaults();
-        assert_eq!(rt.run_ecl(&mut program, &mut gm, &mut rng, EclTiming::default()), -1);
+        assert_eq!(rt.run_enemy(&mut program, &mut gm, &mut rng, EclTiming::default()), -1);
         assert_eq!(rt.context.int_variables_1c[2], 1);
         let lit_off = {
             // find SET_INT at time 0 with mask 0 and args [0,77]
@@ -2890,7 +2890,7 @@ mod tests {
         let mut rt = EclRuntime::default();
         init_sub(&mut rt, &program, 0);
         let (mut gm, mut rng) = defaults();
-        assert_eq!(rt.run_ecl(&mut program, &mut gm, &mut rng, EclTiming::default()), -1);
+        assert_eq!(rt.run_enemy(&mut program, &mut gm, &mut rng, EclTiming::default()), -1);
         assert_eq!(rt.context.int_variables_1c[0], 0);
         assert_eq!(rt.context.int_variables_1c[1], 42);
     }
@@ -2906,13 +2906,13 @@ mod tests {
         let mut rt = EclRuntime::default();
         init_sub(&mut rt, &program, 0);
         let (mut gm, mut rng) = defaults();
-        assert_eq!(rt.run_ecl(&mut program, &mut gm, &mut rng, EclTiming::default()), 0);
+        assert_eq!(rt.run_enemy(&mut program, &mut gm, &mut rng, EclTiming::default()), 0);
         assert_eq!(rt.context.int_variables_1c[0], 1);
         assert_eq!(rt.context.time.current, 1);
-        assert_eq!(rt.run_ecl(&mut program, &mut gm, &mut rng, EclTiming::default()), 0);
+        assert_eq!(rt.run_enemy(&mut program, &mut gm, &mut rng, EclTiming::default()), 0);
         assert_eq!(rt.context.int_variables_1c[0], 2);
         assert_eq!(rt.context.time.current, 2);
-        assert_eq!(rt.run_ecl(&mut program, &mut gm, &mut rng, EclTiming::default()), -1);
+        assert_eq!(rt.run_enemy(&mut program, &mut gm, &mut rng, EclTiming::default()), -1);
     }
 
     #[test]
@@ -2932,7 +2932,7 @@ mod tests {
         rt.shared_ints[0] = 100;
         init_sub(&mut rt, &program, 0);
         let (mut gm, mut rng) = defaults();
-        assert_eq!(rt.run_ecl(&mut program, &mut gm, &mut rng, EclTiming::default()), -1);
+        assert_eq!(rt.run_enemy(&mut program, &mut gm, &mut rng, EclTiming::default()), -1);
         assert_eq!(rt.context.int_variables_1c[0], 7);
         // Subroutine locals restore with the pushed caller context, while
         // enemy variables persist across RETURN.
@@ -2975,7 +2975,7 @@ mod tests {
         rt.context.float_variables_3c[1] = 10.0;
         init_sub(&mut rt, &program, 0);
         let (mut gm, mut rng) = defaults();
-        assert_eq!(rt.run_ecl(&mut program, &mut gm, &mut rng, EclTiming::default()), 0);
+        assert_eq!(rt.run_enemy(&mut program, &mut gm, &mut rng, EclTiming::default()), 0);
         // timer 1/10 progress 0.1 -> position.x goes 0 -> 1, velocity.x = 1,
         // and position is restored to the pre-callback value.
         assert!((rt.velocity.x - 1.0).abs() < 1e-6);
@@ -3001,7 +3001,7 @@ mod tests {
         let mut rt = EclRuntime::default();
         init_sub(&mut rt, &program, 0);
         let (mut gm, mut rng) = defaults();
-        assert_eq!(rt.run_ecl(&mut program, &mut gm, &mut rng, EclTiming::default()), -1);
+        assert_eq!(rt.run_enemy(&mut program, &mut gm, &mut rng, EclTiming::default()), -1);
         assert_eq!(rt.movement_lower_bounds.x, 0.0);
         assert_eq!(rt.movement_upper_bounds.y, 5.0);
         assert_ne!(rt.primary_flags & PRIMARY_CLAMP_POSITION, 0);
@@ -3048,7 +3048,7 @@ mod tests {
         rt.secondary_flags = 0x100;
         init_sub(&mut rt, &program, 0);
         let (mut gm, mut rng) = defaults();
-        assert_eq!(rt.run_ecl(&mut program, &mut gm, &mut rng, EclTiming::default()), -1);
+        assert_eq!(rt.run_enemy(&mut program, &mut gm, &mut rng, EclTiming::default()), -1);
         assert!((rt.movement_angle - PI / 2.0).abs() < 1e-5);
         assert_eq!(rt.movement_duration, 5);
         assert_eq!(rt.movement_timer.current, 5);
@@ -3079,7 +3079,7 @@ mod tests {
         let mut rt = EclRuntime::default();
         init_sub(&mut rt, &program, 0);
         let (mut gm, mut rng) = defaults();
-        assert_eq!(rt.run_ecl(&mut program, &mut gm, &mut rng, EclTiming::default()), -1);
+        assert_eq!(rt.run_enemy(&mut program, &mut gm, &mut rng, EclTiming::default()), -1);
         assert_eq!(rt.idle_initial_anm, 10);
         assert_eq!(rt.move_left_anm, 11);
         assert_eq!(rt.move_right_anm, 12);
@@ -3153,7 +3153,7 @@ mod tests {
         rt.position_offset = Float3::new(1.0, 2.0, 0.0);
         init_sub(&mut rt, &program, 0);
         let (mut gm, mut rng) = defaults();
-        assert_eq!(rt.run_ecl(&mut program, &mut gm, &mut rng, EclTiming::default()), -1);
+        assert_eq!(rt.run_enemy(&mut program, &mut gm, &mut rng, EclTiming::default()), -1);
         assert_eq!(rt.bullet_events.len(), 1);
         let EclBulletEvent::SpawnBulletPattern { descriptor } = &rt.bullet_events[0] else {
             return;
@@ -3196,7 +3196,7 @@ mod tests {
         init_sub(&mut rt, &deferred_program, 0);
         let (mut gm, mut rng) = defaults();
         assert_eq!(
-            rt.run_ecl(
+            rt.run_enemy(
                 &mut deferred_program,
                 &mut gm,
                 &mut rng,
@@ -3228,7 +3228,7 @@ mod tests {
         let (mut gm, mut rng) = defaults();
         let mut expected_rng = Rng::new(1);
         let expected_offset = expected_rng.u32_mod(10) as i32;
-        assert_eq!(rt.run_ecl(&mut program, &mut gm, &mut rng, EclTiming::default()), -1);
+        assert_eq!(rt.run_enemy(&mut program, &mut gm, &mut rng, EclTiming::default()), -1);
         let transform = rt.bullet_descriptor.transforms[2];
         assert_eq!(transform.kind, 0x10);
         assert_eq!(transform.allow_while_active, 1);
@@ -3291,7 +3291,7 @@ mod tests {
         rt.side_player_position = Float3::new(10.0, 0.0, 0.0);
         init_sub(&mut rt, &program, 0);
         let (mut gm, mut rng) = defaults();
-        assert_eq!(rt.run_ecl(&mut program, &mut gm, &mut rng, EclTiming::default()), -1);
+        assert_eq!(rt.run_enemy(&mut program, &mut gm, &mut rng, EclTiming::default()), -1);
         assert_eq!(rt.laser_descriptor.bullet_type, 4);
         assert_eq!(rt.laser_descriptor.color, 3);
         assert_eq!(rt.laser_descriptor.aim_mode, 0);
@@ -3346,7 +3346,7 @@ mod tests {
         rt.side_player_position = Float3::new(0.0, 10.0, 0.0);
         init_sub(&mut rt, &program, 0);
         let (mut gm, mut rng) = defaults();
-        assert_eq!(rt.run_ecl(&mut program, &mut gm, &mut rng, EclTiming::default()), -1);
+        assert_eq!(rt.run_enemy(&mut program, &mut gm, &mut rng, EclTiming::default()), -1);
         let Some(laser) = rt.laser_slots[1].as_ref() else {
             return;
         };
@@ -3401,7 +3401,7 @@ mod tests {
         init_sub(&mut rt, &program, 0);
         let (mut gm, mut rng) = defaults();
         gm.value_380 = i32::MAX - 100;
-        assert_eq!(rt.run_ecl(&mut program, &mut gm, &mut rng, EclTiming::default()), -1);
+        assert_eq!(rt.run_enemy(&mut program, &mut gm, &mut rng, EclTiming::default()), -1);
         assert_eq!(rt.life, 50);
         assert_eq!(rt.max_life, 50);
         assert_eq!(rt.phase_starting_life, 50);
@@ -3499,7 +3499,7 @@ mod tests {
         let mut rt = EclRuntime::default();
         init_sub(&mut rt, &program, 0);
         let (mut gm, mut rng) = defaults();
-        assert_eq!(rt.run_ecl(&mut program, &mut gm, &mut rng, EclTiming::default()), -1);
+        assert_eq!(rt.run_enemy(&mut program, &mut gm, &mut rng, EclTiming::default()), -1);
         assert_eq!(rt.int_variables[0], 42);
         assert_eq!(rt.context.int_variables_1c[1], 99);
         assert_eq!(rt.active_call_depth, 0);
@@ -3518,7 +3518,7 @@ mod tests {
         let mut rt = EclRuntime::default();
         init_sub(&mut rt, &program, 0);
         let (mut gm, mut rng) = defaults();
-        assert_eq!(rt.run_ecl(&mut program, &mut gm, &mut rng, EclTiming::default()), 0);
+        assert_eq!(rt.run_enemy(&mut program, &mut gm, &mut rng, EclTiming::default()), 0);
         assert_eq!(rt.context.int_variables_1c[1], 77);
         assert_eq!(rt.context.time.current, 6);
         let Some(child) = rt.child_ecl_blocks[1].as_ref() else {
@@ -3527,7 +3527,7 @@ mod tests {
         assert_eq!(child.subroutine_id, 0);
         assert_eq!(child.context.int_variables_1c[0], 55);
         assert!(child.context.current_instruction.is_some());
-        assert_eq!(rt.run_ecl(&mut program, &mut gm, &mut rng, EclTiming::default()), -1);
+        assert_eq!(rt.run_enemy(&mut program, &mut gm, &mut rng, EclTiming::default()), -1);
 
         let program_ins = vec![
             Ins::masked(
@@ -3547,7 +3547,7 @@ mod tests {
         let mut rt = EclRuntime::default();
         init_sub(&mut rt, &program, 0);
         let (mut gm, mut rng) = defaults();
-        assert_eq!(rt.run_ecl(&mut program, &mut gm, &mut rng, EclTiming::default()), -1);
+        assert_eq!(rt.run_enemy(&mut program, &mut gm, &mut rng, EclTiming::default()), -1);
         assert!(rt.context.float_variables_3c[0].abs() < 1e-6);
         assert!((rt.context.float_variables_3c[1] - 2.0).abs() < 1e-5);
     }
@@ -3586,7 +3586,7 @@ mod tests {
         let mut expected_rng = Rng::new(1);
         let expected_angle = expected_rng.f32_in_range(PI / 2.0) - PI / 4.0;
         let expected_move_angle = expected_rng.f32_signed_in_range(PI);
-        assert_eq!(rt.run_ecl(&mut program, &mut gm, &mut rng, EclTiming::default()), -1);
+        assert_eq!(rt.run_enemy(&mut program, &mut gm, &mut rng, EclTiming::default()), -1);
         assert_eq!(rt.damage_reduction_timer.current, 44);
         assert_eq!(rt.primary_anm_rotation_z, 1.25);
         assert!((rt.context.float_variables_3c[2] - expected_angle).abs() < 1e-6);
@@ -3626,7 +3626,7 @@ mod tests {
         rt.anm_direction = -1;
         init_sub(&mut rt, &program, 0);
         let (mut gm, mut rng) = defaults();
-        assert_eq!(rt.run_ecl(&mut program, &mut gm, &mut rng, EclTiming::default()), 0);
+        assert_eq!(rt.run_enemy(&mut program, &mut gm, &mut rng, EclTiming::default()), 0);
         assert!((rt.velocity.x - 2.0).abs() < 1e-6);
         assert_eq!(rt.velocity.z, 0.0);
         assert_eq!(rt.anm_direction, 2);
@@ -3651,7 +3651,7 @@ mod tests {
         rt.position = Float3::new(1.0, 2.0, 0.0);
         init_sub(&mut rt, &program, 0);
         let (mut gm, mut rng) = defaults();
-        assert_eq!(rt.run_ecl(&mut program, &mut gm, &mut rng, EclTiming::default()), 0);
+        assert_eq!(rt.run_enemy(&mut program, &mut gm, &mut rng, EclTiming::default()), 0);
         assert_eq!(rt.bullet_events.len(), 1);
         let EclBulletEvent::SpawnBulletPattern { descriptor } = &rt.bullet_events[0] else {
             return;
@@ -3691,7 +3691,7 @@ mod tests {
         rt.context.float_variables_6c[1] = 4.0;
         init_sub(&mut rt, &program, 0);
         let (mut gm, mut rng) = defaults();
-        assert_eq!(rt.run_ecl(&mut program, &mut gm, &mut rng, EclTiming::default()), 0);
+        assert_eq!(rt.run_enemy(&mut program, &mut gm, &mut rng, EclTiming::default()), 0);
         // Ex0 (kind 1) ran once explicitly and once via the repeating callback.
         let kind1_count = rt
             .host_events
@@ -3744,7 +3744,7 @@ mod tests {
         assert_eq!(rt.context.per_frame_callback, Some(0));
         // Second frame reaches TERMINATE; per-frame callback does not run on -1.
         let before = rt.host_events.len();
-        assert_eq!(rt.run_ecl(&mut program, &mut gm, &mut rng, EclTiming::default()), -1);
+        assert_eq!(rt.run_enemy(&mut program, &mut gm, &mut rng, EclTiming::default()), -1);
         assert_eq!(rt.host_events.len(), before);
     }
 
@@ -3883,7 +3883,7 @@ mod tests {
         init_sub(&mut rt, &program, 0);
         let (mut gm, mut rng) = defaults();
         assert_eq!(
-            rt.run_ecl_with_remote(
+            rt.run_enemy_with_remote(
                 &mut program,
                 &mut gm,
                 &mut rng,

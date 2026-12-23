@@ -447,7 +447,7 @@ impl EnemyManager {
                     } else {
                         if enemy
                             .runtime
-                            .run_ecl(program, game_manager, rng, timing)
+                            .run_enemy(program, game_manager, rng, timing)
                             == -1
                         {
                             enemy.runtime.primary_flags &= !1;
@@ -579,7 +579,7 @@ impl EnemyManager {
                         enemy.runtime.bullet_descriptor = template_bullet_descriptor.clone();
                         enemy.runtime.shoot_interval_frames = 0;
                         let subroutine = enemy.runtime.death_callback_sub_id;
-                        let _ = enemy.runtime.initialize_subroutine(program, subroutine);
+                        let _ = enemy.runtime.start_sub(program, subroutine);
                         enemy.runtime.death_callback_sub_id = -1;
                     }
                 }
@@ -674,11 +674,11 @@ impl EnemyManager {
         }
         let _ = enemy
             .runtime
-            .initialize_subroutine(program, spawn.subroutine as i16);
+            .start_sub(program, spawn.subroutine as i16);
         if let Some(source) = initial_context {
             enemy.runtime.context.copy_variable_banks_from(source);
         }
-        if enemy.runtime.run_ecl(program, game_manager, rng, timing) == -1 {
+        if enemy.runtime.run_enemy(program, game_manager, rng, timing) == -1 {
             enemy.runtime.primary_flags &= !1;
             self.spawn_failure = true;
             return None;
@@ -1376,7 +1376,7 @@ mod tests {
         manager.enemies[0].runtime.life = 10;
         manager.enemies[0]
             .runtime
-            .initialize_subroutine(&program, 0);
+            .start_sub(&program, 0);
         gm.sides[0].flags = 1;
         let inputs = EnemyUpdateInputs {
             front_transition_active: true,
@@ -1414,7 +1414,7 @@ mod tests {
         manager.enemies[0].runtime.update_world_position();
         manager.enemies[0]
             .runtime
-            .initialize_subroutine(&program, 0);
+            .start_sub(&program, 0);
         assert_eq!(manager.on_update(&mut program, &mut gm, &mut rng, timing, inputs), 1);
         assert_eq!(gm.sides[0].runtime.score, 50);
         assert_eq!(manager.enemies[0].runtime.life, 0);
@@ -1431,7 +1431,7 @@ mod tests {
         manager3.enemies[0].runtime.position = Float3::new(9.0, 8.0, 0.0);
         manager3.enemies[0]
             .runtime
-            .initialize_subroutine(&program, 0);
+            .start_sub(&program, 0);
         assert_eq!(manager3.on_update(&mut program, &mut gm, &mut rng, timing, inputs), 1);
         assert_eq!(manager3.enemies[0].runtime.life, 1);
         assert_eq!((manager3.enemies[0].runtime.primary_flags >> 17) & 7, 0);
@@ -1453,7 +1453,7 @@ mod tests {
         manager_cb.enemies[0].runtime.bullet_descriptor.spawn_sound = 99;
         manager_cb.enemies[0]
             .runtime
-            .initialize_subroutine(&program, 0);
+            .start_sub(&program, 0);
         let expected_desc = manager_cb.spawn_template.runtime.bullet_descriptor.clone();
         assert_eq!(
             manager_cb.on_update(&mut program, &mut gm, &mut rng, timing, inputs),
@@ -1486,7 +1486,7 @@ mod tests {
         gm.sides[0].character_id = 0;
         manager.enemies[0]
             .runtime
-            .initialize_subroutine(&program, 0);
+            .start_sub(&program, 0);
         let inputs = EnemyUpdateInputs {
             front_transition_active: true,
             ..Default::default()
