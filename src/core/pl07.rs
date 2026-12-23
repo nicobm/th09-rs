@@ -32,3 +32,21 @@ pub fn check_focus_area(
 ) -> bool {
     shifted_circle_focus_area(player, other, source)
 }
+
+use crate::core::effect::{Effect, EffectUpdateContext, player_position};
+
+/// `pl07.cpp: UpdateEffectType25`.
+pub(crate) fn update_effect_type25(
+    effect: &mut Effect,
+    context: &EffectUpdateContext<'_>,
+    side_index: usize,
+) -> i32 {
+    effect.draw_flag = 1;
+    if effect.radius < 56.0 {
+        effect.radius += 4.0;
+    }
+    let y_offset = effect.radius * 1.5;
+    effect.position = player_position(context.players, side_index);
+    effect.position.y -= y_offset;
+    1
+}

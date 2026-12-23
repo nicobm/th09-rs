@@ -20,3 +20,19 @@ pub const PROFILE: CharacterProfile = CharacterProfile {
     enemy_special_shot_count: 3,
     special_attack_threshold: 160,
 };
+
+use crate::core::effect::{Effect, EffectUpdateContext, player_position};
+
+/// `pl03.cpp: UpdateEffectType18`.
+pub(crate) fn update_effect_type18(
+    effect: &mut Effect,
+    context: &EffectUpdateContext<'_>,
+    side_index: usize,
+) -> i32 {
+    effect.draw_flag = 1;
+    if effect.radius < 144.0 {
+        effect.radius += 0.7;
+    }
+    effect.position = player_position(context.players, side_index);
+    1
+}

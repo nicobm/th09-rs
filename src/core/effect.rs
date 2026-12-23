@@ -935,7 +935,7 @@ pub(crate) fn player_position(players: &[PlayerState; 2], side: usize) -> Float3
         .map_or(Float3::default(), |player| player.position)
 }
 
-fn player_movement_angle(players: &[PlayerState; 2], side: usize) -> f32 {
+pub(crate) fn player_movement_angle(players: &[PlayerState; 2], side: usize) -> f32 {
     players
         .get(side)
         .map_or(0.0, |player| player.movement.movement_angle)
@@ -1306,78 +1306,28 @@ fn run_update_callback(
             1
         }
         EffectUpdateCallback::Type10 => {
-            update_radial_fan_radius(effect, 96.0, 4.0, context, side_index, false);
-            1
+            crate::core::pl00::update_effect_type10(effect, context, side_index)
         }
         EffectUpdateCallback::Type16 => {
             crate::core::pl02::update_effect_type16(effect, context, side_index)
         }
         EffectUpdateCallback::Type17 => {
-            if effect.aperture_or_scale < FRAC_PI_2 {
-                effect.aperture_or_scale += 0.052_359_88;
-            }
-            effect.position = player_position(context.players, side_index);
-            let target = wrap_add(
-                player_movement_angle(context.players, side_index),
-                PI,
-            );
-            let mut difference = target - effect.angle;
-            if target > effect.angle {
-                if difference > PI {
-                    difference -= TWO_PI;
-                }
-            } else if difference < -PI {
-                difference += TWO_PI;
-            }
-            effect.angle = wrap_add(effect.angle, difference * 0.25);
-            1
+            crate::core::pl02::update_effect_type17(effect, context, side_index)
         }
         EffectUpdateCallback::Type18 => {
-            update_radial_fan_radius(effect, 144.0, 0.7, context, side_index, false);
-            1
+            crate::core::pl03::update_effect_type18(effect, context, side_index)
         }
         EffectUpdateCallback::Type24 => {
-            update_radial_fan_radius(effect, 48.0, 8.0, context, side_index, false);
-            1
+            crate::core::pl05::update_effect_type24(effect, context, side_index)
         }
         EffectUpdateCallback::PlayerOffsetFan => {
-            effect.draw_flag = 1;
-            if effect.radius < 56.0 {
-                effect.radius += 4.0;
-            }
-            let y_offset = effect.radius * 1.5;
-            effect.position = player_position(context.players, side_index);
-            effect.position.y -= y_offset;
-            1
+            crate::core::pl07::update_effect_type25(effect, context, side_index)
         }
         EffectUpdateCallback::Type26 => {
-            effect.draw_flag = 1;
-            if effect.radius < 112.0 {
-                effect.radius += 8.0;
-            }
-            effect.position = player_position(context.players, side_index);
-            let target = wrap_add(
-                player_movement_angle(context.players, side_index),
-                PI,
-            );
-            let mut difference = target - effect.angle;
-            if target > effect.angle {
-                if difference > PI {
-                    difference -= TWO_PI;
-                }
-            } else if difference < -PI {
-                difference += TWO_PI;
-            }
-            effect.angle = wrap_add(effect.angle, difference * 0.125);
-            1
+            crate::core::pl04::update_effect_type26(effect, context, side_index)
         }
         EffectUpdateCallback::Type27 => {
-            effect.draw_flag = 1;
-            if effect.radius < 16.0 {
-                effect.radius += 0.5;
-            }
-            effect.position = player_position(context.players, side_index);
-            1
+            crate::core::pl06::update_effect_type27(effect, context, side_index)
         }
         EffectUpdateCallback::Type28 => {
             effect.draw_flag = 1;
@@ -1459,21 +1409,6 @@ fn run_update_callback(
             crate::core::pl15::update_effect_type37(effect, context, side_index)
         }
     }
-}
-
-fn update_radial_fan_radius(
-    effect: &mut Effect,
-    limit: f32,
-    step: f32,
-    context: &EffectUpdateContext<'_>,
-    side_index: usize,
-    _marker: bool,
-) {
-    effect.draw_flag = 1;
-    if effect.radius < limit {
-        effect.radius += step;
-    }
-    effect.position = player_position(context.players, side_index);
 }
 
 fn update_type1_type2(

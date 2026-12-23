@@ -47,10 +47,11 @@ pub fn update_focused_enemy(
     enemy.special_attack_timer.tick(framerate_multiplier);
 }
 
-use crate::core::effect::{Effect, EffectEvent, EffectUpdateContext, EffectVertex, player_position, set_polar2d};
+use crate::core::effect::{Effect, EffectEvent, EffectUpdateContext, EffectVertex, player_movement_angle, player_position, set_polar2d};
 use crate::core::gamemanager::GameManager;
 use crate::core::player::PlayerRenderOrigin;
-use crate::core::unsorted::types::PI;
+use crate::core::unsorted::types::{PI, TWO_PI, wrap_add};
+use std::f32::consts::FRAC_PI_2;
 
 pub(crate) fn draw_effect_type16(
     effect: &mut Effect,
@@ -135,5 +136,28 @@ pub(crate) fn update_effect_type16(
         effect.aperture_or_scale += 0.001;
     }
     effect.position = player_position(context.players, side_index);
+    1
+}
+
+/// `pl02.cpp: UpdateEffectType17`.
+pub(crate) fn update_effect_type17(
+    effect: &mut Effect,
+    context: &EffectUpdateContext<'_>,
+    side_index: usize,
+) -> i32 {
+    if effect.aperture_or_scale < FRAC_PI_2 {
+        effect.aperture_or_scale += 0.052_359_88;
+    }
+    effect.position = player_position(context.players, side_index);
+    let target = wrap_add(player_movement_angle(context.players, side_index), PI);
+    let mut difference = target - effect.angle;
+    if target > effect.angle {
+        if difference > PI {
+            difference -= TWO_PI;
+        }
+    } else if difference < -PI {
+        difference += TWO_PI;
+    }
+    effect.angle = wrap_add(effect.angle, difference * 0.25);
     1
 }

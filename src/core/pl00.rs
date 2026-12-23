@@ -33,3 +33,19 @@ pub fn check_focus_area(
 ) -> bool {
     circular_focus_area(player, other, source)
 }
+
+use crate::core::effect::{Effect, EffectUpdateContext, player_position};
+
+/// `pl00.cpp: UpdateEffectType10`.
+pub(crate) fn update_effect_type10(
+    effect: &mut Effect,
+    context: &EffectUpdateContext<'_>,
+    side_index: usize,
+) -> i32 {
+    effect.draw_flag = 1;
+    if effect.radius < 96.0 {
+        effect.radius += 4.0;
+    }
+    effect.position = player_position(context.players, side_index);
+    1
+}

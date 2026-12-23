@@ -52,7 +52,7 @@ pub fn update_focused_enemy(
     enemy.special_attack_timer.tick(framerate_multiplier);
 }
 
-use crate::core::effect::{Effect, EffectEvent, EffectUpdateContext, EffectVertices, set_polar2d, transform_vertex};
+use crate::core::effect::{Effect, EffectEvent, EffectUpdateContext, EffectVertices, player_movement_angle, player_position, set_polar2d, transform_vertex};
 use crate::core::gamemanager::GameManager;
 use crate::core::player::PlayerRenderOrigin;
 use crate::core::unsorted::types::{PI, TWO_PI, wrap_add};
@@ -195,4 +195,28 @@ pub(crate) fn init_effect_type34(effect: &mut Effect) -> i32 {
         vertices.state00 = 0;
     }
     0
+}
+
+/// `pl04.cpp: UpdateEffectType26`.
+pub(crate) fn update_effect_type26(
+    effect: &mut Effect,
+    context: &EffectUpdateContext<'_>,
+    side_index: usize,
+) -> i32 {
+    effect.draw_flag = 1;
+    if effect.radius < 112.0 {
+        effect.radius += 8.0;
+    }
+    effect.position = player_position(context.players, side_index);
+    let target = wrap_add(player_movement_angle(context.players, side_index), PI);
+    let mut difference = target - effect.angle;
+    if target > effect.angle {
+        if difference > PI {
+            difference -= TWO_PI;
+        }
+    } else if difference < -PI {
+        difference += TWO_PI;
+    }
+    effect.angle = wrap_add(effect.angle, difference * 0.125);
+    1
 }
