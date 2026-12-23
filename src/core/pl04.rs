@@ -52,7 +52,7 @@ pub fn update_focused_enemy(
     enemy.special_attack_timer.tick(framerate_multiplier);
 }
 
-use crate::core::effect::{Effect, EffectEvent, EffectUpdateContext, set_polar2d, transform_vertex};
+use crate::core::effect::{Effect, EffectEvent, EffectUpdateContext, EffectVertices, set_polar2d, transform_vertex};
 use crate::core::gamemanager::GameManager;
 use crate::core::player::PlayerRenderOrigin;
 use crate::core::unsorted::types::{PI, TWO_PI, wrap_add};
@@ -174,4 +174,25 @@ pub(crate) fn update_effect_type34(effect: &mut Effect, context: &mut EffectUpda
         }
     }
     1
+}
+
+/// `pl04.cpp: InitEffectType34`.
+pub(crate) fn init_effect_type34(effect: &mut Effect) -> i32 {
+    effect.vertices = EffectVertices::Type34(Box::default());
+    effect.origin = effect.position;
+    effect.axis0 = Float3::new(0.0, 0.0, 1.0);
+    effect.axis1 = Float3::new(0.0, -1.0, 0.0);
+    effect.angle = effect.velocity.x;
+    effect.thickness = effect.velocity.z;
+    effect.ellipse_y = 0.0;
+    effect.rotation_or_delay = 0.0;
+    effect.frequency_or_duration = 1.0;
+    effect.segments = 32;
+    effect.radius = 16.0;
+    effect.draw_flag = 1;
+    if let EffectVertices::Type34(vertices) = &mut effect.vertices {
+        vertices.width50 = 0.0;
+        vertices.state00 = 0;
+    }
+    0
 }

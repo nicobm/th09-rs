@@ -47,7 +47,7 @@ pub fn update_focused_enemy(
     enemy.special_attack_timer.tick(framerate_multiplier);
 }
 
-use crate::core::effect::{Effect, EffectEvent, set_polar2d};
+use crate::core::effect::{Effect, EffectEvent, EffectUpdateContext, EffectVertex, player_position, set_polar2d};
 use crate::core::gamemanager::GameManager;
 use crate::core::player::PlayerRenderOrigin;
 use crate::core::unsorted::types::PI;
@@ -105,3 +105,35 @@ pub(crate) fn draw_effect_type16(
     });
 }
 
+
+/// `pl02.cpp: InitEffectType16`.
+pub(crate) fn init_effect_type16(effect: &mut Effect) -> i32 {
+    effect.vertices = crate::core::effect::EffectVertices::Flat(vec![EffectVertex::default(); 33]);
+    effect.origin = effect.position;
+    effect.axis0 = Float3::new(0.0, 0.0, 1.0);
+    effect.angle = effect.velocity.x;
+    effect.axis1 = Float3::new(0.0, -1.0, 0.0);
+    effect.thickness = effect.velocity.z;
+    effect.ellipse_y = 0.0;
+    effect.rotation_or_delay = 0.0;
+    effect.segments = 32;
+    effect.radius = 16.0;
+    effect.frequency_or_duration = 1.0;
+    effect.draw_flag = 1;
+    effect.aperture_or_scale = 0.01;
+    0
+}
+
+/// `pl02.cpp: UpdateEffectType16`.
+pub(crate) fn update_effect_type16(
+    effect: &mut Effect,
+    context: &EffectUpdateContext<'_>,
+    side_index: usize,
+) -> i32 {
+    effect.draw_flag = 1;
+    if effect.timer.current >= 30 && effect.aperture_or_scale < 0.08 {
+        effect.aperture_or_scale += 0.001;
+    }
+    effect.position = player_position(context.players, side_index);
+    1
+}

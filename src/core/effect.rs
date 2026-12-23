@@ -929,7 +929,7 @@ impl EffectManager {
     }
 }
 
-fn player_position(players: &[PlayerState; 2], side: usize) -> Float3 {
+pub(crate) fn player_position(players: &[PlayerState; 2], side: usize) -> Float3 {
     players
         .get(side)
         .map_or(Float3::default(), |player| player.position)
@@ -1065,22 +1065,7 @@ fn run_initialize_callback(
             effect.draw_flag = 1;
             0
         }
-        EffectInitializeCallback::Type16 => {
-            effect.vertices = EffectVertices::Flat(vec![EffectVertex::default(); 33]);
-            effect.origin = effect.position;
-            effect.axis0 = Float3::new(0.0, 0.0, 1.0);
-            effect.angle = effect.velocity.x;
-            effect.axis1 = Float3::new(0.0, -1.0, 0.0);
-            effect.thickness = effect.velocity.z;
-            effect.ellipse_y = 0.0;
-            effect.rotation_or_delay = 0.0;
-            effect.segments = 32;
-            effect.radius = 16.0;
-            effect.frequency_or_duration = 1.0;
-            effect.draw_flag = 1;
-            effect.aperture_or_scale = 0.01;
-            0
-        }
+        EffectInitializeCallback::Type16 => crate::core::pl02::init_effect_type16(effect),
         EffectInitializeCallback::Type17 => {
             effect.vertices = EffectVertices::Flat(vec![EffectVertex::default(); 33]);
             effect.origin = effect.position;
@@ -1182,26 +1167,7 @@ fn run_initialize_callback(
             effect.draw_flag = 1;
             0
         }
-        EffectInitializeCallback::Type34 => {
-            effect.vertices = EffectVertices::Type34(Box::default());
-            effect.origin = effect.position;
-            effect.axis0 = Float3::new(0.0, 0.0, 1.0);
-            effect.axis1 = Float3::new(0.0, -1.0, 0.0);
-            effect.angle = effect.velocity.x;
-            effect.thickness = effect.velocity.z;
-            effect.ellipse_y = 0.0;
-            effect.rotation_or_delay = 0.0;
-            effect.frequency_or_duration = 1.0;
-            effect.segments = 32;
-            effect.radius = 16.0;
-            effect.draw_flag = 1;
-            let _ = &effect.vertices;
-            if let EffectVertices::Type34(vertices) = &mut effect.vertices {
-                vertices.width50 = 0.0;
-                vertices.state00 = 0;
-            }
-            0
-        }
+        EffectInitializeCallback::Type34 => crate::core::pl04::init_effect_type34(effect),
         EffectInitializeCallback::Type35 => {
             if let Some(vm) = effect.vms.first_mut() {
                 vm.flags |= F_DISABLE_ZWRITE;
@@ -1214,21 +1180,7 @@ fn run_initialize_callback(
             });
             0
         }
-        EffectInitializeCallback::Type37 => {
-            effect.vertices = EffectVertices::Flat(vec![EffectVertex::default(); 12]);
-            effect.origin = effect.position;
-            effect.axis0 = Float3::new(0.0, 0.0, 1.0);
-            effect.angle = effect.velocity.x;
-            effect.axis1 = Float3::new(0.0, -1.0, 0.0);
-            effect.thickness = effect.velocity.z;
-            effect.ellipse_y = 0.0;
-            effect.rotation_or_delay = 0.0;
-            effect.segments = 32;
-            effect.radius = 0.0;
-            effect.frequency_or_duration = 1.0;
-            effect.draw_flag = 1;
-            0
-        }
+        EffectInitializeCallback::Type37 => crate::core::pl15::init_effect_type37(effect),
     }
 }
 
@@ -1358,12 +1310,7 @@ fn run_update_callback(
             1
         }
         EffectUpdateCallback::Type16 => {
-            effect.draw_flag = 1;
-            if effect.timer.current >= 30 && effect.aperture_or_scale < 0.08 {
-                effect.aperture_or_scale += 0.001;
-            }
-            effect.position = player_position(context.players, side_index);
-            1
+            crate::core::pl02::update_effect_type16(effect, context, side_index)
         }
         EffectUpdateCallback::Type17 => {
             if effect.aperture_or_scale < FRAC_PI_2 {
@@ -1509,12 +1456,7 @@ fn run_update_callback(
             1
         }
         EffectUpdateCallback::Type37 => {
-            effect.draw_flag = 1;
-            if effect.radius < 8.0 {
-                effect.radius += 0.5;
-            }
-            effect.position = player_position(context.players, side_index);
-            1
+            crate::core::pl15::update_effect_type37(effect, context, side_index)
         }
     }
 }

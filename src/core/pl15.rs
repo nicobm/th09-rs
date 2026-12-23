@@ -33,7 +33,7 @@ pub fn check_focus_area(
     cross_focus_area(player, other, source)
 }
 
-use crate::core::effect::{Effect, EffectEvent, EffectVertex};
+use crate::core::effect::{Effect, EffectEvent, EffectUpdateContext, EffectVertex, player_position};
 use crate::core::gamemanager::GameManager;
 use crate::core::player::PlayerRenderOrigin;
 
@@ -86,3 +86,34 @@ pub(crate) fn draw_effect_type37(
     }
 }
 
+
+/// `pl15.cpp: InitEffectType37`.
+pub(crate) fn init_effect_type37(effect: &mut Effect) -> i32 {
+    effect.vertices = crate::core::effect::EffectVertices::Flat(vec![EffectVertex::default(); 12]);
+    effect.origin = effect.position;
+    effect.axis0 = Float3::new(0.0, 0.0, 1.0);
+    effect.angle = effect.velocity.x;
+    effect.axis1 = Float3::new(0.0, -1.0, 0.0);
+    effect.thickness = effect.velocity.z;
+    effect.ellipse_y = 0.0;
+    effect.rotation_or_delay = 0.0;
+    effect.segments = 32;
+    effect.radius = 0.0;
+    effect.frequency_or_duration = 1.0;
+    effect.draw_flag = 1;
+    0
+}
+
+/// `pl15.cpp: UpdateEffectType37`.
+pub(crate) fn update_effect_type37(
+    effect: &mut Effect,
+    context: &EffectUpdateContext<'_>,
+    side_index: usize,
+) -> i32 {
+    effect.draw_flag = 1;
+    if effect.radius < 8.0 {
+        effect.radius += 0.5;
+    }
+    effect.position = player_position(context.players, side_index);
+    1
+}
