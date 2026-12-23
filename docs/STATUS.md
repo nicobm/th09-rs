@@ -5,8 +5,8 @@
 > `mainmenu`, `gamemanager`, `ecl`, `enemy`, `bullet`, `spellcard`, `effect`,
 > `exattack`, `gui`, `ascii`, `stage`, `replay`, etc.); the generated
 > Translation and Verification ledgers are the authoritative coverage/status
-> summary. The app now also routes Story/Extra next stages and the ending
-> scene, leaving supervisor scene commands 10/11/13 as logged warnings.
+> summary. The app routes Story/Extra next stages, the ending scene and the
+> pause/retry fresh-stage scene commands from the supervisor state machine.
 
 Milestone M0/M1/M2/M3 foundation — title menus/selection and a playable first-stage gameplay vertical slice (current tree).
 
@@ -411,7 +411,7 @@ Milestone M0/M1/M2/M3 foundation — title menus/selection and a playable first-
       captures, plus real-archive dialogue, HUD/death result transition, demo
       replay playback, all 14 ending scripts and live PulseAudio/BGM/SE
       playback — with visual and state assertions. Verification ledger now
-      reports 76/76 formats, 42/42 headless, 8/8 live-asset and 50/50 all
+      reports 76/76 formats, 43/43 headless, 8/8 live-asset and 51/51 all
       scenarios (100.00% each), 3/3 guardrails.
 - [x] Headless/fast verification mode: `TH09_HEADLESS=1` creates the Wayland
       window hidden without fullscreen, and `TH09_FAST_FRAMES=1` advances 60 Hz
@@ -420,8 +420,8 @@ Milestone M0/M1/M2/M3 foundation — title menus/selection and a playable first-
       the 640×480 `COPY_SRC` frame texture. These hooks are only for automated
       `verify_gameplay` runs; normal launches keep the fullscreen visible
       Wayland path unchanged.
-- [x] 321 unit tests + 5 port-ledger + 5 verify-ledger + 14 CLI integration
-      tests = 345 passing; clippy clean.
+- [x] 322 unit tests + 5 port-ledger + 5 verify-ledger + 14 CLI integration
+      tests = 346 passing; clippy clean.
 - [x] Pure-Rust dependency audit: replaced `chrono` with `src/datetime.rs`
       (Gregorian civil conversion + TZif v1/v2/v3 local-offset parser),
       `directories` with `src/xdg.rs`, `env_logger` with `src/logging.rs` and

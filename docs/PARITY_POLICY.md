@@ -28,12 +28,12 @@
    `panic` in library code. Any FFI or native dependency is a regression.
 6. **Truthful status.** No module is described as complete unless its
    translation and tests exist. The playable stage is documented with its
-   remaining flow gaps (pause/retry scene commands 10/11/13; the intro
-   `FrontMessage` dialogue, `Gui` top panel/markers, CardAttack spell cut-ins,
-   round/result transitions, replay recording/save, Story/Extra multi-stage
-   progression, ending handoff and per-side `GuiSide` HUD are translated) so
-   it is not mistaken for full flow parity; `.std` backgrounds use the real
-   projected world-ANM object/instance path.
+   translated flows (intro `FrontMessage` dialogue, `Gui` top panel/markers,
+   CardAttack spell cut-ins, round/result transitions, replay recording/save,
+   Story/Extra multi-stage progression, fresh-stage restart handoffs, ending
+   handoff and per-side `GuiSide` HUD) but remains a Rust port without
+   live-asset verification in every environment; `.std` backgrounds use the
+   real projected world-ANM object/instance path.
 7. **Tests without copyrighted data.** Unit/integration tests use synthetic
    in-memory fixtures that exercise the same byte layouts and edge cases; they
    never download or embed game assets. Pure-Rust codecs, crypto round trips,

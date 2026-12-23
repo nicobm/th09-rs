@@ -487,6 +487,7 @@ fn frame(r: &mut Running) -> Frame {
                 GameplayStep::ExitToResult => reset_to_title(r, true),
                 GameplayStep::ExitToNextStage => start_next_stage(r),
                 GameplayStep::ExitToEnding => start_ending(r),
+                GameplayStep::ExitToFreshStage => start_fresh_stage(r),
             }
             continue;
         }
@@ -767,6 +768,7 @@ enum GameplayStep {
     ExitToResult,
     ExitToNextStage,
     ExitToEnding,
+    ExitToFreshStage,
 }
 
 struct FinishedGameplay {
@@ -856,12 +858,10 @@ fn update_gameplay(r: &mut Running) -> GameplayStep {
             crate::core::ascii::AsciiEvent::SetSupervisorState(state) => match state {
                 1 => step = GameplayStep::ExitToTitle,
                 6 => step = GameplayStep::ExitToResult,
-                3 => step = GameplayStep::ExitToNextStage,
+                3 | 10 => step = GameplayStep::ExitToNextStage,
                 9 => step = GameplayStep::ExitToEnding,
-                10 | 11 | 13 => {
-                    log::warn!("supervisor stage transition state {state} requested");
-                }
-                _ => {}
+                11 | 13 => step = GameplayStep::ExitToFreshStage,
+                _ => log::warn!("supervisor scene command {state} requested"),
             },
             crate::core::ascii::AsciiEvent::CleanupGameplayState
             | crate::core::ascii::AsciiEvent::ScreenTransitionCountdown(_) => {}
@@ -871,9 +871,10 @@ fn update_gameplay(r: &mut Running) -> GameplayStep {
         match state {
             1 => step = GameplayStep::ExitToTitle,
             6 => step = GameplayStep::ExitToResult,
-            3 => step = GameplayStep::ExitToNextStage,
+            3 | 10 => step = GameplayStep::ExitToNextStage,
             9 => step = GameplayStep::ExitToEnding,
-            _ => log::warn!("supervisor front transition state {state} requested"),
+            11 | 13 => step = GameplayStep::ExitToFreshStage,
+            _ => log::warn!("supervisor scene command {state} requested"),
         }
     }
     step
@@ -1046,6 +1047,50 @@ fn start_next_stage(r: &mut Running) {
         }
         Err(e) => {
             log::error!("cannot start next stage: {e:#}");
+            let finished = take_finished_gameplay(r, false);
+            enter_title(r, false, finished);
+        }
+    }
+}
+
+fn start_fresh_stage(r: &mut Running) {
+    let prepared = r.gameplay.as_ref().map(|previous| {
+        (
+            previous.fresh_stage_game_manager(),
+            previous.score.clone(),
+        )
+    });
+    let Some((gm, score)) = prepared else {
+        return;
+    };
+    r.session.score = score;
+    match Gameplay::load(
+        gm,
+        &r.data.archive,
+        &mut r.rec,
+        &mut r.session.rng,
+        &mut r.session.score,
+        &r.session.config,
+        None,
+    ) {
+        Ok(next) => {
+            log::info!(
+                "fresh stage started: index {} ({}) mode {} difficulty {}",
+                next.selected_stage(),
+                next.stage_name(),
+                next.gm.game_mode,
+                next.gm.difficulty
+            );
+            r.session.score = next.score.clone();
+            let music_id = next.music_id;
+            r.ending = None;
+            r.pending_replay = None;
+            r.pending_result = None;
+            r.gameplay = Some(next);
+            play_music_id_by_mode(r, music_id);
+        }
+        Err(e) => {
+            log::error!("cannot start fresh stage: {e:#}");
             let finished = take_finished_gameplay(r, false);
             enter_title(r, false, finished);
         }

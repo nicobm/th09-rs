@@ -218,10 +218,26 @@ impl Gameplay {
 
     fn next_stage_game_manager(&self) -> GameManager {
         let mut gm = self.gm.clone();
-        gm.stage_number = gm.stage_number.wrapping_add(1);
+        if gm.game_mode == 0 || gm.game_mode == 1 {
+            gm.stage_number = gm.stage_number.wrapping_add(1);
+        }
         gm.flags &= !(0x2000 | 0x4000);
         for side in &mut gm.sides {
             side.flags &= !1;
+        }
+        gm
+    }
+
+    /// Fresh restart of the current stage (scene commands 11/13): reset the
+    /// per-side runtime score/phase data and used-character bookkeeping while
+    /// keeping selected characters, mode, difficulty and stage number.
+    pub fn fresh_stage_game_manager(&self) -> GameManager {
+        let mut gm = self.gm.clone();
+        gm.flags &= !(0x2000 | 0x4000);
+        gm.used_characters = [0; 16];
+        for side in &mut gm.sides {
+            side.flags &= !1;
+            side.runtime = Default::default();
         }
         gm
     }
@@ -241,15 +257,23 @@ impl Gameplay {
         if let Some(carry) = carry.as_ref() {
             *score = carry.score.clone();
         }
+        let carry_replay = carry.map(|carry| carry.replay);
         let is_replay =
             selection.flags & 8 != 0 && !selection.selected_replay_path.is_empty();
         let replay = if is_replay {
             reset_game_manager_setup(&mut selection, &gameplay_config, rng);
             let path = selection.selected_replay_path.clone();
-            let mut manager = ReplayManager::register_chain(1, Some(path.clone()));
-            if let Some(bytes) = replay_file.as_ref() {
-                manager.replay_data = ReplayManager::load_replay_data(bytes);
-            }
+            let mut manager = match carry_replay {
+                Some(manager) => manager,
+                None => {
+                    let mut manager =
+                        ReplayManager::register_chain(1, Some(path.clone()));
+                    if let Some(bytes) = replay_file.as_ref() {
+                        manager.replay_data = ReplayManager::load_replay_data(bytes);
+                    }
+                    manager
+                }
+            };
             let fallback_bytes = replay_file.clone();
             if manager.play_added_callback(
                 &mut selection,
@@ -272,10 +296,9 @@ impl Gameplay {
         } else {
             reset_game_manager_setup(&mut selection, &gameplay_config, rng);
             selection.pick_opponent(rng, score);
-            let mut manager = if let Some(carry) = carry {
-                carry.replay
-            } else {
-                ReplayManager::register_chain(0, None)
+            let mut manager = match carry_replay {
+                Some(manager) => manager,
+                None => ReplayManager::register_chain(0, None),
             };
             manager.record_added_callback(&selection, &gameplay_config);
             apply_rank_setup(&mut selection);
@@ -3696,6 +3719,30 @@ mod tests {
         assert_eq!(next.sides[0].runtime.score, 555_000);
         assert_eq!(next.sides[0].character_id, gameplay.gm.sides[0].character_id);
         assert_eq!(next.game_mode, gameplay.gm.game_mode);
+        gameplay.gm.game_mode = 2;
+        let rematch = gameplay.next_stage_game_manager();
+        assert_eq!(rematch.stage_number, gameplay.gm.stage_number);
+    }
+
+    #[test]
+    fn fresh_stage_manager_resets_round_runtime_and_used_characters() {
+        let (mut gameplay, _, _, _) = test_gameplay();
+        gameplay.gm.stage_number = 4;
+        gameplay.gm.flags = 4 | 0x2000 | 0x4000;
+        gameplay.gm.used_characters[3] = 1;
+        gameplay.gm.sides[0].flags = 1;
+        gameplay.gm.sides[0].runtime.score = 555_000;
+        gameplay.gm.sides[1].runtime.phase = 9;
+        let fresh = gameplay.fresh_stage_game_manager();
+        assert_eq!(fresh.stage_number, 4);
+        assert_eq!(fresh.flags & (0x2000 | 0x4000), 0);
+        assert_eq!(fresh.flags & 4, 4);
+        assert_eq!(fresh.used_characters, [0; 16]);
+        assert_eq!(fresh.sides[0].flags & 1, 0);
+        assert_eq!(fresh.sides[0].runtime, Default::default());
+        assert_eq!(fresh.sides[1].runtime, Default::default());
+        assert_eq!(fresh.sides[0].character_id, gameplay.gm.sides[0].character_id);
+        assert_eq!(fresh.game_mode, gameplay.gm.game_mode);
     }
 
     #[test]

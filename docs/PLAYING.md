@@ -19,9 +19,8 @@ required.
 > drawn, and CardAttack spell cut-ins use real `front.anm`/`text.anm` VMs. The
 > Music Room, Replay browser and Player Data Result rankings are also playable,
 > and finished games can save T9RP replays from the post-game result flow.
-> Story/Extra multi-stage progression and the ending handoff now run from the
-> main scene flow; the remaining scene commands 10/11/13 (pause/retry menu
-> handoffs) are logged warnings.
+> Story/Extra multi-stage progression, the ending handoff and the pause/retry
+> fresh-stage/next-stage scene commands now run from the main scene flow.
 
 ## Install
 

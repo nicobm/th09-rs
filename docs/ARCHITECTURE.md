@@ -273,6 +273,6 @@ HUD from `front.anm`, the `FrontFactory` panels/markers/message dialogue and
 ASCII stage/timer labels/overlay. Esc toggles pause with BGM pause/resume; Q
 while paused returns to a freshly initialized title. `TH09_SHOT` captures that
 framebuffer. Round/result transition flow, replay recording/save, Story/Extra
-multi-stage progression and the ending handoff are wired; the pause/retry
-menu scene commands 10/11/13 remain logged warnings and network play is
-intentionally omitted (local-only build).
+multi-stage progression, ending handoff and the pause/retry fresh-stage
+restart handoffs are wired; network play is intentionally omitted
+(local-only build).
