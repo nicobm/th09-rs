@@ -21,7 +21,7 @@ pub const PROFILE: CharacterProfile = CharacterProfile {
     special_attack_threshold: 160,
 };
 
-use crate::core::effect::{Effect, EffectEvent, EffectUpdateContext, player_position, set_polar2d, transform_vertex};
+use crate::core::effect::{Effect, EffectEvent, EffectUpdateContext, EffectVertex, EffectVertices, player_position, set_polar2d, transform_vertex};
 use crate::core::gamemanager::GameManager;
 use crate::core::player::PlayerRenderOrigin;
 use crate::core::unsorted::types::{Float3, PI, TWO_PI};
@@ -101,4 +101,21 @@ pub(crate) fn update_effect_type33(
     }
     effect.position = player_position(context.players, side_index);
     1
+}
+
+/// `pl12.cpp: InitEffectType32`.
+pub(crate) fn init_effect_type32(effect: &mut Effect) -> i32 {
+    effect.vertices = EffectVertices::Flat(vec![EffectVertex::default(); 33]);
+    effect.origin = effect.position;
+    effect.axis0 = Float3::new(0.0, 0.0, 1.0);
+    effect.angle = effect.velocity.x;
+    effect.axis1 = Float3::new(0.0, -1.0, 0.0);
+    effect.thickness = effect.velocity.z;
+    effect.ellipse_y = 0.0;
+    effect.rotation_or_delay = 0.0;
+    effect.segments = 32;
+    effect.radius = 640.0;
+    effect.frequency_or_duration = 1.0;
+    effect.draw_flag = 1;
+    0
 }

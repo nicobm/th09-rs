@@ -47,7 +47,7 @@ pub fn update_focused_enemy(
     enemy.special_attack_timer.tick(framerate_multiplier);
 }
 
-use crate::core::effect::{Effect, EffectEvent, EffectUpdateContext, EffectVertex, player_movement_angle, player_position, set_polar2d};
+use crate::core::effect::{Effect, EffectEvent, EffectUpdateContext, EffectVertex, EffectVertices, player_movement_angle, player_position, set_polar2d};
 use crate::core::gamemanager::GameManager;
 use crate::core::player::PlayerRenderOrigin;
 use crate::core::unsorted::types::{PI, TWO_PI, wrap_add};
@@ -160,4 +160,26 @@ pub(crate) fn update_effect_type17(
     }
     effect.angle = wrap_add(effect.angle, difference * 0.25);
     1
+}
+
+/// `pl02.cpp: InitEffectType17`.
+pub(crate) fn init_effect_type17(
+    effect: &mut Effect,
+    context: &crate::core::effect::EffectSpawnContext<'_>,
+    side_index: usize,
+) -> i32 {
+    effect.vertices = EffectVertices::Flat(vec![EffectVertex::default(); 33]);
+    effect.origin = effect.position;
+    effect.axis0 = Float3::new(0.0, 0.0, 1.0);
+    effect.axis1 = Float3::new(0.0, -1.0, 0.0);
+    effect.angle = wrap_add(player_movement_angle(context.players, side_index), PI);
+    effect.thickness = effect.velocity.z;
+    effect.ellipse_y = 0.0;
+    effect.rotation_or_delay = 0.0;
+    effect.aperture_or_scale = 0.0;
+    effect.segments = 16;
+    effect.frequency_or_duration = 1.0;
+    effect.radius = 160.0;
+    effect.draw_flag = 1;
+    0
 }

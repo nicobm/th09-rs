@@ -33,10 +33,11 @@ pub fn check_focus_area(
     pentagon_focus_area(player, other, source)
 }
 
-use crate::core::effect::{Effect, EffectEvent, set_polar2d, transform_vertex};
+use crate::core::effect::{Effect, EffectEvent, EffectVertex, EffectVertices, set_polar2d, transform_vertex};
 use crate::core::gamemanager::GameManager;
 use crate::core::player::PlayerRenderOrigin;
 use crate::core::unsorted::types::wrap_add;
+use std::f32::consts::FRAC_PI_2;
 
 pub(crate) fn draw_effect_type31(
     effect: &mut Effect,
@@ -90,3 +91,20 @@ pub(crate) fn draw_effect_type31(
     });
 }
 
+
+/// `pl11.cpp: InitEffectType31`.
+pub(crate) fn init_effect_type31(effect: &mut Effect) -> i32 {
+    effect.vertices = EffectVertices::Flat(vec![EffectVertex::default(); 33]);
+    effect.origin = effect.position;
+    effect.axis0 = Float3::new(0.0, 0.0, 1.0);
+    effect.axis1 = Float3::new(0.0, -1.0, 0.0);
+    effect.thickness = effect.velocity.z;
+    effect.ellipse_y = 0.0;
+    effect.rotation_or_delay = 0.0;
+    effect.segments = 32;
+    effect.radius = 16.0;
+    effect.frequency_or_duration = 1.0;
+    effect.draw_flag = 1;
+    effect.angle = -FRAC_PI_2;
+    0
+}

@@ -1067,23 +1067,7 @@ fn run_initialize_callback(
         }
         EffectInitializeCallback::Type16 => crate::core::pl02::init_effect_type16(effect),
         EffectInitializeCallback::Type17 => {
-            effect.vertices = EffectVertices::Flat(vec![EffectVertex::default(); 33]);
-            effect.origin = effect.position;
-            effect.axis0 = Float3::new(0.0, 0.0, 1.0);
-            effect.axis1 = Float3::new(0.0, -1.0, 0.0);
-            effect.angle = wrap_add(
-                player_movement_angle(context.players, side_index),
-                PI,
-            );
-            effect.thickness = effect.velocity.z;
-            effect.ellipse_y = 0.0;
-            effect.rotation_or_delay = 0.0;
-            effect.aperture_or_scale = 0.0;
-            effect.segments = 16;
-            effect.frequency_or_duration = 1.0;
-            effect.radius = 160.0;
-            effect.draw_flag = 1;
-            0
+            crate::core::pl02::init_effect_type17(effect, context, side_index)
         }
         EffectInitializeCallback::StripType27Type36 => {
             effect.vertices = EffectVertices::Flat(vec![EffectVertex::default(); 6]);
@@ -1102,83 +1086,13 @@ fn run_initialize_callback(
             effect.draw_flag = 1;
             0
         }
-        EffectInitializeCallback::Type29 => {
-            effect.vertices = EffectVertices::Flat(vec![EffectVertex::default(); 198]);
-            effect.origin = effect.position;
-            effect.axis0 = Float3::new(0.0, 0.0, 1.0);
-            effect.axis1 = Float3::new(0.0, -1.0, 0.0);
-            effect.angle = 0.0;
-            effect.thickness = effect.velocity.z;
-            effect.ellipse_y = 0.0;
-            effect.rotation_or_delay = 0.0;
-            effect.segments = 32;
-            effect.radius = 32.0;
-            effect.frequency_or_duration = 1.0;
-            effect.draw_flag = 1;
-            0
-        }
-        EffectInitializeCallback::Type30 => {
-            effect.vertices = EffectVertices::Flat(vec![EffectVertex::default(); 33]);
-            effect.origin = effect.position;
-            effect.axis0 = Float3::new(0.0, 0.0, 1.0);
-            effect.axis1 = Float3::new(0.0, -1.0, 0.0);
-            let _ = wrap_add(
-                player_movement_angle(context.players, side_index),
-                PI,
-            );
-            effect.thickness = effect.velocity.z;
-            effect.ellipse_y = 0.0;
-            effect.rotation_or_delay = 0.0;
-            effect.aperture_or_scale = 0.0;
-            effect.segments = 16;
-            effect.frequency_or_duration = 1.0;
-            effect.radius = 128.0;
-            effect.draw_flag = 1;
-            effect.angle = -FRAC_PI_2;
-            0
-        }
-        EffectInitializeCallback::Type31 => {
-            effect.vertices = EffectVertices::Flat(vec![EffectVertex::default(); 33]);
-            effect.origin = effect.position;
-            effect.axis0 = Float3::new(0.0, 0.0, 1.0);
-            effect.axis1 = Float3::new(0.0, -1.0, 0.0);
-            effect.thickness = effect.velocity.z;
-            effect.ellipse_y = 0.0;
-            effect.rotation_or_delay = 0.0;
-            effect.segments = 32;
-            effect.radius = 16.0;
-            effect.frequency_or_duration = 1.0;
-            effect.draw_flag = 1;
-            effect.angle = -FRAC_PI_2;
-            0
-        }
-        EffectInitializeCallback::Type32 => {
-            effect.vertices = EffectVertices::Flat(vec![EffectVertex::default(); 33]);
-            effect.origin = effect.position;
-            effect.axis0 = Float3::new(0.0, 0.0, 1.0);
-            effect.angle = effect.velocity.x;
-            effect.axis1 = Float3::new(0.0, -1.0, 0.0);
-            effect.thickness = effect.velocity.z;
-            effect.ellipse_y = 0.0;
-            effect.rotation_or_delay = 0.0;
-            effect.segments = 32;
-            effect.radius = 640.0;
-            effect.frequency_or_duration = 1.0;
-            effect.draw_flag = 1;
-            0
-        }
+        EffectInitializeCallback::Type29 => crate::core::pl09::init_effect_type29(effect),
+        EffectInitializeCallback::Type30 => crate::core::pl10::init_effect_type30(effect),
+        EffectInitializeCallback::Type31 => crate::core::pl11::init_effect_type31(effect),
+        EffectInitializeCallback::Type32 => crate::core::pl12::init_effect_type32(effect),
         EffectInitializeCallback::Type34 => crate::core::pl04::init_effect_type34(effect),
         EffectInitializeCallback::Type35 => {
-            if let Some(vm) = effect.vms.first_mut() {
-                vm.flags |= F_DISABLE_ZWRITE;
-                vm.pos2 = Float3::default();
-            }
-            events.push(EffectEvent::ExecutePlayerAnmScriptOnEffectVm {
-                effect_index,
-                side: side_index,
-                script: 7,
-            });
-            0
+            crate::core::pl06::init_effect_type35(effect, effect_index, side_index, events)
         }
         EffectInitializeCallback::Type37 => crate::core::pl15::init_effect_type37(effect),
     }

@@ -36,6 +36,7 @@ pub fn check_focus_area(
 use crate::core::effect::{Effect, EffectEvent, EffectUpdateContext, EffectVertex, player_position};
 use crate::core::gamemanager::GameManager;
 use crate::core::player::PlayerRenderOrigin;
+use crate::core::sprite::F_DISABLE_ZWRITE;
 
 pub(crate) fn draw_effect_type27(
     effect: &mut Effect,
@@ -100,4 +101,23 @@ pub(crate) fn update_effect_type35(
         player.fire_shots(effect.timer.current, 2);
     }
     1
+}
+
+/// `pl06.cpp: InitEffectType35`.
+pub(crate) fn init_effect_type35(
+    effect: &mut Effect,
+    effect_index: usize,
+    side_index: usize,
+    events: &mut Vec<EffectEvent>,
+) -> i32 {
+    if let Some(vm) = effect.vms.first_mut() {
+        vm.flags |= F_DISABLE_ZWRITE;
+        vm.pos2 = crate::core::unsorted::types::Float3::default();
+    }
+    events.push(EffectEvent::ExecutePlayerAnmScriptOnEffectVm {
+        effect_index,
+        side: side_index,
+        script: 7,
+    });
+    0
 }

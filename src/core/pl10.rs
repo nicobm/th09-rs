@@ -60,3 +60,24 @@ pub(crate) fn update_effect_type31(
     effect.position = player_position(context.players, side_index);
     1
 }
+
+use crate::core::effect::{EffectVertex, EffectVertices};
+use crate::core::unsorted::types::Float3;
+
+/// `pl10.cpp: InitEffectType30`.
+pub(crate) fn init_effect_type30(effect: &mut Effect) -> i32 {
+    effect.vertices = EffectVertices::Flat(vec![EffectVertex::default(); 33]);
+    effect.origin = effect.position;
+    effect.axis0 = Float3::new(0.0, 0.0, 1.0);
+    effect.axis1 = Float3::new(0.0, -1.0, 0.0);
+    effect.thickness = effect.velocity.z;
+    effect.ellipse_y = 0.0;
+    effect.rotation_or_delay = 0.0;
+    effect.aperture_or_scale = 0.0;
+    effect.segments = 16;
+    effect.frequency_or_duration = 1.0;
+    effect.radius = 128.0;
+    effect.draw_flag = 1;
+    effect.angle = -FRAC_PI_2;
+    0
+}
