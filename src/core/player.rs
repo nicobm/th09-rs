@@ -384,7 +384,7 @@ pub struct PlayerOwnerState {
 
 
 impl PlayerOwnerState {
-    pub fn prepare_reset(&mut self) {
+    pub fn reset_combo(&mut self) {
         self.timer20.set_current(0);
         self.state = 0;
         self.state38 = 0;
@@ -672,8 +672,8 @@ impl PlayerState {
 
     /// `PlayerOwnerState::Reset`: reset owner counters, publish pending
     /// maxValue into the side score and clear timer14/value0C.
-    pub fn reset_owner_state(&mut self, game_manager: &mut GameManager) {
-        self.owner_state.prepare_reset();
+    pub fn end_combo(&mut self, game_manager: &mut GameManager) {
+        self.owner_state.reset_combo();
         self.owner_state.state = 0;
         self.owner_state.state38 = 0;
         if let Some(side) = game_manager.sides.get_mut(self.side_index) {
@@ -718,7 +718,7 @@ impl PlayerState {
         self.timer303b0.set_current(6);
         let random_value = rng.f32_in_range(400.0) + 100.0;
         self.random_range_7c = if random_value >= 400.0 { 400.0 } else { random_value };
-        self.reset_owner_state(game_manager);
+        self.end_combo(game_manager);
         self.state_timer.set_current(0);
         self.scalar30384 = 0.0;
         self.scalar30388 = if self.scalar30388 == 0.0 { 100.0 } else { self.scalar30388 };
@@ -814,8 +814,22 @@ impl PlayerState {
         });
     }
 
-    /// `Player::ConfigureState3Effect13/14/15`.
-    pub fn configure_state3_effect(&mut self, tier: u8) {
+    /// `Player::StartClearCircle1`.
+    pub fn start_clear_circle1(&mut self) {
+        self.start_clear_circle(1);
+    }
+
+    /// `Player::StartClearCircle2`.
+    pub fn start_clear_circle2(&mut self) {
+        self.start_clear_circle(2);
+    }
+
+    /// `Player::StartClearCircle3`.
+    pub fn start_clear_circle3(&mut self) {
+        self.start_clear_circle(3);
+    }
+
+    fn start_clear_circle(&mut self, tier: u8) {
         let (growth, lifetime, effect_id) = match tier {
             1 => (4.0, 0x30, PLAYER_STATE3_EFFECT_TIER1),
             2 => (4.0, 0x40, PLAYER_STATE3_EFFECT_TIER2),
@@ -1121,7 +1135,7 @@ impl PlayerState {
                     }
                     self.subtract_resource_clamped(300.0);
                     self.state_timer.set_current(8);
-                    self.configure_state3_effect(3);
+                    self.start_clear_circle3();
                 } else if self.scalar30384 >= 300.0 {
                     if let Some(sht) = sht {
                         self.events.push(PlayerEvent::StartCardAttack {
@@ -1134,7 +1148,7 @@ impl PlayerState {
                     }
                     self.subtract_resource_clamped(200.0);
                     self.state_timer.set_current(8);
-                    self.configure_state3_effect(2);
+                    self.start_clear_circle2();
                 } else if self.scalar30384 >= 200.0 {
                     if let Some(sht) = sht {
                         self.events.push(PlayerEvent::StartCardAttack {
@@ -1147,7 +1161,7 @@ impl PlayerState {
                     }
                     self.state_timer.set_current(8);
                     self.subtract_resource_clamped(100.0);
-                    self.configure_state3_effect(1);
+                    self.start_clear_circle1();
                 }
             }
             self.events
@@ -1192,7 +1206,7 @@ impl PlayerState {
 
     /// `PlayerUpdateOwnerState`: countdown of owner invulnerability/score
     /// timers and delayed `AddScore`.
-    pub fn update_owner_state(
+    pub fn update_combo(
         &mut self,
         game_manager: &mut GameManager,
         framerate_multiplier: f32,
@@ -1316,7 +1330,7 @@ mod tests {
 
     impl PlayerState {
         fn config_state3_for_test(&mut self) {
-            self.configure_state3_effect(1);
+            self.start_clear_circle1();
         }
     }
 
@@ -1897,7 +1911,7 @@ mod tests {
         player.owner_state.reward_callback = 0;
         player.position = Float3::new(0.0, 100.0, 0.49);
         let origin = Float3::new(10.0, 20.0, 0.0);
-        player.apply_owner_reward(origin, 1, 10, 0, 1000, &mut gm, &mut rng, &inputs);
+        player.add_combo(origin, 1, 10, 0, 1000, &mut gm, &mut rng, &inputs);
         assert_eq!(player.owner_state.state, 1);
         assert_eq!(player.owner_state.max_state, 1);
         assert_eq!(player.owner_state.value0c, 1000);
@@ -1911,7 +1925,7 @@ mod tests {
         // State 2 triggers a white popup; value34=150 crosses callback 0's
         // 140 threshold and spawns one ex-attack, leaving 10.
         player.events.clear();
-        player.apply_owner_reward(origin, 1, 0, 150, 0, &mut gm, &mut rng, &inputs);
+        player.add_combo(origin, 1, 0, 150, 0, &mut gm, &mut rng, &inputs);
         assert_eq!(player.owner_state.state, 2);
         assert!(player.events.contains(&PlayerEvent::CreateScorePopup {
             side: 0,
@@ -1931,7 +1945,7 @@ mod tests {
 
         // Crossing 100000 triggers a tier-3 card attack request.
         player.events.clear();
-        player.apply_owner_reward(origin, 0, 0, 0, 100_000, &mut gm, &mut rng, &inputs);
+        player.add_combo(origin, 0, 0, 0, 100_000, &mut gm, &mut rng, &inputs);
         assert_eq!(player.owner_state.value0c, 101_000);
         assert!(player.events.iter().any(|e| matches!(
             e,
@@ -1948,7 +1962,7 @@ mod tests {
         player.events.clear();
         player.owner_state.reward_meter = 1;
         player.owner_state.spawn_counter = 10;
-        player.apply_owner_reward(origin, 120, 120, 0, 0, &mut gm, &mut rng, &inputs);
+        player.add_combo(origin, 120, 120, 0, 0, &mut gm, &mut rng, &inputs);
         let spawn_events: Vec<_> = player
             .events
             .iter()
@@ -1973,7 +1987,7 @@ mod tests {
         assert_eq!(player.owner_state.spawn_counter, 10);
         assert_eq!(player.owner_state.reward_meter, 101);
         player.events.clear();
-        player.apply_owner_reward(origin, 20, 0, 0, 0, &mut gm, &mut rng, &inputs);
+        player.add_combo(origin, 20, 0, 0, 0, &mut gm, &mut rng, &inputs);
         assert!(player.events.iter().any(|event| matches!(
             event,
             PlayerEvent::SpawnRewardEffect {
@@ -2000,12 +2014,12 @@ mod tests {
 
         // Blocked transition suppresses tail spawn.
         inputs.front_transition_vm_count = 1;
-        player.spawn_reward_tail_state(TAIL_RESPAWN_RESOURCE, player.position, &inputs);
+        player.add_unknown30454(TAIL_RESPAWN_RESOURCE, player.position, &inputs);
         assert_eq!(player.tail_states[0].active, 0);
         inputs.front_transition_vm_count = 0;
 
         // Respawn tail falls, is collected and caps the resource at 400.
-        player.spawn_reward_tail_state(TAIL_RESPAWN_RESOURCE, player.position, &inputs);
+        player.add_unknown30454(TAIL_RESPAWN_RESOURCE, player.position, &inputs);
         assert_eq!(player.tail_states[0].active, 1);
         assert_eq!(player.tail_states[0].velocity, Float3::new(0.0, -1.5, 0.0));
         assert!(player.events.contains(&PlayerEvent::SetAndExecuteScript {
@@ -2014,7 +2028,7 @@ mod tests {
             script: 70,
         }));
         player.events.clear();
-        player.update_before_state(&mut gm, &mut rng, &inputs);
+        player.update_unknown30454(&mut gm, &mut rng, &inputs);
         assert_eq!(player.tail_states[0].active, 0);
         assert!((player.tail_states[0].velocity.y + 1.47).abs() < 1e-4);
         assert_eq!(player.scalar30388, 400.0);
@@ -2029,8 +2043,8 @@ mod tests {
 
         // Opponent-burst tail emits rank+difficulty-based reward effects.
         player.events.clear();
-        player.spawn_reward_tail_state(TAIL_OPPONENT_BURST, player.position, &inputs);
-        player.update_before_state(&mut gm, &mut rng, &inputs);
+        player.add_unknown30454(TAIL_OPPONENT_BURST, player.position, &inputs);
+        player.update_unknown30454(&mut gm, &mut rng, &inputs);
         assert_eq!(player.tail_states[0].active, 0);
         let burst_count = player
             .events
@@ -2056,12 +2070,12 @@ mod tests {
 
         // Uncollected tail updates target override for tracking.
         player.events.clear();
-        player.spawn_reward_tail_state(TAIL_COMBO_400, Float3::new(80.0, 220.0, 0.0), &inputs);
-        player.update_before_state(&mut gm, &mut rng, &inputs);
+        player.add_unknown30454(TAIL_COMBO_400, Float3::new(80.0, 220.0, 0.0), &inputs);
+        player.update_unknown30454(&mut gm, &mut rng, &inputs);
         assert_eq!(player.tail_states[0].active, 1);
         assert_eq!(player.target_override.x, 80.0);
         assert!((player.target_override.y - 309.25).abs() < 1e-4);
-        player.prepare_tail_state_draw(&gm, PlayerRenderOrigin::default());
+        player.prepare_unknown30454_draw(&gm, PlayerRenderOrigin::default());
         assert_eq!(player.tail_states[0].vm.pos.x, 80.0 - gm.coordinate_offset_x);
         assert_eq!(player.tail_states[0].vm.pos.z, 0.15);
     }

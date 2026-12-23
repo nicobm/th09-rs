@@ -17,7 +17,7 @@ pub const TAIL_BONUS_70000: i32 = 3;
 impl PlayerState {
     /// `PlayerOwnerState::ApplyReward`.
     #[allow(clippy::too_many_arguments)]
-    pub fn apply_owner_reward(
+    pub fn add_combo(
         &mut self,
         position: Float3,
         value0_in: i32,
@@ -295,7 +295,7 @@ impl PlayerState {
 
     /// `Player::UpdateBeforeState`: advance reward tail pickups, collect them
     /// and update target override.
-    pub fn update_before_state(
+    pub fn update_unknown30454(
         &mut self,
         game_manager: &mut GameManager,
         rng: &mut Rng,
@@ -370,7 +370,7 @@ impl PlayerState {
                             });
                         }
                     }
-                    TAIL_COMBO_400 => self.apply_owner_reward(
+                    TAIL_COMBO_400 => self.add_combo(
                         tail_position,
                         1,
                         0,
@@ -380,7 +380,7 @@ impl PlayerState {
                         rng,
                         inputs,
                     ),
-                    TAIL_BONUS_70000 => self.apply_owner_reward(
+                    TAIL_BONUS_70000 => self.add_combo(
                         tail_position,
                         0,
                         0,
@@ -405,7 +405,7 @@ impl PlayerState {
     }
 
     /// `Player::SpawnRewardTailState`.
-    pub fn spawn_reward_tail_state(
+    pub fn add_unknown30454(
         &mut self,
         kind: i32,
         position: Float3,
@@ -431,7 +431,7 @@ impl PlayerState {
     }
 
     /// Prepare active reward tail VMs for drawing.
-    pub fn prepare_tail_state_draw(
+    pub fn prepare_unknown30454_draw(
         &mut self,
         game_manager: &GameManager,
         render_origin: PlayerRenderOrigin,

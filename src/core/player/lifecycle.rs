@@ -184,14 +184,14 @@ impl PlayerState {
                         self.emit_card_attack(2, 2, path);
                         self.scalar30384 = 0.0;
                         self.scalar30388 = 0.0;
-                        self.configure_state3_effect(3);
+                        self.start_clear_circle3();
                         return;
                     }
                     let path = self.primary_sht.as_ref().map(|s| s.mode_path1.clone());
                     self.emit_card_attack(1, 1, path);
                     self.scalar30384 = 100.0;
                     self.scalar30388 = 100.0;
-                    self.configure_state3_effect(2);
+                    self.start_clear_circle2();
                     return;
                 }
                 if self.scalar30388 >= 300.0 {
@@ -199,7 +199,7 @@ impl PlayerState {
                     self.emit_card_attack(1, 1, path);
                     self.scalar30384 = 0.0;
                     self.scalar30388 = 0.0;
-                    self.configure_state3_effect(2);
+                    self.start_clear_circle2();
                     return;
                 }
                 if self.scalar30388 >= 200.0 {
@@ -207,7 +207,7 @@ impl PlayerState {
                     self.emit_card_attack(0, 0, path);
                     self.scalar30384 = 0.0;
                     self.scalar30388 = 0.0;
-                    self.configure_state3_effect(1);
+                    self.start_clear_circle1();
                     return;
                 }
             }
@@ -268,7 +268,7 @@ impl PlayerState {
         } else if game_manager.rank_tier > 2 {
             game_manager.rank_tier -= 1;
         }
-        self.owner_state.prepare_reset();
+        self.owner_state.reset_combo();
         let max_value = self.owner_state.max_value;
         if let Some(side) = game_manager.sides.get_mut(self.side_index) {
             side.add_score(max_value);
@@ -300,13 +300,13 @@ impl PlayerState {
                 self.emit_card_attack(2, 2, path);
                 self.scalar30384 = 0.0;
                 self.scalar30388 = 0.0;
-                self.configure_state3_effect(3);
+                self.start_clear_circle3();
             } else {
                 let path = self.primary_sht.as_ref().map(|s| s.mode_path1.clone());
                 self.emit_card_attack(1, 1, path);
                 self.scalar30384 = 100.0;
                 self.scalar30388 = 100.0;
-                self.configure_state3_effect(2);
+                self.start_clear_circle2();
             }
             return;
         }
@@ -315,7 +315,7 @@ impl PlayerState {
             self.emit_card_attack(1, 1, path);
             self.scalar30384 = 0.0;
             self.scalar30388 = 0.0;
-            self.configure_state3_effect(2);
+            self.start_clear_circle2();
             return;
         }
         if self.scalar30388 >= 200.0 {
@@ -323,7 +323,7 @@ impl PlayerState {
             self.emit_card_attack(0, 0, path);
             self.scalar30384 = 0.0;
             self.scalar30388 = 0.0;
-            self.configure_state3_effect(1);
+            self.start_clear_circle1();
         }
     }
 
@@ -447,7 +447,7 @@ impl PlayerState {
                 } else {
                     (state38 as u32).wrapping_mul(10) as i32
                 };
-                self.apply_owner_reward(
+                self.add_combo(
                     position,
                     reward_mode,
                     2,
@@ -517,7 +517,7 @@ impl PlayerState {
             return 1;
         }
         if side_flags & 1 == 0 {
-            self.update_before_state(game_manager, rng, inputs);
+            self.update_unknown30454(game_manager, rng, inputs);
         }
         if self.get_update_state() == 5 {
             return 1;
@@ -605,7 +605,7 @@ impl PlayerState {
         }
         self.reset_targets();
         if side_flags & 1 == 0 {
-            self.update_owner_state(
+            self.update_combo(
                 game_manager,
                 inputs.framerate_multiplier,
                 inputs.volatile_flags,

@@ -2462,7 +2462,7 @@ impl Gameplay {
             let inputs_side = frame_inputs.clone();
             let Self { gm, players, .. } = self;
             let player = &mut players[side];
-            player.apply_owner_reward(
+            player.add_combo(
                 world_position,
                 400,
                 0,
@@ -2472,14 +2472,14 @@ impl Gameplay {
                 rng,
                 &inputs_side,
             );
-            player.spawn_reward_tail_state(defeat_token_type, position, &inputs_side);
+            player.add_unknown30454(defeat_token_type, position, &inputs_side);
             (reward_level as f32 * 0.007_812_5 + 1.0).min(2.0)
         } else {
             if (secondary & 0x0C00) != 0 {
                 self.push_sound(18, pan);
                 let tail_kind = rng.u32_mod(4) as i32;
                 if let Some(player) = self.players.get_mut(side) {
-                    player.spawn_reward_tail_state(tail_kind, position, frame_inputs);
+                    player.add_unknown30454(tail_kind, position, frame_inputs);
                 }
             }
             let interval = if reward_level > 10 {
@@ -2518,7 +2518,7 @@ impl Gameplay {
             let inputs_side = frame_inputs.clone();
             let Self { gm, players, .. } = self;
             let player = &mut players[side];
-            player.apply_owner_reward(
+            player.add_combo(
                 world_position,
                 interval,
                 spread,

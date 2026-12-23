@@ -744,7 +744,7 @@ impl Gui {
                     for player in players.iter_mut() {
                         player.add_hit_circle(point, 500.0, 0.0, 30000, 0);
                         player.add_kind4_circle(point, 500.0, 0.0, 200, 30000, 0);
-                        player.reset_owner_state(gm);
+                        player.end_combo(gm);
                     }
                 } else if frame == 30 {
                     out.push(GuiEvent::PlaySound { id: 49, pan: 0 });
