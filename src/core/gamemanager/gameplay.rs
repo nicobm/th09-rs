@@ -2403,7 +2403,7 @@ impl Gameplay {
                         player.tracking.homing_target = Some(index);
                     }
                 }
-                let _ = player.update_stage_c(&mut self.gm, rng, &frame_inputs[side]);
+                let _ = player.check_death(&mut self.gm, rng, &frame_inputs[side]);
             }
         }
         for (side, index, hit_kind) in deaths {

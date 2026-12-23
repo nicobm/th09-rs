@@ -37,7 +37,7 @@ impl PlayerState {
     }
 
     /// `PlayerTransitionSpecial`.
-    pub fn transition_special(&mut self, framerate_multiplier: f32, volatile_flags: u32) {
+    pub fn update_respawning_state(&mut self, framerate_multiplier: f32, volatile_flags: u32) {
         self.transition_state.transition_counter = 60;
         let timer = self.timer303c8.current as f32;
         let value = 1.0 - timer * 0.033_333_335;
@@ -69,7 +69,7 @@ impl PlayerState {
     }
 
     /// `PlayerUpdateCommon`.
-    pub fn update_common(&mut self, framerate_multiplier: f32, volatile_flags: u32) {
+    pub fn update_invulnerability(&mut self, framerate_multiplier: f32, volatile_flags: u32) {
         if self.transition_state.transition_counter != 0 {
             self.transition_state.transition_counter -= 1;
         }
@@ -114,12 +114,12 @@ impl PlayerState {
     }
 
     /// `PlayerCheckState2` (always zero in retail).
-    pub fn check_state2(&self) -> i32 {
+    pub fn update_unknown0_is_2(&self) -> i32 {
         player_check_state2()
     }
 
     /// `PlayerCheckState4`.
-    pub fn check_state4(&mut self, game_manager: &GameManager) -> i32 {
+    pub fn update_dying_state(&mut self, game_manager: &GameManager) -> i32 {
         if (self.timer303c8.current as f32) < 60.0 {
             let factor = (60.0 - self.timer303c8.current as f32) / 20.0;
             self.position += self.movement.velocity * factor;
@@ -280,7 +280,7 @@ impl PlayerState {
     }
 
     /// `UpdatePlayerBombState`.
-    pub fn update_bomb_state(
+    pub fn update_spell_card_input(
         &mut self,
         input: &ReplayInputState,
         inputs: &PlayerFrameInputs,
@@ -328,7 +328,7 @@ impl PlayerState {
     }
 
     /// `PlayerUpdateStageD`: reset enemy tracking and movement multipliers.
-    pub fn update_stage_d(&mut self) {
+    pub fn reset_targets(&mut self) {
         self.tracking.tracked_x = -999.0;
         self.tracking.tracked_y = -999.0;
         self.tracking.unknown0c = Float3::new(-999.0, -999.0, 0.0);
@@ -338,7 +338,7 @@ impl PlayerState {
     }
 
     /// `PlayerUpdateStageC`: query collision at player and enter death state.
-    pub fn update_stage_c(
+    pub fn check_death(
         &mut self,
         game_manager: &mut GameManager,
         rng: &mut Rng,
@@ -524,23 +524,23 @@ impl PlayerState {
         }
         let mut transition_special = false;
         if self.get_update_state() == 4 {
-            if self.check_state4(game_manager) != 0 {
+            if self.update_dying_state(game_manager) != 0 {
                 transition_special = true;
             }
         } else if self.get_update_state() == 2 {
-            if self.check_state2() != 0 {
+            if self.update_unknown0_is_2() != 0 {
                 transition_special = true;
             }
         } else if self.get_update_state() == 1 {
             transition_special = true;
         }
         if transition_special {
-            self.transition_special(inputs.framerate_multiplier, inputs.volatile_flags);
+            self.update_respawning_state(inputs.framerate_multiplier, inputs.volatile_flags);
         }
-        self.update_common(inputs.framerate_multiplier, inputs.volatile_flags);
+        self.update_invulnerability(inputs.framerate_multiplier, inputs.volatile_flags);
         self.update_hit_areas();
         if !inputs.front_blocked {
-            self.update_bomb_state(input, inputs);
+            self.update_spell_card_input(input, inputs);
         }
         let state = self.get_update_state();
         if state != 2 && state != 4 && state != 1 {
@@ -601,9 +601,9 @@ impl PlayerState {
             }
         }
         if side_flags & 1 == 0 && inputs.front_transition_vm_count == 0 {
-            self.update_stage_c(game_manager, rng, inputs);
+            self.check_death(game_manager, rng, inputs);
         }
-        self.update_stage_d();
+        self.reset_targets();
         if side_flags & 1 == 0 {
             self.update_owner_state(
                 game_manager,

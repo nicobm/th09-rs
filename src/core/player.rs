@@ -2246,7 +2246,7 @@ mod tests {
         input.history_current = crate::core::unsorted::input::BOMB;
         player.set_update_state(0);
         player.scalar30388 = 200.0;
-        player.update_bomb_state(&input, &inputs);
+        player.update_spell_card_input(&input, &inputs);
         assert_eq!(player.scalar30388, 0.0);
         assert_eq!(player.scalar30384, 0.0);
         assert_eq!(player.get_update_state(), 3);
@@ -2268,7 +2268,7 @@ mod tests {
         player.collision_bounds_max = player.position + player.hurtbox_half_size;
         player.append_circle_record(player.position, 4.0, 0);
         player.header.state84 = 1;
-        assert!(player.update_stage_c(&mut gm, &mut rng, &inputs));
+        assert!(player.check_death(&mut gm, &mut rng, &inputs));
         assert_eq!(player.get_update_state(), 4);
     }
 
@@ -2328,11 +2328,11 @@ mod tests {
         player.position = Float3::new(0.0, 100.0, 0.49);
         player.movement.velocity = Float3::new(100.0, -1000.0, 0.0);
         player.timer303c8.set_current(20);
-        assert_eq!(player.check_state4(&gm), 0);
+        assert_eq!(player.update_dying_state(&gm), 0);
         assert_eq!(player.position.x, gm.playfield_min_x + gm.playfield_clamp_width);
         assert_eq!(player.position.y, gm.playfield_min_y);
         player.timer303c8.set_current(60);
-        assert_eq!(player.check_state4(&gm), 0);
+        assert_eq!(player.update_dying_state(&gm), 0);
         assert_eq!(player.get_update_state(), 3);
         assert_eq!(player.timer303c8.current, 60);
         assert!((player.scalar30388 - 180.0).abs() < 1e-4);
@@ -2344,7 +2344,7 @@ mod tests {
         player.config_state3_for_test();
         player.events.clear();
         for _ in 0..48 {
-            player.update_common(1.0, 0);
+            player.update_invulnerability(1.0, 0);
         }
         assert_eq!(player.get_update_state(), 0);
         assert_eq!(player.timer303c8.current, 0);
@@ -2368,14 +2368,14 @@ mod tests {
 
         let (mut player, _sht, _gm, _rng, _cfg) = setup_player();
         player.timer303c8.set_current(0);
-        player.transition_special(1.0, 0);
+        player.update_respawning_state(1.0, 0);
         assert_eq!(player.transition_state.transition_counter, 60);
         assert_eq!(player.position.x, -176.0);
         assert_eq!(player.position.y, 448.0);
         assert_eq!(player.main_vm.flags & 0x30, 0x10);
         assert_eq!(player.main_vm.color1[3], 0);
         player.timer303c8.set_current(30);
-        player.transition_special(1.0, 0);
+        player.update_respawning_state(1.0, 0);
         assert_eq!(player.get_update_state(), 3);
         assert_eq!(player.position, Float3::new(0.0, 384.0, 0.49));
         assert_eq!(player.main_vm.scale.x, 1.0);
