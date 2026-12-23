@@ -213,7 +213,7 @@ impl Gui {
             .message
             .set_message_files_opt(primary_message, secondary_message);
         if has_messages {
-            manager.initialize_message_runtime(gm, anm, rng);
+            manager.reset(gm, anm, rng);
         }
         manager
     }
@@ -237,7 +237,7 @@ impl Gui {
     }
 
     /// `FrontFactoryConstructView::InitializeMessageRuntime`.
-    pub fn initialize_message_runtime(
+    pub fn reset(
         &mut self,
         gm: &GameManager,
         anm: &mut SpriteEngine,

@@ -469,7 +469,7 @@ impl Gameplay {
         self.gm.value_380 = 0;
         self.ascii.initialize_with_anm(&mut self.anm);
         self.front_manager
-            .initialize_message_runtime(&self.gm, &mut self.anm, rng);
+            .reset(&self.gm, &mut self.anm, rng);
         self.ex_attack.reset();
         for side in 0..2 {
             self.gm.sides[side].flags &= !1;
