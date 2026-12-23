@@ -272,7 +272,7 @@ buffers, CardAttack spell-cut-in VMs and centered text, the real `FrontSide`
 HUD from `front.anm`, the `FrontFactory` panels/markers/message dialogue and
 ASCII stage/timer labels/overlay. Esc toggles pause with BGM pause/resume; Q
 while paused returns to a freshly initialized title. `TH09_SHOT` captures that
-framebuffer. Round/result transition flow, replay recording/save and the
-ending runtime are translated; multi-stage progression and ending handoff from
-the main scene remain pending, and network play is intentionally omitted
-(local-only build).
+framebuffer. Round/result transition flow, replay recording/save, Story/Extra
+multi-stage progression and the ending handoff are wired; the pause/retry
+menu scene commands 10/11/13 remain logged warnings and network play is
+intentionally omitted (local-only build).

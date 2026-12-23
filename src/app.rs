@@ -5,6 +5,7 @@
 //! audio events to the pure-Rust `oxisound-pulse` mixer.
 
 use crate::audio::audio::{Audio, AudioConfig};
+use crate::core::ending::{Ending, EndingAnmHost, EndingEvent};
 use crate::core::spriteengine::SpriteEngine;
 use crate::core::ascii::ASCII_ANM_SLOT;
 use crate::core::gamemanager::session::Session;
@@ -17,7 +18,7 @@ use crate::core::mainmenu::{
 };
 use crate::formats::cfg::GameConfig;
 use crate::formats::replay::Replay;
-use crate::formats::score::ScoreData;
+use crate::formats::score::{ScoreData, ScoreRecord};
 use crate::out::drawlist::{Recorder, Renderer as _};
 use crate::pacer::{Pacer, Tick};
 use crate::platform::game_window::{
@@ -79,7 +80,9 @@ struct Running {
     /// reuse it so COSMIC restores the same user position and size.
     cosmic_windowed_ready: bool,
     gameplay: Option<Gameplay>,
+    ending: Option<Ending>,
     pending_replay: Option<ReplaySaveSnapshot>,
+    pending_result: Option<(ScoreRecord, GameManager)>,
 }
 
 enum Shell {
@@ -225,7 +228,9 @@ async fn load(
         pending_windowed_recreate: false,
         cosmic_windowed_ready: false,
         gameplay: None,
+        ending: None,
         pending_replay: None,
+        pending_result: None,
     }))
 }
 
@@ -470,11 +475,18 @@ fn frame(r: &mut Running) -> Frame {
             raw.keys |= script.keys_at(r.session.frame);
         }
         r.session.begin_frame(&raw);
+        if r.ending.is_some() {
+            r.session.capture_history();
+            update_ending(r);
+            continue;
+        }
         if r.gameplay.is_some() {
             match update_gameplay(r) {
                 GameplayStep::Continue => {}
                 GameplayStep::ExitToTitle => reset_to_title(r, false),
                 GameplayStep::ExitToResult => reset_to_title(r, true),
+                GameplayStep::ExitToNextStage => start_next_stage(r),
+                GameplayStep::ExitToEnding => start_ending(r),
             }
             continue;
         }
@@ -615,7 +627,15 @@ fn frame(r: &mut Running) -> Frame {
         .settings
         .shot
         .is_some_and(|frame| r.session.frame >= frame);
-    if let Some(gameplay) = r.gameplay.as_mut() {
+    if let Some(ending) = r.ending.as_mut() {
+        let mut host = EndingAnmHost {
+            anm: &mut r.manager,
+            archive: &r.data.archive,
+            rec: &mut r.rec,
+            rng: &mut r.session.rng,
+        };
+        ending.on_draw(&mut host);
+    } else if let Some(gameplay) = r.gameplay.as_mut() {
         gameplay.draw(&mut r.rec);
     } else {
         r.title.on_draw(&r.manager, &r.session.score, &mut r.rec);
@@ -745,6 +765,42 @@ enum GameplayStep {
     Continue,
     ExitToTitle,
     ExitToResult,
+    ExitToNextStage,
+    ExitToEnding,
+}
+
+struct FinishedGameplay {
+    record: ScoreRecord,
+    gm: GameManager,
+    replay_save: Option<ReplaySaveSnapshot>,
+}
+
+fn take_finished_gameplay(r: &mut Running, with_replay: bool) -> Option<FinishedGameplay> {
+    let gameplay = r.gameplay.as_mut()?;
+    r.session.score = gameplay.score.clone();
+    gameplay.gm.cut_chain();
+    let record = gameplay.finalize_result_record();
+    let gm = gameplay.gm.clone();
+    let replay_save = if with_replay {
+        gameplay.replay_save_snapshot()
+    } else {
+        None
+    };
+    gameplay.gm.finalize_deleted();
+    r.gameplay = None;
+    Some(FinishedGameplay {
+        record,
+        gm,
+        replay_save,
+    })
+}
+
+fn play_music_id_by_mode(r: &mut Running, id: i32) {
+    match r.session.config.music_mode {
+        1 => r.audio.play_music_id(id),
+        2 => r.audio.play_midi_id(id),
+        _ => {}
+    }
 }
 
 fn update_gameplay(r: &mut Running) -> GameplayStep {
@@ -800,6 +856,8 @@ fn update_gameplay(r: &mut Running) -> GameplayStep {
             crate::core::ascii::AsciiEvent::SetSupervisorState(state) => match state {
                 1 => step = GameplayStep::ExitToTitle,
                 6 => step = GameplayStep::ExitToResult,
+                3 => step = GameplayStep::ExitToNextStage,
+                9 => step = GameplayStep::ExitToEnding,
                 10 | 11 | 13 => {
                     log::warn!("supervisor stage transition state {state} requested");
                 }
@@ -813,6 +871,8 @@ fn update_gameplay(r: &mut Running) -> GameplayStep {
         match state {
             1 => step = GameplayStep::ExitToTitle,
             6 => step = GameplayStep::ExitToResult,
+            3 => step = GameplayStep::ExitToNextStage,
+            9 => step = GameplayStep::ExitToEnding,
             _ => log::warn!("supervisor front transition state {state} requested"),
         }
     }
@@ -890,27 +950,28 @@ fn start_gameplay(r: &mut Running, info: GameManager) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn reset_to_title(r: &mut Running, show_result: bool) {
-    let mut result_record = None;
-    let mut gm_snapshot = None;
-    let mut replay_snapshot = None;
-    if let Some(gameplay) = r.gameplay.as_mut() {
-        gameplay.gm.cut_chain();
-        result_record = Some(gameplay.finalize_result_record());
-        gm_snapshot = Some(gameplay.gm.clone());
-        if show_result {
-            replay_snapshot = gameplay.replay_save_snapshot();
-        }
-        gameplay.gm.finalize_deleted();
-    }
-    r.gameplay = None;
-    r.pending_replay = replay_snapshot;
+fn enter_title(
+    r: &mut Running,
+    show_result: bool,
+    finished: Option<FinishedGameplay>,
+) {
+    r.ending = None;
+    let (record, gm, replay_save) = match finished {
+        Some(finished) => (
+            Some(finished.record),
+            Some(finished.gm),
+            finished.replay_save,
+        ),
+        None => (None, None, None),
+    };
+    r.pending_replay = if show_result { replay_save } else { None };
+    r.pending_result = None;
     r.audio.pause_bgm(false);
     r.title = MainMenu::new();
-    if let Some(record) = result_record {
+    if let Some(record) = record {
         r.title.set_result_score_record(record);
     }
-    if let Some(gm) = gm_snapshot {
+    if let Some(gm) = gm {
         r.title.gm = gm;
     }
     r.title.loading_thread(&mut r.manager, &mut r.session.rng);
@@ -940,10 +1001,139 @@ fn reset_to_title(r: &mut Running, show_result: bool) {
         }
         Err(e) => log::warn!("title surface: {e}"),
     }
-    if r.session.config.music_mode == 1 {
-        r.audio.play_music_id(0);
-    } else if r.session.config.music_mode == 2 {
-        r.audio.play_midi_id(0);
+    if show_result {
+        r.audio.stop_bgm();
+    } else {
+        play_music_id_by_mode(r, 0);
+    }
+}
+
+fn reset_to_title(r: &mut Running, show_result: bool) {
+    let finished = take_finished_gameplay(r, show_result);
+    enter_title(r, show_result, finished);
+}
+
+fn start_next_stage(r: &mut Running) {
+    let result = {
+        let Some(previous) = r.gameplay.as_ref() else {
+            return;
+        };
+        Gameplay::load_next_stage(
+            previous,
+            &r.data.archive,
+            &mut r.rec,
+            &mut r.session.rng,
+            &mut r.session.score,
+            &r.session.config,
+        )
+    };
+    match result {
+        Ok(next) => {
+            log::info!(
+                "next stage started: index {} ({}) mode {} difficulty {}",
+                next.selected_stage(),
+                next.stage_name(),
+                next.gm.game_mode,
+                next.gm.difficulty
+            );
+            r.session.score = next.score.clone();
+            let music_id = next.music_id;
+            r.ending = None;
+            r.pending_replay = None;
+            r.pending_result = None;
+            r.gameplay = Some(next);
+            play_music_id_by_mode(r, music_id);
+        }
+        Err(e) => {
+            log::error!("cannot start next stage: {e:#}");
+            let finished = take_finished_gameplay(r, false);
+            enter_title(r, false, finished);
+        }
+    }
+}
+
+fn start_ending(r: &mut Running) {
+    let Some(finished) = take_finished_gameplay(r, false) else {
+        return;
+    };
+    let character = finished.gm.sides[0].character_id;
+    let difficulty = finished.gm.difficulty;
+    let game_mode = finished.gm.game_mode;
+    r.pending_result = Some((finished.record, finished.gm));
+    r.pending_replay = None;
+    let mut ending = Ending::new();
+    let started = {
+        let mut host = EndingAnmHost {
+            anm: &mut r.manager,
+            archive: &r.data.archive,
+            rec: &mut r.rec,
+            rng: &mut r.session.rng,
+        };
+        ending.added_callback(
+            &mut host,
+            character,
+            difficulty,
+            game_mode,
+            &mut r.session.score,
+        )
+    };
+    if started {
+        log::info!("ending started: character {character}");
+        r.ending = Some(ending);
+    } else {
+        log::warn!("ending script for character {character} could not be loaded");
+        let finished = r.pending_result.take().map(|(record, gm)| FinishedGameplay {
+            record,
+            gm,
+            replay_save: None,
+        });
+        enter_title(r, true, finished);
+    }
+}
+
+fn update_ending(r: &mut Running) {
+    let Some(mut ending) = r.ending.take() else {
+        return;
+    };
+    let shared_input = r.session.inputs.shared().clone();
+    let still_running = {
+        let mut host = EndingAnmHost {
+            anm: &mut r.manager,
+            archive: &r.data.archive,
+            rec: &mut r.rec,
+            rng: &mut r.session.rng,
+        };
+        let running = ending.on_update(&mut host, &shared_input, 1.0);
+        if !running {
+            ending.deleted_callback(&mut host);
+        }
+        running
+    };
+    let mut ended = !still_running;
+    for event in ending.take_events() {
+        match event {
+            EndingEvent::StopMusic => r.audio.stop_bgm(),
+            EndingEvent::PlayMusic { track } => play_music_id_by_mode(r, track),
+            EndingEvent::FadeOutMusic { seconds } => {
+                if r.session.config.music_mode == 2 {
+                    let ms = (seconds.max(0.0) * 1000.0) as u32;
+                    r.audio.fade_out_midi(ms);
+                } else {
+                    r.audio.fade_out_bgm(seconds);
+                }
+            }
+            EndingEvent::ReturnToTitle => ended = true,
+        }
+    }
+    if ended {
+        let finished = r.pending_result.take().map(|(record, gm)| FinishedGameplay {
+            record,
+            gm,
+            replay_save: None,
+        });
+        enter_title(r, true, finished);
+    } else {
+        r.ending = Some(ending);
     }
 }
 

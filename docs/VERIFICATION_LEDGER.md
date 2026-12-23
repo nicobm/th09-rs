@@ -126,12 +126,12 @@ diagnostic; do not copy its output by hand into these tables.
 | Metric | Covered | Required | Coverage |
 | :--- | ---: | ---: | ---: |
 | Golden format / pipeline checks | 76 | 76 | 100.00% |
-| Headless scenarios | 40 | 40 | 100.00% |
+| Headless scenarios | 42 | 42 | 100.00% |
 | Live-asset scenarios | 8 | 8 | 100.00% |
-| All required scenarios | 48 | 48 | 100.00% |
+| All required scenarios | 50 | 50 | 100.00% |
 | Engineering guardrails | 3 | 3 | 100.00% |
 
-Detected Rust `#[test]` functions: 343.
+Detected Rust `#[test]` functions: 345.
 
 ### Engineering guardrails
 
@@ -264,6 +264,8 @@ Guardrails passing: 3 / 3 (100.00%).
 | ending_runtime | headless | `test:src/core/ending.rs::update_handles_text_wait_skip_and_staff_switch` | covered | Ending script text wait, skip and staff ANM switch |
 | replay_runtime_playback | headless | `test:src/core/replay.rs::playback_restores_header_side_state_rng_and_input_streams` | covered | Replay runtime playback input/FPS restoration |
 | replay_runtime_recording | headless | `test:src/core/gamemanager/gameplay.rs::gameplay_update_records_replay_and_exposes_save_snapshot` | covered | Gameplay frame-sync recording, save snapshot and T9RP replay encoding |
+| replay_multistage_recording | headless | `test:src/core/replay.rs::recording_two_stages_keeps_independent_stage_buffers` | covered | Shared ReplayManager records distinct per-stage stream buffers and encodes both |
+| stage_progression_carry | headless | `test:src/core/gamemanager/gameplay.rs::next_stage_manager_advances_stage_and_preserves_stage_state` | covered | Next-stage GameManager carry increments stage, clears round flags and preserves score/characters |
 | screen_effect_chain | headless | `test:src/core/screeneffect.rs::fade_hold_release_and_arcade_pulse` | covered | Screen effect hold release and arcade pulse progression |
 | audio_mixer_render | headless | `test:src/audio/audio.rs::wav_parse_and_mixer_render` | covered | WAV parse and pure-Rust mixer render |
 | cli_verify_install | headless | `test:tools/cli.rs::verify_reports_checksums_and_never_writes_to_the_install_destination` | covered | Headless verify/install contract and destination safety |

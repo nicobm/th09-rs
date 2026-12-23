@@ -114,6 +114,14 @@ pub struct ReplaySaveSnapshot {
     pub date: [u8; 10],
 }
 
+/// Runtime state carried from one Story/Extra stage into the next: the
+/// recording manager (which keeps per-stage buffers) and the score/play-stat
+/// data updated during the finished stage.
+struct GameplayCarry {
+    replay: ReplayManager,
+    score: ScoreData,
+}
+
 /// One playable stage session: all translated gameplay owners plus their
 /// private ANM resource table and HUD ASCII queue.
 pub struct Gameplay {
@@ -160,7 +168,7 @@ impl Gameplay {
     /// Load the real stage assets selected by the title handoff and start a
     /// playable first frame.
     pub fn load(
-        mut selection: GameManager,
+        selection: GameManager,
         archive: &Archive,
         rec: &mut Recorder,
         rng: &mut Rng,
@@ -168,7 +176,71 @@ impl Gameplay {
         config: &GameConfig,
         replay_file: Option<Vec<u8>>,
     ) -> Result<Self> {
+        Self::load_internal(
+            selection,
+            archive,
+            rec,
+            rng,
+            score,
+            config,
+            replay_file,
+            None,
+        )
+    }
+
+    /// Start the next Story/Extra stage from the current session: advance the
+    /// stage counter, carry the score/play statistics and keep the recording
+    /// manager so each stage appends to the same T9RP image.
+    pub fn load_next_stage(
+        previous: &Self,
+        archive: &Archive,
+        rec: &mut Recorder,
+        rng: &mut Rng,
+        score: &mut ScoreData,
+        config: &GameConfig,
+    ) -> Result<Self> {
+        let selection = previous.next_stage_game_manager();
+        let carry = GameplayCarry {
+            replay: previous.replay.clone(),
+            score: previous.score.clone(),
+        };
+        Self::load_internal(
+            selection,
+            archive,
+            rec,
+            rng,
+            score,
+            config,
+            None,
+            Some(carry),
+        )
+    }
+
+    fn next_stage_game_manager(&self) -> GameManager {
+        let mut gm = self.gm.clone();
+        gm.stage_number = gm.stage_number.wrapping_add(1);
+        gm.flags &= !(0x2000 | 0x4000);
+        for side in &mut gm.sides {
+            side.flags &= !1;
+        }
+        gm
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn load_internal(
+        mut selection: GameManager,
+        archive: &Archive,
+        rec: &mut Recorder,
+        rng: &mut Rng,
+        score: &mut ScoreData,
+        config: &GameConfig,
+        replay_file: Option<Vec<u8>>,
+        carry: Option<GameplayCarry>,
+    ) -> Result<Self> {
         let mut gameplay_config = config.clone();
+        if let Some(carry) = carry.as_ref() {
+            *score = carry.score.clone();
+        }
         let is_replay =
             selection.flags & 8 != 0 && !selection.selected_replay_path.is_empty();
         let replay = if is_replay {
@@ -200,7 +272,11 @@ impl Gameplay {
         } else {
             reset_game_manager_setup(&mut selection, &gameplay_config, rng);
             selection.pick_opponent(rng, score);
-            let mut manager = ReplayManager::register_chain(0, None);
+            let mut manager = if let Some(carry) = carry {
+                carry.replay
+            } else {
+                ReplayManager::register_chain(0, None)
+            };
             manager.record_added_callback(&selection, &gameplay_config);
             apply_rank_setup(&mut selection);
             manager
@@ -3601,6 +3677,25 @@ mod tests {
         assert_eq!(stream1.inputs, vec![SHOT]);
         assert_eq!(stream2.inputs, vec![ENTER]);
         assert_eq!(&parsed.payload.player_name[..6], b"TESTER");
+    }
+
+    #[test]
+    fn next_stage_manager_advances_stage_and_preserves_stage_state() {
+        let (mut gameplay, _, _, _) = test_gameplay();
+        gameplay.gm.stage_number = 4;
+        gameplay.gm.flags = 4 | 0x2000 | 0x4000;
+        gameplay.gm.sides[0].flags = 1;
+        gameplay.gm.sides[1].flags = 1;
+        gameplay.gm.sides[0].runtime.score = 555_000;
+        let next = gameplay.next_stage_game_manager();
+        assert_eq!(next.stage_number, 5);
+        assert_eq!(next.flags & (0x2000 | 0x4000), 0);
+        assert_eq!(next.flags & 4, 4);
+        assert_eq!(next.sides[0].flags & 1, 0);
+        assert_eq!(next.sides[1].flags & 1, 0);
+        assert_eq!(next.sides[0].runtime.score, 555_000);
+        assert_eq!(next.sides[0].character_id, gameplay.gm.sides[0].character_id);
+        assert_eq!(next.game_mode, gameplay.gm.game_mode);
     }
 
     #[test]

@@ -912,6 +912,43 @@ mod tests {
     }
 
     #[test]
+    fn recording_two_stages_keeps_independent_stage_buffers() {
+        let config = GameConfig::initialize();
+        let mut gm = GameManager::default();
+        gm.flags = 4;
+        gm.stage_number = 0;
+        gm.sides[0].character_id = 1;
+        gm.sides[1].character_id = 2;
+        let mut manager = ReplayManager::register_chain(0, None);
+        manager.record_added_callback(&gm, &config);
+        let mut inputs = InputStates::new();
+        for frame in 0..5u16 {
+            inputs.states[0].history_current = 0x10 + frame;
+            assert_eq!(manager.record_on_update(&inputs, &gm, 60), 1);
+        }
+        gm.stage_number = 1;
+        gm.sides[0].character_id = 3;
+        gm.selected_stage = 1;
+        manager.record_added_callback(&gm, &config);
+        for frame in 0..3u16 {
+            inputs.states[0].history_current = 0x20 + frame;
+            assert_eq!(manager.record_on_update(&inputs, &gm, 60), 1);
+        }
+        let mut rng = TestRng(3);
+        let bytes = manager
+            .save_replay(b"TWO\0", b"07/04/12", &gm, &mut rng)
+            .expect("save two-stage replay");
+        let parsed = Replay::parse(&bytes).expect("parse two-stage replay");
+        let stage0 = parsed.streams[0][0].as_ref().expect("stage 0 stream");
+        let stage1 = parsed.streams[0][1].as_ref().expect("stage 1 stream");
+        assert_eq!(stage0.inputs, vec![0x10, 0x11, 0x12, 0x13, 0x14]);
+        assert_eq!(stage1.inputs, vec![0x20, 0x21, 0x22]);
+        assert_eq!(stage0.header.character_id, 1);
+        assert_eq!(stage1.header.character_id, 3);
+        assert_eq!(stage1.header.selected_stage, 1);
+    }
+
+    #[test]
     fn recording_rolls_links_and_playback_missing_stream_reads_zero() {
         let config = GameConfig::initialize();
         let mut gm = GameManager::default();

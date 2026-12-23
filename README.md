@@ -4,7 +4,7 @@ Pure-Rust Wayland/Vulkan translation of 東方花映塚　～ Phantasmagoria of 
 
 Pure safe Rust 2024 translation of **東方花映塚　～ Phantasmagoria of Flower View.** (v1.50a) for 64-bit Linux, built on the same architecture as [th06-rs](https://github.com/nicobm/th06-rs), [th07-rs](https://github.com/nicobm/th07-rs), and [th08-rs](https://github.com/nicobm/th08-rs). Primary reference: [N0zoM1z0/th09](https://github.com/N0zoM1z0/th09); cross-check: [Cirno-Labs/th09](https://github.com/Cirno-Labs/th09).
 
-**Status:** title/menus, options, music room, replay browser, result screens, replay recording/playback, the ending runtime, and a playable dual-side stage work with real assets. Multi-stage progression and ending handoff from the main scene flow remain in progress; network play is intentionally not included (local-only build). The repository is `th09-rs`; the Cargo package and binary are `th09`.
+**Status:** title/menus, options, music room, replay browser, result screens, replay recording/playback, the ending runtime, multi-stage Story/Extra progression and a playable dual-side stage work with real assets. The pause/retry menu scene commands 10/11/13 remain unwired warnings; network play is intentionally not included (local-only build). The repository is `th09-rs`; the Cargo package and binary are `th09`.
 
 ## Install
 
@@ -82,9 +82,9 @@ required runtime scenario rows and repository guardrails.
 | Metric | Covered | Required | Coverage |
 | :--- | ---: | ---: | ---: |
 | Golden format / pipeline checks | 76 | 76 | 100.00% |
-| Headless scenarios | 40 | 40 | 100.00% |
+| Headless scenarios | 42 | 42 | 100.00% |
 | Live-asset scenarios | 8 | 8 | 100.00% |
-| All required scenarios | 48 | 48 | 100.00% |
+| All required scenarios | 50 | 50 | 100.00% |
 | Engineering guardrails | 3 | 3 | 100.00% |
 <!-- VERIFY-LEDGER:END -->
 
