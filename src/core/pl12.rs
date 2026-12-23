@@ -21,7 +21,7 @@ pub const PROFILE: CharacterProfile = CharacterProfile {
     special_attack_threshold: 160,
 };
 
-use crate::core::effect::{Effect, EffectEvent, set_polar2d, transform_vertex};
+use crate::core::effect::{Effect, EffectEvent, EffectUpdateContext, player_position, set_polar2d, transform_vertex};
 use crate::core::gamemanager::GameManager;
 use crate::core::player::PlayerRenderOrigin;
 use crate::core::unsorted::types::{Float3, PI, TWO_PI};
@@ -72,3 +72,33 @@ pub(crate) fn draw_effect_type32(
     });
 }
 
+
+/// `pl12.cpp: UpdateEffectType32`.
+pub(crate) fn update_effect_type32(
+    effect: &mut Effect,
+    context: &EffectUpdateContext<'_>,
+    side_index: usize,
+) -> i32 {
+    if effect.radius > 0.0 {
+        effect.draw_flag = 1;
+        effect.radius -= 32.0;
+    } else {
+        effect.draw_flag = 0;
+    }
+    effect.position = player_position(context.players, side_index);
+    1
+}
+
+/// `pl12.cpp: UpdateEffectType33`.
+pub(crate) fn update_effect_type33(
+    effect: &mut Effect,
+    context: &EffectUpdateContext<'_>,
+    side_index: usize,
+) -> i32 {
+    effect.draw_flag = 1;
+    if effect.radius < 96.0 {
+        effect.radius += 16.0;
+    }
+    effect.position = player_position(context.players, side_index);
+    1
+}

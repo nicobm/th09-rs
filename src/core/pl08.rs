@@ -32,3 +32,36 @@ pub fn check_focus_area(
 ) -> bool {
     offset_capsule_focus_area(player, other, source, 0.866_025_4)
 }
+
+use crate::core::effect::{Effect, EffectUpdateContext, player_position};
+use crate::core::unsorted::types::wrap_add;
+
+/// `pl08.cpp: UpdateEffectType28`.
+pub(crate) fn update_effect_type28(
+    effect: &mut Effect,
+    context: &EffectUpdateContext<'_>,
+    side_index: usize,
+) -> i32 {
+    effect.draw_flag = 1;
+    if effect.radius < 320.0 {
+        effect.radius += 8.0;
+    }
+    effect.position = player_position(context.players, side_index);
+    effect.angle = 0.0;
+    1
+}
+
+/// `pl08.cpp: UpdateEffectType29`.
+pub(crate) fn update_effect_type29(
+    effect: &mut Effect,
+    context: &EffectUpdateContext<'_>,
+    side_index: usize,
+) -> i32 {
+    effect.draw_flag = 1;
+    if effect.radius < 48.0 {
+        effect.radius += 4.0;
+    }
+    effect.angle = wrap_add(effect.angle, 0.052_359_88);
+    effect.position = player_position(context.players, side_index);
+    1
+}

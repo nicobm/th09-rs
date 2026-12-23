@@ -33,7 +33,7 @@ pub fn check_focus_area(
     y_strip_focus_area(player, other, source)
 }
 
-use crate::core::effect::{Effect, EffectEvent, EffectVertex};
+use crate::core::effect::{Effect, EffectEvent, EffectUpdateContext, EffectVertex, player_position};
 use crate::core::gamemanager::GameManager;
 use crate::core::player::PlayerRenderOrigin;
 
@@ -75,3 +75,17 @@ pub(crate) fn draw_effect_type36(
     });
 }
 
+
+/// `pl14.cpp: UpdateEffectType36`.
+pub(crate) fn update_effect_type36(
+    effect: &mut Effect,
+    context: &EffectUpdateContext<'_>,
+    side_index: usize,
+) -> i32 {
+    effect.draw_flag = 1;
+    if effect.radius < 24.0 {
+        effect.radius += 0.5;
+    }
+    effect.position = player_position(context.players, side_index);
+    1
+}

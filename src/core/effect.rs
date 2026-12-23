@@ -941,7 +941,7 @@ pub(crate) fn player_movement_angle(players: &[PlayerState; 2], side: usize) -> 
         .map_or(0.0, |player| player.movement.movement_angle)
 }
 
-fn player_velocity_x(players: &[PlayerState; 2], side: usize) -> f32 {
+pub(crate) fn player_velocity_x(players: &[PlayerState; 2], side: usize) -> f32 {
     players
         .get(side)
         .map_or(0.0, |player| player.movement.velocity.x)
@@ -1330,80 +1330,29 @@ fn run_update_callback(
             crate::core::pl06::update_effect_type27(effect, context, side_index)
         }
         EffectUpdateCallback::Type28 => {
-            effect.draw_flag = 1;
-            if effect.radius < 320.0 {
-                effect.radius += 8.0;
-            }
-            effect.position = player_position(context.players, side_index);
-            effect.angle = 0.0;
-            1
+            crate::core::pl08::update_effect_type28(effect, context, side_index)
         }
         EffectUpdateCallback::Type29 => {
-            effect.draw_flag = 1;
-            if effect.radius < 48.0 {
-                effect.radius += 4.0;
-            }
-            effect.angle = wrap_add(effect.angle, 0.052_359_88);
-            effect.position = player_position(context.players, side_index);
-            1
+            crate::core::pl08::update_effect_type29(effect, context, side_index)
         }
         EffectUpdateCallback::Type30 => {
-            effect.draw_flag = 1;
-            if effect.aperture_or_scale < FRAC_PI_2 {
-                effect.aperture_or_scale += 0.031_415_93;
-            }
-            effect.position = player_position(context.players, side_index);
-            effect.angle = -FRAC_PI_2;
-            1
+            crate::core::pl10::update_effect_type30(effect, context, side_index)
         }
         EffectUpdateCallback::Type31 => {
-            effect.draw_flag = 1;
-            if effect.radius < 128.0 {
-                effect.radius += 6.0;
-            }
-            let velocity_x = player_velocity_x(context.players, side_index);
-            if velocity_x < 0.0 {
-                effect.angle += (-2.0 * FRAC_PI_3 - effect.angle) * 0.02;
-            } else if velocity_x > 0.0 {
-                effect.angle += (-FRAC_PI_3 - effect.angle) * 0.02;
-            } else {
-                effect.angle += (-FRAC_PI_2 - effect.angle) * 0.05;
-            }
-            effect.position = player_position(context.players, side_index);
-            1
+            crate::core::pl10::update_effect_type31(effect, context, side_index)
         }
         EffectUpdateCallback::Type32 => {
-            if effect.radius > 0.0 {
-                effect.draw_flag = 1;
-                effect.radius -= 32.0;
-            } else {
-                effect.draw_flag = 0;
-            }
-            effect.position = player_position(context.players, side_index);
-            1
+            crate::core::pl12::update_effect_type32(effect, context, side_index)
         }
         EffectUpdateCallback::Type33 => {
-            effect.draw_flag = 1;
-            if effect.radius < 96.0 {
-                effect.radius += 16.0;
-            }
-            effect.position = player_position(context.players, side_index);
-            1
+            crate::core::pl12::update_effect_type33(effect, context, side_index)
         }
         EffectUpdateCallback::Type34 => crate::core::pl04::update_effect_type34(effect, context),
         EffectUpdateCallback::Type35 => {
-            if let Some(player) = context.players.get_mut(side_index) {
-                player.fire_shots(effect.timer.current, 2);
-            }
-            1
+            crate::core::pl06::update_effect_type35(effect, context, side_index)
         }
         EffectUpdateCallback::Type36 => {
-            effect.draw_flag = 1;
-            if effect.radius < 24.0 {
-                effect.radius += 0.5;
-            }
-            effect.position = player_position(context.players, side_index);
-            1
+            crate::core::pl14::update_effect_type36(effect, context, side_index)
         }
         EffectUpdateCallback::Type37 => {
             crate::core::pl15::update_effect_type37(effect, context, side_index)

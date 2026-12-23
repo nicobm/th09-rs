@@ -89,3 +89,15 @@ pub(crate) fn update_effect_type27(
     effect.position = player_position(context.players, side_index);
     1
 }
+
+/// `pl06.cpp: UpdateEffectType35`.
+pub(crate) fn update_effect_type35(
+    effect: &mut Effect,
+    context: &mut EffectUpdateContext<'_>,
+    side_index: usize,
+) -> i32 {
+    if let Some(player) = context.players.get_mut(side_index) {
+        player.fire_shots(effect.timer.current, 2);
+    }
+    1
+}

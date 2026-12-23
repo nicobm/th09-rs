@@ -20,3 +20,43 @@ pub const PROFILE: CharacterProfile = CharacterProfile {
     enemy_special_shot_count: 3,
     special_attack_threshold: 160,
 };
+
+use crate::core::effect::{Effect, EffectUpdateContext, player_position, player_velocity_x};
+use std::f32::consts::{FRAC_PI_2, FRAC_PI_3};
+
+/// `pl10.cpp: UpdateEffectType30`.
+pub(crate) fn update_effect_type30(
+    effect: &mut Effect,
+    context: &EffectUpdateContext<'_>,
+    side_index: usize,
+) -> i32 {
+    effect.draw_flag = 1;
+    if effect.aperture_or_scale < FRAC_PI_2 {
+        effect.aperture_or_scale += 0.031_415_93;
+    }
+    effect.position = player_position(context.players, side_index);
+    effect.angle = -FRAC_PI_2;
+    1
+}
+
+/// `pl10.cpp: UpdateEffectType31`.
+pub(crate) fn update_effect_type31(
+    effect: &mut Effect,
+    context: &EffectUpdateContext<'_>,
+    side_index: usize,
+) -> i32 {
+    effect.draw_flag = 1;
+    if effect.radius < 128.0 {
+        effect.radius += 6.0;
+    }
+    let velocity_x = player_velocity_x(context.players, side_index);
+    if velocity_x < 0.0 {
+        effect.angle += (-2.0 * FRAC_PI_3 - effect.angle) * 0.02;
+    } else if velocity_x > 0.0 {
+        effect.angle += (-FRAC_PI_3 - effect.angle) * 0.02;
+    } else {
+        effect.angle += (-FRAC_PI_2 - effect.angle) * 0.05;
+    }
+    effect.position = player_position(context.players, side_index);
+    1
+}
