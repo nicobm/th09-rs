@@ -121,3 +121,98 @@ pub(crate) fn init_effect_type35(
     });
     0
 }
+
+use crate::core::bullet::{BulletSpawnDescriptor, BulletTransformRecord};
+use crate::core::exattack::{ExAttackEvent, ExAttackExtra, ExAttackManager, ExAttackManagerContext, interpolate_2d};
+use std::f32::consts::PI;
+
+
+pub(crate) fn init_ex_attack_type15(manager: &mut ExAttackManager, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
+    manager.init_common_spawn(index, context, 1)
+}
+
+pub(crate) fn update_ex_attack_type15(manager: &mut ExAttackManager, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
+    let timer = manager.record_timer(index);
+    let side = manager.records[index].side;
+    let opponent = manager.records[index].opponent_side;
+    let Some(ExAttackExtra::Common(mut extra)) = manager.records[index].extra.take() else {
+        return false;
+    };
+    let mut finish = false;
+    match extra.state {
+        2 => {
+            if timer > 20 {
+                finish = true;
+            }
+        }
+        1 => {
+            if timer > 20 {
+                let mut descriptor = BulletSpawnDescriptor {
+                    position: manager.records[index].position,
+                    bullet_type: 19,
+                    aim_mode: 5,
+                    count1: 8,
+                    count2: 1,
+                    color: 0,
+                    angle: context.rng.f32_signed_in_range(PI),
+                    speed1: 0.2,
+                    transform_flags: 0x10,
+                    ..BulletSpawnDescriptor::default()
+                };
+                descriptor.transforms[0] = BulletTransformRecord {
+                    kind: 1,
+                    int0: 0,
+                    int1: 0,
+                    float0: 120.0,
+                    float1: 0.016_666_668,
+                    allow_while_active: -999,
+                };
+                manager.spawn_bullet_event(opponent, descriptor.clone(), true);
+                descriptor.aim_mode = 3;
+                descriptor.color = 4;
+                descriptor.transforms[0] = BulletTransformRecord {
+                    kind: 1,
+                    int0: 0,
+                    int1: 0,
+                    float0: 100.0,
+                    float1: 0.016,
+                    allow_while_active: -999,
+                };
+                manager.spawn_bullet_event(opponent, descriptor, true);
+                finish = true;
+            }
+        }
+        _ => {
+            let mut pos = manager.records[index].position;
+            interpolate_2d(
+                &mut pos.x,
+                &mut pos.y,
+                extra.point1c.x,
+                extra.point1c.y,
+                extra.point10.x,
+                extra.point10.y,
+                extra.point34.x,
+                extra.point34.y,
+                extra.point28.x,
+                extra.point28.y,
+                timer as f32,
+                90.0,
+            );
+            manager.records[index].position = pos;
+            if timer > 90 {
+                manager.events.push(ExAttackEvent::ExecutePlayerAnmScript {
+                    side: side as usize,
+                    vm_index: 0,
+                    script: 8,
+                });
+                extra.state += 1;
+                manager.records[index].position = extra.spawn40;
+                manager.records[index].header_state = opponent;
+                manager.records[index].timer.set_current(0);
+            }
+        }
+    }
+    manager.records[index].extra = Some(ExAttackExtra::Common(extra));
+    finish
+}
+

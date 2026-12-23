@@ -36,3 +36,89 @@ pub(crate) fn update_effect_type18(
     effect.position = player_position(context.players, side_index);
     1
 }
+
+use crate::core::exattack::{EFFECT_SPECIAL_ATTACK_TRAIL, ExAttackEvent, ExAttackExtra, ExAttackManager, ExAttackManagerContext, interpolate_2d};
+use crate::core::unsorted::types::Float3;
+
+
+pub(crate) fn init_ex_attack_type13(manager: &mut ExAttackManager, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
+    manager.init_type_a(index, context, 0, 3)
+}
+
+pub(crate) fn update_ex_attack_type13(manager: &mut ExAttackManager, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
+    let timer = manager.record_timer(index);
+    let side = manager.records[index].side;
+    let opponent = manager.records[index].opponent_side;
+    let collision_size = Float3::new(24.0, 24.0, 0.0);
+    let ticked2 = manager.records[index].timer.has_ticked_every(2);
+    let Some(ExAttackExtra::Common(mut extra)) = manager.records[index].extra.take() else {
+        return false;
+    };
+    let mut finish = false;
+    match extra.state {
+        2 => {
+            if timer > 20 {
+                finish = true;
+            }
+        }
+        1 => {
+            if ticked2 {
+                let position = manager.records[index].position;
+                manager.events.push(ExAttackEvent::SpawnEffect {
+                    side: opponent as usize,
+                    id: EFFECT_SPECIAL_ATTACK_TRAIL,
+                    position,
+                    count: 1,
+                    color: u32::MAX,
+                });
+            }
+            if timer > 20 {
+                let position = manager.records[index].position;
+                if context.check_hit_areas(opponent, position, collision_size) == 2 {
+                    extra.state = 2;
+                    manager.records[index].timer.set_current(0);
+                    manager.interrupt_record_vms(index);
+                } else {
+                    context.player(opponent).append_circle_record(position, 14.0, 0);
+                }
+                if timer > 300 {
+                    extra.state = 2;
+                    manager.records[index].timer.set_current(0);
+                    manager.interrupt_record_vms(index);
+                }
+            }
+        }
+        _ => {
+            let mut pos = manager.records[index].position;
+            interpolate_2d(
+                &mut pos.x,
+                &mut pos.y,
+                extra.point1c.x,
+                extra.point1c.y,
+                extra.point10.x,
+                extra.point10.y,
+                extra.point34.x,
+                extra.point34.y,
+                extra.point28.x,
+                extra.point28.y,
+                timer as f32,
+                180.0,
+            );
+            manager.records[index].position = pos;
+            if timer > 180 {
+                manager.events.push(ExAttackEvent::ExecutePlayerAnmScript {
+                    side: side as usize,
+                    vm_index: 0,
+                    script: 9,
+                });
+                extra.state += 1;
+                manager.records[index].position = extra.spawn40;
+                manager.records[index].header_state = opponent;
+                manager.records[index].timer.set_current(0);
+            }
+        }
+    }
+    manager.records[index].extra = Some(ExAttackExtra::Common(extra));
+    finish
+}
+

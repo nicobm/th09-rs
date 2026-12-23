@@ -117,3 +117,23 @@ pub(crate) fn update_effect_type37(
     effect.position = player_position(context.players, side_index);
     1
 }
+
+use crate::core::exattack::{ExAttackManager, ExAttackManagerContext};
+
+/// `pl15.cpp: InitExAttackType26`.
+pub(crate) fn init_ex_attack_type26(
+    manager: &mut ExAttackManager,
+    index: usize,
+    context: &mut ExAttackManagerContext<'_>,
+) -> bool {
+    crate::core::pl14::init_ex_attack_types25_and_26(manager, index, context, true)
+}
+
+/// `pl15.cpp: UpdateExAttackType26`.
+pub(crate) fn update_ex_attack_type26(
+    manager: &mut ExAttackManager,
+    index: usize,
+    context: &mut ExAttackManagerContext<'_>,
+) -> bool {
+    crate::core::pl14::update_ex_attack_types25_and_26(manager, index, context, true)
+}

@@ -50,3 +50,47 @@ pub(crate) fn update_effect_type25(
     effect.position.y -= y_offset;
     1
 }
+
+use crate::core::exattack::{ExAttackManager, ExAttackManagerContext};
+
+
+pub(crate) fn init_ex_attack_type6(manager: &mut ExAttackManager, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
+    manager.init_rotating(index, context, 6)
+}
+
+pub(crate) fn init_ex_attack_type7(manager: &mut ExAttackManager, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
+    manager.init_rotating(index, context, 7)
+}
+
+pub(crate) fn init_ex_attack_type8(manager: &mut ExAttackManager, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
+    manager.init_rotating(index, context, 8)
+}
+
+pub(crate) fn init_ex_attack_type9(manager: &mut ExAttackManager, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
+    manager.init_rotating(index, context, 9)
+}
+
+pub(crate) fn init_ex_attack_types11_and_12(manager: &mut ExAttackManager, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
+    manager.init_rotating(index, context, 11)
+}
+
+pub(crate) fn update_ex_attack_type6(manager: &mut ExAttackManager, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
+    manager.update_rotating_common(index, context, 0)
+}
+
+pub(crate) fn update_ex_attack_type7(manager: &mut ExAttackManager, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
+    manager.update_rotating_common(index, context, 1)
+}
+
+pub(crate) fn update_ex_attack_types8_and_9(manager: &mut ExAttackManager, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
+    manager.update_rotating_common(index, context, 4)
+}
+
+pub(crate) fn update_ex_attack_type11(manager: &mut ExAttackManager, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
+    manager.update_rotating_common(index, context, 2)
+}
+
+pub(crate) fn update_ex_attack_type12(manager: &mut ExAttackManager, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
+    manager.update_rotating_common(index, context, 3)
+}
+

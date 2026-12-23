@@ -220,3 +220,265 @@ pub(crate) fn update_effect_type26(
     effect.angle = wrap_add(effect.angle, difference * 0.125);
     1
 }
+
+use crate::core::exattack::{ExAttackEvent, ExAttackExtra, ExAttackFanVertex, ExAttackManager, ExAttackManagerContext, FanExtra, SOUND_LASER_0, interpolate_2d};
+
+
+pub(crate) fn init_ex_attack_type14(manager: &mut ExAttackManager, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
+    manager.spawn_common_effect_vm(index, context);
+    let side = manager.records[index].side;
+    let opponent = manager.records[index].opponent_side;
+    let record_pos = manager.records[index].position;
+    let mut extra = FanExtra::default();
+    let angle = context.rng.f32_in_range(0.196_349_55) + FRAC_PI_2;
+    let p = crate::core::unsorted::fmath::polar(angle, 2.0);
+    extra.motion04 = Float3::new(p[0], p[1], 0.0);
+    extra.state = 0;
+    manager.records[index].header_state = 2;
+    let angle28 = context.rng.f32_signed_in_range(PI);
+    let mag28 = context.rng.f32_in_range(192.0);
+    let p = crate::core::unsorted::fmath::polar(angle28, mag28);
+    extra.point28 = Float3::new(p[0], p[1], 0.0);
+    let angle34 = context.rng.f32_signed_in_range(PI);
+    let mag34 = context.rng.f32_in_range(192.0);
+    let p = crate::core::unsorted::fmath::polar(angle34, mag34);
+    extra.point34 = Float3::new(p[0], p[1], 0.0);
+    extra.point10 = Float3::new(
+        context.transform_x(side, record_pos.x),
+        context.transform_y(side, record_pos.y),
+        0.0,
+    );
+    extra.spawn40.x = context
+        .rng
+        .f32_signed_in_range(context.game_manager.playfield_width * 0.5 - 8.0);
+    extra.spawn40.y = context.rng.f32_in_range(128.0);
+    extra.point1c = Float3::new(
+        context.transform_x(opponent, extra.spawn40.x),
+        context.transform_y(opponent, extra.spawn40.y),
+        0.0,
+    );
+    extra.value50 = 4.0;
+    manager.records[index].extra = Some(ExAttackExtra::Fan(Box::new(extra)));
+    false
+}
+
+pub(crate) fn init_ex_attack_type22(manager: &mut ExAttackManager, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
+    manager.spawn_common_effect_vm(index, context);
+    let side = manager.records[index].side;
+    let opponent = manager.records[index].opponent_side;
+    let record_pos = manager.records[index].position;
+    let parameter = manager.records[index].parameter_vector.unwrap_or_default();
+    let mut extra = FanExtra::default();
+    let p = crate::core::unsorted::fmath::polar(parameter.z, 2.0);
+    extra.motion04 = Float3::new(p[0], p[1], 0.0);
+    extra.state = 0;
+    manager.records[index].header_state = 2;
+    let a = context.rng.f32_signed_in_range(PI);
+    let m = context.rng.f32_in_range(192.0);
+    let p = crate::core::unsorted::fmath::polar(a, m);
+    extra.point28 = Float3::new(p[0], p[1], 0.0);
+    let a = context.rng.f32_signed_in_range(PI);
+    let m = context.rng.f32_in_range(192.0);
+    let p = crate::core::unsorted::fmath::polar(a, m);
+    extra.point34 = Float3::new(p[0], p[1], 0.0);
+    extra.point10 = Float3::new(
+        context.transform_x(side, record_pos.x),
+        context.transform_y(side, record_pos.y),
+        0.0,
+    );
+    extra.spawn40 = Float3::new(parameter.x, parameter.y, 0.0);
+    extra.point1c = Float3::new(
+        context.transform_x(opponent, extra.spawn40.x),
+        context.transform_y(opponent, extra.spawn40.y),
+        0.0,
+    );
+    extra.value50 = 4.0;
+    manager.records[index].extra = Some(ExAttackExtra::Fan(Box::new(extra)));
+    false
+}
+
+pub(crate) fn update_ex_attack_types14_and_22(manager: &mut ExAttackManager, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
+    let timer = manager.record_timer(index);
+    let side = manager.records[index].side;
+    let opponent = manager.records[index].opponent_side;
+    let collision_size = Float3::new(24.0, 24.0, 0.0);
+    let Some(ExAttackExtra::Fan(mut extra)) = manager.records[index].extra.take() else {
+        return false;
+    };
+    let mut finish = false;
+    match extra.state {
+        0 => {
+            let mut pos = manager.records[index].position;
+            interpolate_2d(
+                &mut pos.x,
+                &mut pos.y,
+                extra.point1c.x,
+                extra.point1c.y,
+                extra.point10.x,
+                extra.point10.y,
+                extra.point34.x,
+                extra.point34.y,
+                extra.point28.x,
+                extra.point28.y,
+                timer as f32,
+                90.0,
+            );
+            manager.records[index].position = pos;
+            if timer > 90 {
+                manager.events.push(ExAttackEvent::ExecutePlayerAnmScript {
+                    side: side as usize,
+                    vm_index: 0,
+                    script: 9,
+                });
+                extra.state += 1;
+                manager.records[index].position = extra.spawn40;
+                manager.records[index].header_state = opponent;
+                manager.records[index].timer.set_current(0);
+            }
+        }
+        1 => {
+            let position = manager.records[index].position;
+            let opponent_pos = context.players[opponent as usize].position;
+            let delta = opponent_pos - position;
+            manager.records[index].position += extra.motion04;
+            let new_pos = manager.records[index].position;
+            if context.check_hit_areas(opponent, new_pos, collision_size) == 2
+                || new_pos.y > 480.0
+            {
+                finish = true;
+            } else if delta.x * delta.x + delta.y * delta.y < 9216.0 {
+                manager.events.push(ExAttackEvent::PlaySound {
+                    id: SOUND_LASER_0,
+                    pan: if opponent != 0 { 500 } else { -500 },
+                });
+                if let Some(vm) = manager.records[index].vms.first_mut() {
+                    vm.flags &= !1;
+                    vm.ip = None;
+                    vm.color1 = [255; 4];
+                }
+                extra.state += 1;
+                manager.records[index].timer.set_current(0);
+            }
+        }
+        2 => {
+            let t = timer as f32;
+            let remaining = 1.0 - t * 0.020_833_334;
+            extra.value50 = (1.0 - remaining * remaining) * 64.0;
+            let value50 = extra.value50;
+            let position = manager.records[index].position;
+            if timer > 1 {
+                if context.check_hit_areas(opponent, position, collision_size) == 2 {
+                    extra.state += 1;
+                    manager.records[index].timer.set_current(0);
+                } else {
+                    context
+                        .player(opponent)
+                        .append_circle_record(position, value50 * 0.8, 0);
+                }
+                if timer >= 30 {
+                    extra.state += 1;
+                    manager.records[index].timer.set_current(0);
+                }
+            }
+        }
+        3 => {
+            let timer_f = timer as f32;
+            let mut angle = -PI;
+            for group in 0..4usize {
+                for sample in 0..32usize {
+                    if angle >= PI {
+                        angle -= TWO_PI;
+                    }
+                    extra.fan_groups2e8[group][0].pos.z = 0.0;
+                    extra.random_d38[group][sample] =
+                        context.rng.f32_signed_in_range(timer_f);
+                    angle += 0.202_683_4;
+                }
+                angle += 0.050_670_85;
+            }
+            if timer >= 30 {
+                finish = true;
+            }
+        }
+        _ => {}
+    }
+    manager.records[index].extra = Some(ExAttackExtra::Fan(extra));
+    finish
+}
+
+pub(crate) fn draw_ex_attack_types14_and_22(manager: &mut ExAttackManager, index: usize, context: &mut ExAttackManagerContext<'_>) {
+    let side = manager.records[index].side;
+    let position = manager.records[index].position;
+    let timer = manager.records[index].timer.current;
+    let Some(ExAttackExtra::Fan(mut extra)) = manager.records[index].extra.take() else {
+        return;
+    };
+    if extra.state >= 2 {
+        let mut angle = -PI;
+        let alpha: i32 = if extra.state == 2 {
+            0xFF
+        } else {
+            0xFF - timer * 0xFF / 30
+        };
+        extra.center_fan54[0].pos = Float3::new(
+            context.transform_x(side, position.x),
+            context.transform_y(side, position.y),
+            0.0,
+        );
+        extra.center_fan54[0].rhw = 1.0;
+        extra.center_fan54[0].diffuse = (((alpha / 2) as u32) << 24) | 0x00FF_FFFF;
+        for i in 1..33usize {
+            if angle >= PI {
+                angle -= TWO_PI;
+            }
+            let p = crate::core::unsorted::fmath::polar(angle, extra.value50);
+            extra.center_fan54[i] = ExAttackFanVertex {
+                pos: Float3::new(
+                    context.transform_x(side, p[0] + position.x),
+                    context.transform_y(side, p[1] + position.y),
+                    0.0,
+                ),
+                rhw: 1.0,
+                diffuse: ((alpha as u32) << 24) | 0x00FF_4040,
+            };
+            angle += 0.202_683_4;
+        }
+        if let Some(vm) = manager.records[index].vms.first_mut() {
+            vm.color1 = [255; 4];
+        }
+        manager.events.push(ExAttackEvent::DrawTriangleFan {
+            record_index: index,
+            vertex_count: 33,
+        });
+        let group_count = if extra.state == 1 { 1 } else { 4 };
+        for group in 0..group_count {
+            for sample in 0..32usize {
+                if angle >= PI {
+                    angle -= TWO_PI;
+                }
+                let radius = extra.random_d38[group][sample] + extra.value50;
+                let p = crate::core::unsorted::fmath::polar(angle, radius);
+                extra.fan_groups2e8[group][sample] = ExAttackFanVertex {
+                    pos: Float3::new(
+                        context.transform_x(side, p[0] + position.x),
+                        context.transform_y(side, p[1] + position.y),
+                        0.0,
+                    ),
+                    rhw: 1.0,
+                    diffuse: ((alpha as u32) << 24) | 0x00FF_FFFF,
+                };
+                angle += 0.202_683_4;
+            }
+            manager.events.push(ExAttackEvent::DrawLineStrip {
+                record_index: index,
+                group,
+            });
+            if extra.state != 1 {
+                angle += 0.050_670_85;
+            }
+        }
+        extra.draw_pending4c = 0;
+    }
+    manager.records[index].extra = Some(ExAttackExtra::Fan(extra));
+}
+

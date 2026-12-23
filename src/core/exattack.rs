@@ -1,10 +1,10 @@
 #![allow(clippy::field_reassign_with_default)]
-//! ExAttack controller and attack family callbacks (types 0..14 translated in
-//! this slice). Platform-free: bullet-pattern, enemy, ANM and audio requests
-//! are emitted as [`ExAttackEvent`] values while player collision queries and
-//! game-manager state are updated directly.
+//! ExAttack controller and shared attack helpers. Per-character init/update/draw
+//! callbacks live in the `plNN` modules. Platform-free: bullet-pattern, enemy,
+//! ANM and audio requests are emitted as [`ExAttackEvent`] values while player
+//! collision queries and game-manager state are updated directly.
 
-use std::f32::consts::{FRAC_PI_2, FRAC_PI_6, PI};
+use std::f32::consts::{FRAC_PI_6, PI};
 
 use crate::core::sprite::Sprite;
 use crate::core::bullet::{BulletSpawnDescriptor, BulletTransformRecord};
@@ -342,7 +342,7 @@ pub struct ExAttackManagerContext<'a> {
 }
 
 impl ExAttackManagerContext<'_> {
-    fn transform_x(&self, side: i32, value: f32) -> f32 {
+    pub(crate) fn transform_x(&self, side: i32, value: f32) -> f32 {
         let origin = self
             .render_origins
             .get(side as usize)
@@ -351,7 +351,7 @@ impl ExAttackManagerContext<'_> {
         self.game_manager.transform_popup_x(origin.x, value)
     }
 
-    fn transform_y(&self, side: i32, value: f32) -> f32 {
+    pub(crate) fn transform_y(&self, side: i32, value: f32) -> f32 {
         let origin = self
             .render_origins
             .get(side as usize)
@@ -360,7 +360,7 @@ impl ExAttackManagerContext<'_> {
         self.game_manager.transform_popup_y(origin.y, value)
     }
 
-    fn inverse_x(&self, side: i32, value: f32) -> f32 {
+    pub(crate) fn inverse_x(&self, side: i32, value: f32) -> f32 {
         let origin = self
             .render_origins
             .get(side as usize)
@@ -369,7 +369,7 @@ impl ExAttackManagerContext<'_> {
         self.game_manager.inverse_transform_popup_x(origin.x, value)
     }
 
-    fn inverse_y(&self, side: i32, value: f32) -> f32 {
+    pub(crate) fn inverse_y(&self, side: i32, value: f32) -> f32 {
         let origin = self
             .render_origins
             .get(side as usize)
@@ -378,18 +378,18 @@ impl ExAttackManagerContext<'_> {
         self.game_manager.inverse_transform_popup_y(origin.y, value)
     }
 
-    fn player_position(&self, side: i32) -> Float3 {
+    pub(crate) fn player_position(&self, side: i32) -> Float3 {
         self.players
             .get(side as usize)
             .map_or(Float3::default(), |player| player.position)
     }
 
-    fn player(&mut self, side: i32) -> &mut PlayerState {
+    pub(crate) fn player(&mut self, side: i32) -> &mut PlayerState {
         let index = usize::try_from(side).unwrap_or(0) & 1;
         &mut self.players[index]
     }
 
-    fn check_hit_areas(&mut self, side: i32, position: Float3, size: Float3) -> i32 {
+    pub(crate) fn check_hit_areas(&mut self, side: i32, position: Float3, size: Float3) -> i32 {
         let index = usize::try_from(side).unwrap_or(0) & 1;
         let mut inputs = self.frame_inputs.clone();
         inputs.render_origin = self.render_origins.get(index).copied().unwrap_or_default();
@@ -403,7 +403,7 @@ impl ExAttackManagerContext<'_> {
         )
     }
 
-    fn polar_with_origin(&self, side: i32, angle: f32, magnitude: f32) -> Float3 {
+    pub(crate) fn polar_with_origin(&self, side: i32, angle: f32, magnitude: f32) -> Float3 {
         let p = crate::core::unsorted::fmath::polar(angle, magnitude);
         Float3::new(self.transform_x(side, p[0]), self.transform_y(side, p[1]), 0.0)
     }
@@ -544,32 +544,32 @@ impl ExAttackManager {
             ..ExAttack::default()
         };
         let failed = match type_id {
-            0 => self.init_type0(index, context),
-            1 => self.init_type1(index, context),
-            2 => self.init_type2(index, context),
-            3 => self.init_type3(index, context),
-            4 => self.init_type4(index, context),
-            5 => self.init_type5(index, context),
-            6 => self.init_type6(index, context),
-            7 => self.init_type7(index, context),
-            8 => self.init_type8(index, context),
-            9 => self.init_type9(index, context),
-            10 => self.init_type10(index, context),
-            11 | 12 => self.init_type11_12(index, context),
-            13 => self.init_type13(index, context),
-            14 => self.init_type14(index, context),
-            15 => self.init_type15(index, context),
-            16 => self.init_type16_23(index, context, false),
-            17 => self.init_type17(index, context),
-            18 => self.init_type18_24(index, context, false),
-            19 => self.init_type19(index, context),
-            20 => self.init_type20(index, context),
-            21 => self.init_type21(index, context),
-            22 => self.init_type22(index, context),
-            23 => self.init_type16_23(index, context, true),
-            24 => self.init_type18_24(index, context, true),
-            25 => self.init_type25_26(index, context, false),
-            26 => self.init_type25_26(index, context, true),
+            0 => crate::core::pl00::init_ex_attack_type0(self, index, context),
+            1 => crate::core::pl00::init_ex_attack_type1(self, index, context),
+            2 => crate::core::pl01::init_ex_attack_type2(self, index, context),
+            3 => crate::core::pl02::init_ex_attack_type3(self, index, context),
+            4 => crate::core::pl02::init_ex_attack_type4(self, index, context),
+            5 => crate::core::pl05::init_ex_attack_type5(self, index, context),
+            6 => crate::core::pl07::init_ex_attack_type6(self, index, context),
+            7 => crate::core::pl07::init_ex_attack_type7(self, index, context),
+            8 => crate::core::pl07::init_ex_attack_type8(self, index, context),
+            9 => crate::core::pl07::init_ex_attack_type9(self, index, context),
+            10 => crate::core::pl05::init_ex_attack_type10(self, index, context),
+            11 | 12 => crate::core::pl07::init_ex_attack_types11_and_12(self, index, context),
+            13 => crate::core::pl03::init_ex_attack_type13(self, index, context),
+            14 => crate::core::pl04::init_ex_attack_type14(self, index, context),
+            15 => crate::core::pl06::init_ex_attack_type15(self, index, context),
+            16 => crate::core::pl08::init_ex_attack_types16_and_23(self, index, context, false),
+            17 => crate::core::pl09::init_ex_attack_type17(self, index, context),
+            18 => crate::core::pl10::init_ex_attack_types18_and_24(self, index, context, false),
+            19 => crate::core::pl11::init_ex_attack_type19(self, index, context),
+            20 => crate::core::pl12::init_ex_attack_type20(self, index, context),
+            21 => crate::core::pl12::init_ex_attack_type21(self, index, context),
+            22 => crate::core::pl04::init_ex_attack_type22(self, index, context),
+            23 => crate::core::pl08::init_ex_attack_types16_and_23(self, index, context, true),
+            24 => crate::core::pl10::init_ex_attack_types18_and_24(self, index, context, true),
+            25 => crate::core::pl14::init_ex_attack_type25(self, index, context),
+            26 => crate::core::pl15::init_ex_attack_type26(self, index, context),
             _ => true,
         };
         if failed {
@@ -578,7 +578,7 @@ impl ExAttackManager {
         index
     }
 
-    fn spawn_common_effect_vm(&mut self, record_index: usize, context: &mut ExAttackManagerContext<'_>) {
+    pub(crate) fn spawn_common_effect_vm(&mut self, record_index: usize, context: &mut ExAttackManagerContext<'_>) {
         let side = self.records[record_index].side;
         self.records[record_index].vms = vec![Sprite::default()];
         self.events.push(ExAttackEvent::ExecuteEffectAnmScript {
@@ -589,7 +589,7 @@ impl ExAttackManager {
         let _ = context;
     }
 
-    fn init_type_a(
+    pub(crate) fn init_type_a(
         &mut self,
         index: usize,
         context: &mut ExAttackManagerContext<'_>,
@@ -704,207 +704,7 @@ impl ExAttackManager {
         false
     }
 
-    fn init_type0(&mut self, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
-        self.init_type_a(index, context, 0, 0)
-    }
-    fn init_type1(&mut self, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
-        // Preserve the source's type-local point1C transform receiver.
-        self.spawn_common_effect_vm(index, context);
-        let side = self.records[index].side;
-        let opponent = self.records[index].opponent_side;
-        let record_pos = self.records[index].position;
-        let mut extra = CommonExtra::default();
-        let angle = context.rng.f32_in_range(-PI);
-        let p = crate::core::unsorted::fmath::polar(angle, 2.0);
-        extra.motion04 = Float3::new(p[0], p[1], 0.0);
-        extra.state = 0;
-        self.records[index].header_state = 2;
-        self.records[index].timer.set_current(90);
-        let angle28 = context.rng.f32_signed_in_range(PI);
-        let mag28 = context.rng.f32_in_range(192.0);
-        let p = crate::core::unsorted::fmath::polar(angle28, mag28);
-        extra.point28 = Float3::new(p[0], p[1], 0.0);
-        let angle34 = context.rng.f32_signed_in_range(PI);
-        let mag34 = context.rng.f32_in_range(192.0);
-        let p = crate::core::unsorted::fmath::polar(angle34, mag34);
-        extra.point34 = Float3::new(p[0], p[1], 0.0);
-        extra.point10 = Float3::new(
-            context.transform_x(side, record_pos.x),
-            context.transform_y(side, record_pos.y),
-            0.0,
-        );
-        extra.spawn40.x = context.rng.f32_signed_in_range(64.0) + record_pos.x;
-        extra.spawn40.y = context.rng.f32_signed_in_range(64.0) + record_pos.x;
-        extra.point1c = Float3::new(
-            context.transform_x(opponent, extra.spawn40.x),
-            context.transform_y(opponent, extra.spawn40.y),
-            0.0,
-        );
-        self.records[index].extra = Some(ExAttackExtra::Common(extra));
-        false
-    }
-    fn init_type2(&mut self, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
-        self.init_type_a(index, context, 0, 2)
-    }
-    fn init_type13(&mut self, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
-        self.init_type_a(index, context, 0, 3)
-    }
-
-    fn init_type3(&mut self, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
-        let side = self.records[index].side;
-        let opponent = self.records[index].opponent_side;
-        let record_pos = self.records[index].position;
-        self.records[index].vms = (0..5).map(|_| Sprite::default()).collect();
-        for vm_index in 0..5 {
-            self.events.push(ExAttackEvent::ExecutePlayerAnmScript {
-                side: side as usize,
-                vm_index,
-                script: 9 + vm_index as i32,
-            });
-        }
-        let opponent_raw = context.player_position(opponent);
-        let opponent_pos = Float3::new(
-            context.transform_x(opponent, opponent_raw.x),
-            context.transform_y(opponent, opponent_raw.y),
-            0.0,
-        );
-        let spawn = Float3::new(
-            context.transform_x(side, record_pos.x),
-            context.transform_y(side, record_pos.y),
-            0.0,
-        );
-        self.records[index].position = spawn;
-        self.records[index].header_state = 2;
-        let angle = crate::core::unsorted::fmath::atan2_f(
-            opponent_pos.y - spawn.y,
-            opponent_pos.x - spawn.x,
-        );
-        self.records[index].rotation = angle;
-        let p = crate::core::unsorted::fmath::polar(angle, 3.5);
-        let extra = History32Extra {
-            state: 0,
-            motion04: Float3::new(p[0], p[1], 0.0),
-            history10: [spawn; 32],
-        };
-        self.records[index].extra = Some(ExAttackExtra::History32(Box::new(extra)));
-        let _ = self.add_attack(4, spawn, side, index as i32, Some(index), context);
-        false
-    }
-
-    fn init_type4(&mut self, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
-        let side = self.records[index].side;
-        let opponent = self.records[index].opponent_side;
-        let parameter_record = self.records[index].parameter_record;
-        let mut pos = self.records[index].position;
-        pos.x = context.inverse_x(opponent, pos.x);
-        pos.y = context.inverse_y(opponent, pos.y);
-        self.records[index].position = pos;
-        self.records[index].header_state = opponent;
-        let (rotation, motion, source_state) = match parameter_record
-            .and_then(|source| self.records.get(source))
-        {
-            Some(source) => {
-                let (motion, state) = match source.extra.as_ref() {
-                    Some(ExAttackExtra::History32(extra)) => (extra.motion04, Some(extra.state)),
-                    Some(ExAttackExtra::Common(extra)) => (extra.motion04, Some(extra.state)),
-                    _ => (Float3::default(), None),
-                };
-                (source.rotation, motion, state)
-            }
-            None => (0.0, Float3::default(), None),
-        };
-        self.records[index].rotation = rotation;
-        let _ = source_state;
-        self.records[index].vms = (0..5).map(|_| Sprite::default()).collect();
-        for vm_index in 0..5 {
-            self.events.push(ExAttackEvent::ExecutePlayerAnmScript {
-                side: side as usize,
-                vm_index,
-                script: 14 + vm_index as i32,
-            });
-        }
-        let extra = History32Extra {
-            state: 0,
-            motion04: motion,
-            history10: [pos; 32],
-        };
-        self.records[index].extra = Some(ExAttackExtra::History32(Box::new(extra)));
-        false
-    }
-
-    fn init_type5(&mut self, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
-        self.spawn_common_effect_vm(index, context);
-        let side = self.records[index].side;
-        let opponent = self.records[index].opponent_side;
-        let record_pos = self.records[index].position;
-        let mut extra = Vector5Extra::default();
-        extra.vector10 = Float3::new(0.0, 0.028, 0.0);
-        self.records[index].header_state = 2;
-        let angle34 = context.rng.f32_signed_in_range(PI);
-        let mag34 = context.rng.f32_in_range(192.0);
-        let p = crate::core::unsorted::fmath::polar(angle34, mag34);
-        extra.control34 = Float3::new(p[0], p[1], 0.0);
-        let angle40 = context.rng.f32_signed_in_range(PI);
-        let mag40 = context.rng.f32_in_range(192.0);
-        let p = crate::core::unsorted::fmath::polar(angle40, mag40);
-        extra.control40 = Float3::new(p[0], p[1], 0.0);
-        extra.point1c = Float3::new(
-            context.transform_x(side, record_pos.x),
-            context.transform_y(side, record_pos.y),
-            0.0,
-        );
-        let opponent_pos = context.player_position(opponent);
-        extra.spawn4c = Float3::new(
-            context.rng.f32_signed_in_range(32.0) + opponent_pos.x,
-            16.0,
-            0.0,
-        );
-        extra.point28 = Float3::new(
-            context.transform_x(opponent, extra.spawn4c.x),
-            context.transform_y(opponent, extra.spawn4c.y),
-            0.0,
-        );
-        self.records[index].extra = Some(ExAttackExtra::Vector5(extra));
-        false
-    }
-
-    fn init_type10(&mut self, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
-        self.spawn_common_effect_vm(index, context);
-        let side = self.records[index].side;
-        let opponent = self.records[index].opponent_side;
-        let record_pos = self.records[index].position;
-        let mut extra = Vector5Extra::default();
-        extra.vector10 = Float3::new(
-            context.rng.f32_signed_in_range(0.001),
-            0.025,
-            0.0,
-        );
-        self.records[index].timer.set_current(40);
-        self.records[index].header_state = 2;
-        extra.point1c = Float3::new(
-            context.transform_x(side, record_pos.x),
-            context.transform_y(side, record_pos.y),
-            0.0,
-        );
-        let angle34 = context.rng.f32_signed_in_range(PI);
-        let mag34 = context.rng.f32_in_range(192.0);
-        let p = crate::core::unsorted::fmath::polar(angle34, mag34);
-        extra.control34 = Float3::new(p[0], p[1], 0.0);
-        let angle40 = context.rng.f32_signed_in_range(PI);
-        let mag40 = context.rng.f32_in_range(192.0);
-        let p = crate::core::unsorted::fmath::polar(angle40, mag40);
-        extra.control40 = Float3::new(p[0], p[1], 0.0);
-        extra.spawn4c = record_pos;
-        extra.point28 = Float3::new(
-            context.transform_x(opponent, record_pos.x),
-            context.transform_y(opponent, record_pos.y),
-            0.0,
-        );
-        self.records[index].extra = Some(ExAttackExtra::Vector5(extra));
-        false
-    }
-
-    fn init_rotating(
+    pub(crate) fn init_rotating(
         &mut self,
         index: usize,
         context: &mut ExAttackManagerContext<'_>,
@@ -996,61 +796,7 @@ impl ExAttackManager {
         false
     }
 
-    fn init_type6(&mut self, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
-        self.init_rotating(index, context, 6)
-    }
-    fn init_type7(&mut self, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
-        self.init_rotating(index, context, 7)
-    }
-    fn init_type8(&mut self, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
-        self.init_rotating(index, context, 8)
-    }
-    fn init_type9(&mut self, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
-        self.init_rotating(index, context, 9)
-    }
-    fn init_type11_12(&mut self, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
-        self.init_rotating(index, context, 11)
-    }
-
-    fn init_type14(&mut self, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
-        self.spawn_common_effect_vm(index, context);
-        let side = self.records[index].side;
-        let opponent = self.records[index].opponent_side;
-        let record_pos = self.records[index].position;
-        let mut extra = FanExtra::default();
-        let angle = context.rng.f32_in_range(0.196_349_55) + FRAC_PI_2;
-        let p = crate::core::unsorted::fmath::polar(angle, 2.0);
-        extra.motion04 = Float3::new(p[0], p[1], 0.0);
-        extra.state = 0;
-        self.records[index].header_state = 2;
-        let angle28 = context.rng.f32_signed_in_range(PI);
-        let mag28 = context.rng.f32_in_range(192.0);
-        let p = crate::core::unsorted::fmath::polar(angle28, mag28);
-        extra.point28 = Float3::new(p[0], p[1], 0.0);
-        let angle34 = context.rng.f32_signed_in_range(PI);
-        let mag34 = context.rng.f32_in_range(192.0);
-        let p = crate::core::unsorted::fmath::polar(angle34, mag34);
-        extra.point34 = Float3::new(p[0], p[1], 0.0);
-        extra.point10 = Float3::new(
-            context.transform_x(side, record_pos.x),
-            context.transform_y(side, record_pos.y),
-            0.0,
-        );
-        extra.spawn40.x = context
-            .rng
-            .f32_signed_in_range(context.game_manager.playfield_width * 0.5 - 8.0);
-        extra.spawn40.y = context.rng.f32_in_range(128.0);
-        extra.point1c = Float3::new(
-            context.transform_x(opponent, extra.spawn40.x),
-            context.transform_y(opponent, extra.spawn40.y),
-            0.0,
-        );
-        extra.value50 = 4.0;
-        self.records[index].extra = Some(ExAttackExtra::Fan(Box::new(extra)));
-        false
-    }
-
-    fn init_common_spawn(
+    pub(crate) fn init_common_spawn(
         &mut self,
         index: usize,
         context: &mut ExAttackManagerContext<'_>,
@@ -1097,144 +843,7 @@ impl ExAttackManager {
         false
     }
 
-    fn init_type15(&mut self, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
-        self.init_common_spawn(index, context, 1)
-    }
-
-    fn init_type16_23(
-        &mut self,
-        index: usize,
-        context: &mut ExAttackManagerContext<'_>,
-        variant23: bool,
-    ) -> bool {
-        self.spawn_common_effect_vm(index, context);
-        let side = self.records[index].side;
-        let opponent = self.records[index].opponent_side;
-        let record_pos = self.records[index].position;
-        let mut extra = Scalar16Extra::default();
-        if variant23 {
-            self.records[index].timer.set_current(90);
-        }
-        let angle = context.rng.f32_in_range(-PI);
-        let p = crate::core::unsorted::fmath::polar(angle, 2.0);
-        extra.motion04 = Float3::new(p[0], p[1], 0.0);
-        self.records[index].header_state = 2;
-        let a = context.rng.f32_signed_in_range(PI);
-        let m = context.rng.f32_in_range(192.0);
-        let p = crate::core::unsorted::fmath::polar(a, m);
-        extra.control2c = Float3::new(p[0], p[1], 0.0);
-        let a = context.rng.f32_signed_in_range(PI);
-        let m = context.rng.f32_in_range(192.0);
-        let p = crate::core::unsorted::fmath::polar(a, m);
-        extra.control38 = Float3::new(p[0], p[1], 0.0);
-        extra.point14 = Float3::new(
-            context.transform_x(side, record_pos.x),
-            context.transform_y(side, record_pos.y),
-            0.0,
-        );
-        if variant23 {
-            extra.spawn44 = record_pos;
-        } else {
-            extra.spawn44.x = context
-                .rng
-                .f32_signed_in_range(context.game_manager.playfield_width * 0.5 - 64.0);
-            extra.spawn44.y = context.rng.f32_in_range(128.0);
-        }
-        extra.point20 = Float3::new(
-            context.transform_x(opponent, extra.spawn44.x),
-            context.transform_y(opponent, extra.spawn44.y),
-            0.0,
-        );
-        self.records[index].extra = Some(ExAttackExtra::Scalar16(extra));
-        false
-    }
-
-    fn init_type17(&mut self, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
-        self.spawn_common_effect_vm(index, context);
-        let side = self.records[index].side;
-        let opponent = self.records[index].opponent_side;
-        let record_pos = self.records[index].position;
-        let _ = context.rng.f32_in_range(-PI);
-        let mut extra = Type17Extra::default();
-        self.records[index].header_state = 2;
-        let a = context.rng.f32_signed_in_range(PI);
-        let m = context.rng.f32_in_range(192.0);
-        let p = crate::core::unsorted::fmath::polar(a, m);
-        extra.control28 = Float3::new(p[0], p[1], 0.0);
-        let a = context.rng.f32_signed_in_range(PI);
-        let m = context.rng.f32_in_range(192.0);
-        let p = crate::core::unsorted::fmath::polar(a, m);
-        extra.control34 = Float3::new(p[0], p[1], 0.0);
-        extra.point10 = Float3::new(
-            context.transform_x(side, record_pos.x),
-            context.transform_y(side, record_pos.y),
-            0.0,
-        );
-        extra.spawn40.x = context
-            .rng
-            .f32_signed_in_range(context.game_manager.playfield_width * 0.5 - 8.0);
-        extra.spawn40.y = context.rng.f32_in_range(128.0);
-        extra.point1c = Float3::new(
-            context.transform_x(opponent, extra.spawn40.x),
-            context.transform_y(opponent, extra.spawn40.y),
-            0.0,
-        );
-        extra.scalar04 = 0.0;
-        extra.scalar0c = 0.0;
-        extra.scalar08 = context.rng.f32_in_range(2.0) + 0.5;
-        self.records[index].extra = Some(ExAttackExtra::Type17(extra));
-        false
-    }
-
-    fn init_type18_24(
-        &mut self,
-        index: usize,
-        context: &mut ExAttackManagerContext<'_>,
-        variant24: bool,
-    ) -> bool {
-        self.spawn_common_effect_vm(index, context);
-        let side = self.records[index].side;
-        let opponent = self.records[index].opponent_side;
-        let record_pos = self.records[index].position;
-        let mut extra = Type18Extra::default();
-        if variant24 {
-            self.records[index].timer.set_current(90);
-        }
-        let angle = context.rng.f32_in_range(-PI);
-        let p = crate::core::unsorted::fmath::polar(angle, 2.0);
-        extra.motion04 = Float3::new(p[0], p[1], 0.0);
-        self.records[index].header_state = 2;
-        let a = context.rng.f32_signed_in_range(PI);
-        let m = context.rng.f32_in_range(192.0);
-        let p = crate::core::unsorted::fmath::polar(a, m);
-        extra.control28 = Float3::new(p[0], p[1], 0.0);
-        let a = context.rng.f32_signed_in_range(PI);
-        let m = context.rng.f32_in_range(192.0);
-        let p = crate::core::unsorted::fmath::polar(a, m);
-        extra.control34 = Float3::new(p[0], p[1], 0.0);
-        extra.point10 = Float3::new(
-            context.transform_x(side, record_pos.x),
-            context.transform_y(side, record_pos.y),
-            0.0,
-        );
-        if variant24 {
-            extra.spawn40 = record_pos;
-        } else {
-            extra.spawn40.x = context
-                .rng
-                .f32_signed_in_range(context.game_manager.playfield_width * 0.5 - 8.0);
-            extra.spawn40.y = context.rng.f32_in_range(128.0);
-        }
-        extra.point1c = Float3::new(
-            context.transform_x(opponent, extra.spawn40.x),
-            context.transform_y(opponent, extra.spawn40.y),
-            0.0,
-        );
-        self.records[index].extra = Some(ExAttackExtra::Type18(Box::new(extra)));
-        false
-    }
-
-    fn init_ring(
+    pub(crate) fn init_ring(
         &mut self,
         index: usize,
         context: &mut ExAttackManagerContext<'_>,
@@ -1312,106 +921,11 @@ impl ExAttackManager {
         false
     }
 
-    fn init_type19(&mut self, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
-        self.init_ring(index, context, false)
-    }
-    fn init_type21(&mut self, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
-        self.init_ring(index, context, true)
-    }
-
-    fn init_type20(&mut self, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
-        self.spawn_common_effect_vm(index, context);
-        let side = self.records[index].side;
-        let opponent = self.records[index].opponent_side;
-        let record_pos = self.records[index].position;
-        let mut extra = Type20Extra::default();
-        let angle = context.rng.f32_in_range(-PI);
-        let p = crate::core::unsorted::fmath::polar(angle, 2.0);
-        extra.motion04 = Float3::new(p[0], p[1], 0.0);
-        self.records[index].header_state = 2;
-        let a = context.rng.f32_signed_in_range(PI);
-        let m = context.rng.f32_in_range(192.0);
-        let p = crate::core::unsorted::fmath::polar(a, m);
-        extra.control28 = Float3::new(p[0], p[1], 0.0);
-        let a = context.rng.f32_signed_in_range(PI);
-        let m = context.rng.f32_in_range(192.0);
-        let p = crate::core::unsorted::fmath::polar(a, m);
-        extra.control34 = Float3::new(p[0], p[1], 0.0);
-        extra.point10 = Float3::new(
-            context.transform_x(side, record_pos.x),
-            context.transform_y(side, record_pos.y),
-            0.0,
-        );
-        extra.spawn40.x = context
-            .rng
-            .f32_signed_in_range(context.game_manager.playfield_width * 0.5 - 8.0);
-        extra.spawn40.y = context.rng.f32_in_range(144.0) + 32.0;
-        extra.point1c = Float3::new(
-            context.transform_x(opponent, extra.spawn40.x),
-            context.transform_y(opponent, extra.spawn40.y),
-            0.0,
-        );
-        extra.speed4c = 1.0;
-        extra.angle50 = context.rng.f32_signed_in_range(PI);
-        extra.angle_step54 = if context.rng.u16_mod(2) != 0 {
-            0.104_719_76
-        } else {
-            -0.104_719_76
-        };
-        extra.counter58 = 0;
-        self.records[index].extra = Some(ExAttackExtra::Type20(extra));
-        false
-    }
-
-    fn init_type22(&mut self, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
-        self.spawn_common_effect_vm(index, context);
-        let side = self.records[index].side;
-        let opponent = self.records[index].opponent_side;
-        let record_pos = self.records[index].position;
-        let parameter = self.records[index].parameter_vector.unwrap_or_default();
-        let mut extra = FanExtra::default();
-        let p = crate::core::unsorted::fmath::polar(parameter.z, 2.0);
-        extra.motion04 = Float3::new(p[0], p[1], 0.0);
-        extra.state = 0;
-        self.records[index].header_state = 2;
-        let a = context.rng.f32_signed_in_range(PI);
-        let m = context.rng.f32_in_range(192.0);
-        let p = crate::core::unsorted::fmath::polar(a, m);
-        extra.point28 = Float3::new(p[0], p[1], 0.0);
-        let a = context.rng.f32_signed_in_range(PI);
-        let m = context.rng.f32_in_range(192.0);
-        let p = crate::core::unsorted::fmath::polar(a, m);
-        extra.point34 = Float3::new(p[0], p[1], 0.0);
-        extra.point10 = Float3::new(
-            context.transform_x(side, record_pos.x),
-            context.transform_y(side, record_pos.y),
-            0.0,
-        );
-        extra.spawn40 = Float3::new(parameter.x, parameter.y, 0.0);
-        extra.point1c = Float3::new(
-            context.transform_x(opponent, extra.spawn40.x),
-            context.transform_y(opponent, extra.spawn40.y),
-            0.0,
-        );
-        extra.value50 = 4.0;
-        self.records[index].extra = Some(ExAttackExtra::Fan(Box::new(extra)));
-        false
-    }
-
-    fn init_type25_26(
-        &mut self,
-        index: usize,
-        context: &mut ExAttackManagerContext<'_>,
-        variant26: bool,
-    ) -> bool {
-        self.init_common_spawn(index, context, if variant26 { 3 } else { 2 })
-    }
-
-    fn record_timer(&self, index: usize) -> i32 {
+    pub(crate) fn record_timer(&self, index: usize) -> i32 {
         self.records[index].timer.current
     }
 
-    fn interrupt_record_vms(&mut self, index: usize) {
+    pub(crate) fn interrupt_record_vms(&mut self, index: usize) {
         if let Some(record) = self.records.get_mut(index) {
             for vm in &mut record.vms {
                 vm.set_interrupt(1);
@@ -1419,7 +933,7 @@ impl ExAttackManager {
         }
     }
 
-    fn spawn_bullet_event(
+    pub(crate) fn spawn_bullet_event(
         &mut self,
         side: i32,
         descriptor: BulletSpawnDescriptor,
@@ -1439,7 +953,7 @@ impl ExAttackManager {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn make_wait_accel_descriptor(
+    pub(crate) fn make_wait_accel_descriptor(
         position: Float3,
         bullet_type: i16,
         aim_mode: u16,
@@ -1538,363 +1052,32 @@ impl ExAttackManager {
     fn update_record(&mut self, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
         let type_id = self.records[index].type_id;
         match type_id {
-            0 | 1 => self.update_type01(index, context),
-            2 => self.update_type2(index, context),
-            3 => self.update_type3(index, context),
-            4 => self.update_type4(index, context),
-            5 | 10 => self.update_type5(index, context),
-            6 => self.update_type6(index, context),
-            7 => self.update_type7(index, context),
-            8 | 9 => self.update_type8_9(index, context),
-            11 => self.update_type11(index, context),
-            12 => self.update_type12(index, context),
-            13 => self.update_type13(index, context),
-            14 | 22 => self.update_type14(index, context),
-            15 => self.update_type15(index, context),
-            16 | 23 => self.update_type16_23(index, context),
-            17 => self.update_type17(index, context),
-            18 | 24 => self.update_type18_24(index, context),
-            19 => self.update_type19(index, context),
-            20 => self.update_type20(index, context),
-            21 => self.update_type21(index, context),
-            25 => self.update_type25_26(index, context, false),
-            26 => self.update_type25_26(index, context, true),
+            0 | 1 => crate::core::pl00::update_ex_attack_types0_and_1(self, index, context),
+            2 => crate::core::pl01::update_ex_attack_type2(self, index, context),
+            3 => crate::core::pl02::update_ex_attack_type3(self, index, context),
+            4 => crate::core::pl02::update_ex_attack_type4(self, index, context),
+            5 | 10 => crate::core::pl05::update_ex_attack_types5_and_10(self, index, context),
+            6 => crate::core::pl07::update_ex_attack_type6(self, index, context),
+            7 => crate::core::pl07::update_ex_attack_type7(self, index, context),
+            8 | 9 => crate::core::pl07::update_ex_attack_types8_and_9(self, index, context),
+            11 => crate::core::pl07::update_ex_attack_type11(self, index, context),
+            12 => crate::core::pl07::update_ex_attack_type12(self, index, context),
+            13 => crate::core::pl03::update_ex_attack_type13(self, index, context),
+            14 | 22 => crate::core::pl04::update_ex_attack_types14_and_22(self, index, context),
+            15 => crate::core::pl06::update_ex_attack_type15(self, index, context),
+            16 | 23 => crate::core::pl08::update_ex_attack_types16_and_23(self, index, context),
+            17 => crate::core::pl09::update_ex_attack_type17(self, index, context),
+            18 | 24 => crate::core::pl10::update_ex_attack_types18_and_24(self, index, context),
+            19 => crate::core::pl11::update_ex_attack_type19(self, index, context),
+            20 => crate::core::pl12::update_ex_attack_type20(self, index, context),
+            21 => crate::core::pl12::update_ex_attack_type21(self, index, context),
+            25 => crate::core::pl14::update_ex_attack_type25(self, index, context),
+            26 => crate::core::pl15::update_ex_attack_type26(self, index, context),
             _ => false,
         }
     }
 
-    fn update_type01(&mut self, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
-        let collision_size = Float3::new(24.0, 24.0, 0.0);
-        let timer = self.record_timer(index);
-        let opponent = self.records[index].opponent_side;
-        let side = self.records[index].side;
-        let Some(ExAttackExtra::Common(mut extra)) = self.records[index].extra.take() else {
-            return false;
-        };
-        let mut finish = false;
-        match extra.state {
-            2 => {
-                if timer > 20 {
-                    finish = true;
-                }
-            }
-            1 => {
-                if timer > 20 {
-                    let position = self.records[index].position;
-                    if context.check_hit_areas(opponent, position, collision_size) == 2 {
-                        extra.state = 2;
-                        self.records[index].timer.set_current(0);
-                        self.interrupt_record_vms(index);
-                    } else {
-                        self.records[index].position += extra.motion04;
-                        if (extra.motion04.x < 0.0 && self.records[index].position.x < -144.0)
-                            || (extra.motion04.x > 0.0 && self.records[index].position.x > 144.0)
-                        {
-                            extra.motion04.x = -extra.motion04.x;
-                        }
-                        extra.motion04.y += 0.04;
-                        if extra.motion04.y > 3.0 {
-                            extra.motion04.y = 3.0;
-                        }
-                        let p = self.records[index].position;
-                        context.player(opponent).append_circle_record(p, 18.0, 0);
-                        if p.y >= 480.0 {
-                            finish = true;
-                        }
-                    }
-                }
-            }
-            _ => {
-                let mut pos = self.records[index].position;
-                interpolate_2d(
-                    &mut pos.x,
-                    &mut pos.y,
-                    extra.point1c.x,
-                    extra.point1c.y,
-                    extra.point10.x,
-                    extra.point10.y,
-                    extra.point34.x,
-                    extra.point34.y,
-                    extra.point28.x,
-                    extra.point28.y,
-                    timer as f32,
-                    90.0,
-                );
-                self.records[index].position = pos;
-                if timer > 90 {
-                    self.events.push(ExAttackEvent::ExecutePlayerAnmScript {
-                        side: side as usize,
-                        vm_index: 0,
-                        script: 9,
-                    });
-                    extra.state += 1;
-                    self.records[index].position = extra.spawn40;
-                    self.records[index].header_state = opponent;
-                    self.records[index].timer.set_current(0);
-                }
-            }
-        }
-        self.records[index].extra = Some(ExAttackExtra::Common(extra));
-        finish
-    }
-
-    fn update_type2(&mut self, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
-        let timer = self.record_timer(index);
-        let opponent = self.records[index].opponent_side;
-        let Some(ExAttackExtra::Common(extra)) = self.records[index].extra.take() else {
-            return false;
-        };
-        let mut finish = false;
-        if extra.state == 0 {
-            let mut pos = self.records[index].position;
-            interpolate_2d(
-                &mut pos.x,
-                &mut pos.y,
-                extra.point1c.x,
-                extra.point1c.y,
-                extra.point10.x,
-                extra.point10.y,
-                extra.point34.x,
-                extra.point34.y,
-                extra.point28.x,
-                extra.point28.y,
-                timer as f32,
-                90.0,
-            );
-            self.records[index].position = pos;
-            if timer > 90 {
-                let spawn = extra.spawn40;
-                let mut variables = [0i32; 30];
-                variables[8] = 0xBFC9_0FDBu32 as i32;
-                self.events.push(ExAttackEvent::SpawnEnemyUsingOpposingEcl {
-                    side: opponent as usize,
-                    subroutine: 8,
-                    position: spawn,
-                    life: 20,
-                    defeat_token_type: -2,
-                    score: 1000,
-                    initial_variables: variables,
-                });
-                finish = true;
-            }
-        }
-        self.records[index].extra = Some(ExAttackExtra::Common(extra));
-        let _ = context;
-        finish
-    }
-
-    fn update_type3(&mut self, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
-        let timer = self.record_timer(index);
-        let opponent = self.records[index].opponent_side;
-        let pos = self.records[index].position;
-        let Some(ExAttackExtra::History32(mut extra)) = self.records[index].extra.take() else {
-            return false;
-        };
-        let mut finish = false;
-        match extra.state {
-            0 => {
-                for i in (1..32).rev() {
-                    extra.history10[i] = extra.history10[i - 1];
-                }
-                extra.history10[0] = pos;
-                if let Some(record) = self.records.get_mut(index) {
-                    for vm_index in 1..5 {
-                        if let Some(vm) = record.vms.get_mut(vm_index) {
-                            vm.pos2 = extra.history10[vm_index * 6] - pos;
-                        }
-                    }
-                }
-                let history12 = extra.history10[12];
-                let history24 = extra.history10[24];
-                let history31 = extra.history10[31];
-                let origin = context
-                    .render_origins
-                    .get(opponent as usize)
-                    .copied()
-                    .unwrap_or_default();
-                let size = Float3::new(12.0, 12.0, 0.0);
-                let pos0 = Float3::new(
-                    context.game_manager.inverse_transform_popup_x(origin.x, pos.x),
-                    context.game_manager.inverse_transform_popup_y(origin.y, pos.y),
-                    0.0,
-                );
-                let pos1 = Float3::new(
-                    context.game_manager.inverse_transform_popup_x(origin.x, history12.x),
-                    context.game_manager.inverse_transform_popup_y(origin.y, history12.y),
-                    0.0,
-                );
-                let pos2 = Float3::new(
-                    context.game_manager.inverse_transform_popup_x(origin.x, history24.x),
-                    context.game_manager.inverse_transform_popup_y(origin.y, history24.y),
-                    0.0,
-                );
-                let hit = context.check_hit_areas(opponent, pos0, size) == 2
-                    || context.check_hit_areas(opponent, pos1, size) == 2
-                    || context.check_hit_areas(opponent, pos2, size) == 2;
-                if hit {
-                    self.records[index].timer.set_current(0);
-                    extra.state = 1;
-                    self.interrupt_record_vms(index);
-                } else if timer >= 30 {
-                    self.records[index].position += extra.motion04;
-                    if history31.x < -32.0
-                        || history31.x > 672.0
-                        || history31.y < -32.0
-                        || history31.y > 512.0
-                    {
-                        finish = true;
-                    }
-                }
-            }
-            1 if timer >= 15 => finish = true,
-            1 => {}
-            _ => {}
-        }
-        self.records[index].extra = Some(ExAttackExtra::History32(extra));
-        finish
-    }
-
-    fn update_type4(&mut self, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
-        let timer = self.record_timer(index);
-        let opponent = self.records[index].opponent_side;
-        let position = self.records[index].position;
-        let parameter_record = self.records[index].parameter_record;
-        let (source_state, source_tail) = match parameter_record
-            .and_then(|source| self.records.get(source))
-        {
-            Some(source) => match source.extra.as_ref() {
-                Some(ExAttackExtra::History32(source_extra)) => {
-                    (Some(source_extra.state), Some(source_extra.history10[24]))
-                }
-                _ => (None, None),
-            },
-            None => (None, None),
-        };
-        let Some(ExAttackExtra::History32(mut extra)) = self.records[index].extra.take() else {
-            return false;
-        };
-        let mut finish = false;
-        match extra.state {
-            1 if timer >= 15 => finish = true,
-            1 => {}
-            0 => {
-                for i in (1..32).rev() {
-                    extra.history10[i] = extra.history10[i - 1];
-                }
-                extra.history10[0] = position;
-                if let Some(record) = self.records.get_mut(index) {
-                    for vm_index in 1..5 {
-                        if let Some(vm) = record.vms.get_mut(vm_index) {
-                            vm.pos2 = extra.history10[vm_index * 6] - position;
-                        }
-                    }
-                }
-                let source_invalid = source_state.is_none() || source_state != Some(0);
-                if source_invalid {
-                    self.records[index].timer.set_current(0);
-                    extra.state = 1;
-                    self.interrupt_record_vms(index);
-                } else if timer >= 30 {
-                    let history6 = extra.history10[6];
-                    let history12 = extra.history10[12];
-                    let history18 = extra.history10[18];
-                    let history24 = extra.history10[24];
-                    self.records[index].position += extra.motion04;
-                    let player = context.player(opponent);
-                    player.append_circle_record(position, 12.0, 0);
-                    player.append_circle_record(history6, 12.0, 0);
-                    player.append_circle_record(history12, 12.0, 0);
-                    player.append_circle_record(history18, 12.0, 0);
-                    player.append_circle_record(history24, 12.0, 0);
-                    if let Some(tail) = source_tail
-                        && (tail.x < -32.0
-                            || tail.x > 672.0
-                            || tail.y < -32.0
-                            || tail.y > 512.0)
-                    {
-                        finish = true;
-                    }
-                }
-            }
-            _ => {}
-        }
-        self.records[index].extra = Some(ExAttackExtra::History32(extra));
-        finish
-    }
-
-    fn update_type5(&mut self, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
-        let timer = self.record_timer(index);
-        let side = self.records[index].side;
-        let opponent = self.records[index].opponent_side;
-        let collision_size = Float3::new(6.0, 32.0, 0.0);
-        let Some(ExAttackExtra::Vector5(mut extra)) = self.records[index].extra.take() else {
-            return false;
-        };
-        let mut finish = false;
-        match extra.state {
-            2 => {
-                if timer > 12 {
-                    finish = true;
-                }
-            }
-            1 => {
-                if timer > 12 {
-                    let position = self.records[index].position;
-                    if context.check_hit_areas(opponent, position, collision_size) == 2 {
-                        extra.state = 2;
-                        self.records[index].timer.set_current(0);
-                        self.interrupt_record_vms(index);
-                    } else {
-                        let new_pos = self.records[index].position + extra.vector04;
-                        self.records[index].position = new_pos;
-                        extra.vector04 += extra.vector10;
-                        if extra.vector04.y > 4.5 {
-                            extra.vector04.y = 4.5;
-                        }
-                        context
-                            .player(opponent)
-                            .append_box_record(new_pos, collision_size, 0);
-                        if new_pos.y >= 480.0 {
-                            finish = true;
-                        }
-                    }
-                }
-            }
-            _ => {
-                let mut pos = self.records[index].position;
-                interpolate_2d(
-                    &mut pos.x,
-                    &mut pos.y,
-                    extra.point28.x,
-                    extra.point28.y,
-                    extra.point1c.x,
-                    extra.point1c.y,
-                    extra.control40.x,
-                    extra.control40.y,
-                    extra.control34.x,
-                    extra.control34.y,
-                    timer as f32,
-                    40.0,
-                );
-                self.records[index].position = pos;
-                if timer > 40 {
-                    self.events.push(ExAttackEvent::ExecutePlayerAnmScript {
-                        side: side as usize,
-                        vm_index: 0,
-                        script: 9,
-                    });
-                    extra.state += 1;
-                    self.records[index].position = extra.spawn4c;
-                    self.records[index].header_state = opponent;
-                    self.records[index].timer.set_current(0);
-                }
-            }
-        }
-        self.records[index].extra = Some(ExAttackExtra::Vector5(extra));
-        finish
-    }
-
-    fn update_rotating_common(
+    pub(crate) fn update_rotating_common(
         &mut self,
         index: usize,
         context: &mut ExAttackManagerContext<'_>,
@@ -2061,937 +1244,6 @@ impl ExAttackManager {
         finish
     }
 
-    fn update_type6(&mut self, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
-        self.update_rotating_common(index, context, 0)
-    }
-    fn update_type7(&mut self, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
-        self.update_rotating_common(index, context, 1)
-    }
-    fn update_type8_9(&mut self, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
-        self.update_rotating_common(index, context, 4)
-    }
-    fn update_type11(&mut self, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
-        self.update_rotating_common(index, context, 2)
-    }
-    fn update_type12(&mut self, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
-        self.update_rotating_common(index, context, 3)
-    }
-
-    fn update_type13(&mut self, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
-        let timer = self.record_timer(index);
-        let side = self.records[index].side;
-        let opponent = self.records[index].opponent_side;
-        let collision_size = Float3::new(24.0, 24.0, 0.0);
-        let ticked2 = self.records[index].timer.has_ticked_every(2);
-        let Some(ExAttackExtra::Common(mut extra)) = self.records[index].extra.take() else {
-            return false;
-        };
-        let mut finish = false;
-        match extra.state {
-            2 => {
-                if timer > 20 {
-                    finish = true;
-                }
-            }
-            1 => {
-                if ticked2 {
-                    let position = self.records[index].position;
-                    self.events.push(ExAttackEvent::SpawnEffect {
-                        side: opponent as usize,
-                        id: EFFECT_SPECIAL_ATTACK_TRAIL,
-                        position,
-                        count: 1,
-                        color: u32::MAX,
-                    });
-                }
-                if timer > 20 {
-                    let position = self.records[index].position;
-                    if context.check_hit_areas(opponent, position, collision_size) == 2 {
-                        extra.state = 2;
-                        self.records[index].timer.set_current(0);
-                        self.interrupt_record_vms(index);
-                    } else {
-                        context.player(opponent).append_circle_record(position, 14.0, 0);
-                    }
-                    if timer > 300 {
-                        extra.state = 2;
-                        self.records[index].timer.set_current(0);
-                        self.interrupt_record_vms(index);
-                    }
-                }
-            }
-            _ => {
-                let mut pos = self.records[index].position;
-                interpolate_2d(
-                    &mut pos.x,
-                    &mut pos.y,
-                    extra.point1c.x,
-                    extra.point1c.y,
-                    extra.point10.x,
-                    extra.point10.y,
-                    extra.point34.x,
-                    extra.point34.y,
-                    extra.point28.x,
-                    extra.point28.y,
-                    timer as f32,
-                    180.0,
-                );
-                self.records[index].position = pos;
-                if timer > 180 {
-                    self.events.push(ExAttackEvent::ExecutePlayerAnmScript {
-                        side: side as usize,
-                        vm_index: 0,
-                        script: 9,
-                    });
-                    extra.state += 1;
-                    self.records[index].position = extra.spawn40;
-                    self.records[index].header_state = opponent;
-                    self.records[index].timer.set_current(0);
-                }
-            }
-        }
-        self.records[index].extra = Some(ExAttackExtra::Common(extra));
-        finish
-    }
-
-    fn update_type14(&mut self, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
-        let timer = self.record_timer(index);
-        let side = self.records[index].side;
-        let opponent = self.records[index].opponent_side;
-        let collision_size = Float3::new(24.0, 24.0, 0.0);
-        let Some(ExAttackExtra::Fan(mut extra)) = self.records[index].extra.take() else {
-            return false;
-        };
-        let mut finish = false;
-        match extra.state {
-            0 => {
-                let mut pos = self.records[index].position;
-                interpolate_2d(
-                    &mut pos.x,
-                    &mut pos.y,
-                    extra.point1c.x,
-                    extra.point1c.y,
-                    extra.point10.x,
-                    extra.point10.y,
-                    extra.point34.x,
-                    extra.point34.y,
-                    extra.point28.x,
-                    extra.point28.y,
-                    timer as f32,
-                    90.0,
-                );
-                self.records[index].position = pos;
-                if timer > 90 {
-                    self.events.push(ExAttackEvent::ExecutePlayerAnmScript {
-                        side: side as usize,
-                        vm_index: 0,
-                        script: 9,
-                    });
-                    extra.state += 1;
-                    self.records[index].position = extra.spawn40;
-                    self.records[index].header_state = opponent;
-                    self.records[index].timer.set_current(0);
-                }
-            }
-            1 => {
-                let position = self.records[index].position;
-                let opponent_pos = context.players[opponent as usize].position;
-                let delta = opponent_pos - position;
-                self.records[index].position += extra.motion04;
-                let new_pos = self.records[index].position;
-                if context.check_hit_areas(opponent, new_pos, collision_size) == 2
-                    || new_pos.y > 480.0
-                {
-                    finish = true;
-                } else if delta.x * delta.x + delta.y * delta.y < 9216.0 {
-                    self.events.push(ExAttackEvent::PlaySound {
-                        id: SOUND_LASER_0,
-                        pan: if opponent != 0 { 500 } else { -500 },
-                    });
-                    if let Some(vm) = self.records[index].vms.first_mut() {
-                        vm.flags &= !1;
-                        vm.ip = None;
-                        vm.color1 = [255; 4];
-                    }
-                    extra.state += 1;
-                    self.records[index].timer.set_current(0);
-                }
-            }
-            2 => {
-                let t = timer as f32;
-                let remaining = 1.0 - t * 0.020_833_334;
-                extra.value50 = (1.0 - remaining * remaining) * 64.0;
-                let value50 = extra.value50;
-                let position = self.records[index].position;
-                if timer > 1 {
-                    if context.check_hit_areas(opponent, position, collision_size) == 2 {
-                        extra.state += 1;
-                        self.records[index].timer.set_current(0);
-                    } else {
-                        context
-                            .player(opponent)
-                            .append_circle_record(position, value50 * 0.8, 0);
-                    }
-                    if timer >= 30 {
-                        extra.state += 1;
-                        self.records[index].timer.set_current(0);
-                    }
-                }
-            }
-            3 => {
-                let timer_f = timer as f32;
-                let mut angle = -PI;
-                for group in 0..4usize {
-                    for sample in 0..32usize {
-                        if angle >= PI {
-                            angle -= TWO_PI;
-                        }
-                        extra.fan_groups2e8[group][0].pos.z = 0.0;
-                        extra.random_d38[group][sample] =
-                            context.rng.f32_signed_in_range(timer_f);
-                        angle += 0.202_683_4;
-                    }
-                    angle += 0.050_670_85;
-                }
-                if timer >= 30 {
-                    finish = true;
-                }
-            }
-            _ => {}
-        }
-        self.records[index].extra = Some(ExAttackExtra::Fan(extra));
-        finish
-    }
-
-    fn update_type15(&mut self, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
-        let timer = self.record_timer(index);
-        let side = self.records[index].side;
-        let opponent = self.records[index].opponent_side;
-        let Some(ExAttackExtra::Common(mut extra)) = self.records[index].extra.take() else {
-            return false;
-        };
-        let mut finish = false;
-        match extra.state {
-            2 => {
-                if timer > 20 {
-                    finish = true;
-                }
-            }
-            1 => {
-                if timer > 20 {
-                    let mut descriptor = BulletSpawnDescriptor {
-                        position: self.records[index].position,
-                        bullet_type: 19,
-                        aim_mode: 5,
-                        count1: 8,
-                        count2: 1,
-                        color: 0,
-                        angle: context.rng.f32_signed_in_range(PI),
-                        speed1: 0.2,
-                        transform_flags: 0x10,
-                        ..BulletSpawnDescriptor::default()
-                    };
-                    descriptor.transforms[0] = BulletTransformRecord {
-                        kind: 1,
-                        int0: 0,
-                        int1: 0,
-                        float0: 120.0,
-                        float1: 0.016_666_668,
-                        allow_while_active: -999,
-                    };
-                    self.spawn_bullet_event(opponent, descriptor.clone(), true);
-                    descriptor.aim_mode = 3;
-                    descriptor.color = 4;
-                    descriptor.transforms[0] = BulletTransformRecord {
-                        kind: 1,
-                        int0: 0,
-                        int1: 0,
-                        float0: 100.0,
-                        float1: 0.016,
-                        allow_while_active: -999,
-                    };
-                    self.spawn_bullet_event(opponent, descriptor, true);
-                    finish = true;
-                }
-            }
-            _ => {
-                let mut pos = self.records[index].position;
-                interpolate_2d(
-                    &mut pos.x,
-                    &mut pos.y,
-                    extra.point1c.x,
-                    extra.point1c.y,
-                    extra.point10.x,
-                    extra.point10.y,
-                    extra.point34.x,
-                    extra.point34.y,
-                    extra.point28.x,
-                    extra.point28.y,
-                    timer as f32,
-                    90.0,
-                );
-                self.records[index].position = pos;
-                if timer > 90 {
-                    self.events.push(ExAttackEvent::ExecutePlayerAnmScript {
-                        side: side as usize,
-                        vm_index: 0,
-                        script: 8,
-                    });
-                    extra.state += 1;
-                    self.records[index].position = extra.spawn40;
-                    self.records[index].header_state = opponent;
-                    self.records[index].timer.set_current(0);
-                }
-            }
-        }
-        self.records[index].extra = Some(ExAttackExtra::Common(extra));
-        finish
-    }
-
-    fn update_type16_23(
-        &mut self,
-        index: usize,
-        context: &mut ExAttackManagerContext<'_>,
-    ) -> bool {
-        let timer = self.record_timer(index);
-        let side = self.records[index].side;
-        let opponent = self.records[index].opponent_side;
-        let collision_size = Float3::new(24.0, 24.0, 0.0);
-        let Some(ExAttackExtra::Scalar16(mut extra)) = self.records[index].extra.take() else {
-            return false;
-        };
-        let mut finish = false;
-        match extra.state {
-            2 => {
-                if timer > 20 {
-                    finish = true;
-                }
-            }
-            1 => {
-                if timer > 20 {
-                    let pos = self.records[index].position;
-                    if context.check_hit_areas(opponent, pos, collision_size) == 2 {
-                        extra.state = 2;
-                        self.records[index].timer.set_current(0);
-                        self.interrupt_record_vms(index);
-                    } else {
-                        self.records[index].position += extra.motion04;
-                        extra.motion04.x += extra.scalar10;
-                        if self.records[index].position.x < -144.0
-                            || self.records[index].position.x > 144.0
-                        {
-                            extra.motion04.x *= -1.0;
-                        }
-                        if self.records[index].position.y >= 464.0 {
-                            finish = true;
-                        } else {
-                            let pos = self.records[index].position;
-                            context.player(opponent).append_circle_record(pos, 13.0, 0);
-                        }
-                    }
-                }
-            }
-            _ => {
-                let mut pos = self.records[index].position;
-                interpolate_2d(
-                    &mut pos.x,
-                    &mut pos.y,
-                    extra.point20.x,
-                    extra.point20.y,
-                    extra.point14.x,
-                    extra.point14.y,
-                    extra.control38.x,
-                    extra.control38.y,
-                    extra.control2c.x,
-                    extra.control2c.y,
-                    timer as f32,
-                    90.0,
-                );
-                self.records[index].position = pos;
-                if timer > 90 {
-                    extra.state += 1;
-                    self.records[index].position = extra.spawn44;
-                    self.records[index].header_state = opponent;
-                    self.records[index].timer.set_current(0);
-                    if self.records[index].position.x < 0.0 {
-                        self.events.push(ExAttackEvent::ExecutePlayerAnmScript {
-                            side: side as usize,
-                            vm_index: 0,
-                            script: 11,
-                        });
-                        extra.scalar10 = -0.03;
-                    } else {
-                        self.events.push(ExAttackEvent::ExecutePlayerAnmScript {
-                            side: side as usize,
-                            vm_index: 0,
-                            script: 12,
-                        });
-                        extra.scalar10 = 0.03;
-                    }
-                    extra.motion04.y = 2.0;
-                    extra.motion04.x = 0.0;
-                }
-            }
-        }
-        self.records[index].extra = Some(ExAttackExtra::Scalar16(extra));
-        finish
-    }
-
-    fn update_type17(&mut self, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
-        let timer = self.record_timer(index);
-        let side = self.records[index].side;
-        let opponent = self.records[index].opponent_side;
-        let collision_size = Float3::new(24.0, 24.0, 0.0);
-        let Some(ExAttackExtra::Type17(mut extra)) = self.records[index].extra.take() else {
-            return false;
-        };
-        let mut finish = false;
-        match extra.state {
-            2 => {
-                if timer > 20 {
-                    finish = true;
-                }
-            }
-            1 => {
-                if timer > 20 {
-                    let pos = self.records[index].position;
-                    if context.check_hit_areas(opponent, pos, collision_size) == 2 {
-                        extra.state = 2;
-                        self.records[index].timer.set_current(0);
-                        self.interrupt_record_vms(index);
-                    } else {
-                        let motion = Float3::new(extra.scalar04, extra.scalar08, extra.scalar0c);
-                        self.records[index].position += motion;
-                        let pos = self.records[index].position;
-                        let radius = if extra.variant4c < 2 { 28.0 } else { 18.0 };
-                        context.player(opponent).append_circle_record(pos, radius, 0);
-                        if pos.y >= 512.0 {
-                            finish = true;
-                        }
-                    }
-                }
-            }
-            _ => {
-                let mut pos = self.records[index].position;
-                interpolate_2d(
-                    &mut pos.x,
-                    &mut pos.y,
-                    extra.point1c.x,
-                    extra.point1c.y,
-                    extra.point10.x,
-                    extra.point10.y,
-                    extra.control34.x,
-                    extra.control34.y,
-                    extra.control28.x,
-                    extra.control28.y,
-                    timer as f32,
-                    90.0,
-                );
-                self.records[index].position = pos;
-                if timer > 90 {
-                    extra.variant4c = context.rng.u16_mod(4) as i16;
-                    self.events.push(ExAttackEvent::ExecutePlayerAnmScript {
-                        side: side as usize,
-                        vm_index: 0,
-                        script: i32::from(extra.variant4c) + 9,
-                    });
-                    extra.state += 1;
-                    self.records[index].position = extra.spawn40;
-                    self.records[index].header_state = opponent;
-                    self.records[index].timer.set_current(0);
-                }
-            }
-        }
-        self.records[index].extra = Some(ExAttackExtra::Type17(extra));
-        finish
-    }
-
-    fn update_type18_24(&mut self, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
-        let timer = self.record_timer(index);
-        let side = self.records[index].side;
-        let opponent = self.records[index].opponent_side;
-        let collision_size = Float3::new(24.0, 24.0, 0.0);
-        let Some(ExAttackExtra::Type18(mut extra)) = self.records[index].extra.take() else {
-            return false;
-        };
-        let mut finish = false;
-        match extra.state {
-            0 => {
-                let mut pos = self.records[index].position;
-                interpolate_2d(
-                    &mut pos.x,
-                    &mut pos.y,
-                    extra.point1c.x,
-                    extra.point1c.y,
-                    extra.point10.x,
-                    extra.point10.y,
-                    extra.control34.x,
-                    extra.control34.y,
-                    extra.control28.x,
-                    extra.control28.y,
-                    timer as f32,
-                    90.0,
-                );
-                self.records[index].position = pos;
-                if timer > 90 {
-                    for (vm_index, script) in [9, 10, 10, 10].into_iter().enumerate() {
-                        self.events.push(ExAttackEvent::ExecutePlayerAnmScript {
-                            side: side as usize,
-                            vm_index,
-                            script,
-                        });
-                    }
-                    extra.state += 1;
-                    self.records[index].position = extra.spawn40;
-                    self.records[index].header_state = opponent;
-                    self.records[index].timer.set_current(0);
-                    let pos = self.records[index].position;
-                    extra.angle4c = context.players[opponent as usize].angle_to_player(pos);
-                    extra.speed50 = 0.2;
-                    extra.reflected54 = 0;
-                    extra.trail_positions58 = [pos; 16];
-                    let rotation = self.records[index].rotation;
-                    extra.trail_angles118 = [rotation; 16];
-                }
-            }
-            2 => {
-                if timer > 20 {
-                    finish = true;
-                }
-            }
-            1 => {
-                for i in (1..16).rev() {
-                    extra.trail_positions58[i] = extra.trail_positions58[i - 1];
-                    extra.trail_angles118[i] = extra.trail_angles118[i - 1];
-                }
-                let pos = self.records[index].position;
-                extra.trail_positions58[0] = pos;
-                extra.trail_angles118[0] = extra.angle4c;
-                {
-                    let record = &mut self.records[index];
-                    if let Some(vm) = record.vms.get_mut(0) {
-                        vm.rotation.z = extra.angle4c;
-                        vm.flags |= 4;
-                    }
-                    let offsets = [
-                        extra.trail_positions58[1] - pos,
-                        extra.trail_positions58[3] - pos,
-                        extra.trail_positions58[5] - pos,
-                    ];
-                    let angles = [
-                        extra.trail_angles118[1],
-                        extra.trail_angles118[3],
-                        extra.trail_angles118[5],
-                    ];
-                    for vm_index in 1..4 {
-                        if let Some(vm) = record.vms.get_mut(vm_index) {
-                            vm.pos2 = offsets[vm_index - 1];
-                            vm.rotation.z = angles[vm_index - 1];
-                            vm.flags |= 4;
-                        }
-                    }
-                }
-                if timer > 20 {
-                    let p = crate::core::unsorted::fmath::polar(extra.angle4c, extra.speed50);
-                    extra.motion04 = Float3::new(p[0], p[1], 0.0);
-                    extra.speed50 += 0.1;
-                    if context.check_hit_areas(opponent, pos, collision_size) == 2 {
-                        extra.state = 2;
-                        self.records[index].timer.set_current(0);
-                        self.interrupt_record_vms(index);
-                        self.records[index].extra = Some(ExAttackExtra::Type18(extra));
-                        return false;
-                    }
-                    self.records[index].position += extra.motion04;
-                    let new_pos = self.records[index].position;
-                    if extra.reflected54 == 0
-                        && (new_pos.x < -144.0 || new_pos.x > 144.0)
-                    {
-                        extra.motion04.x = -extra.motion04.x;
-                        extra.angle4c = wrap_add(PI - extra.angle4c, 0.0);
-                        extra.reflected54 = 1;
-                    }
-                    let p = crate::core::unsorted::fmath::polar(extra.angle4c, extra.speed50);
-                    let collision_point = Float3::new(p[0], p[1], 0.0) + new_pos;
-                    context
-                        .player(opponent)
-                        .append_circle_record(collision_point, 12.0, 0);
-                    if new_pos.y >= 480.0 {
-                        finish = true;
-                    }
-                }
-            }
-            _ => {}
-        }
-        self.records[index].extra = Some(ExAttackExtra::Type18(extra));
-        finish
-    }
-
-    fn update_type19(&mut self, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
-        let timer = self.record_timer(index);
-        let side = self.records[index].side;
-        let opponent = self.records[index].opponent_side;
-        let Some(ExAttackExtra::Ring(mut extra)) = self.records[index].extra.take() else {
-            return false;
-        };
-        let mut finish = false;
-        match extra.state {
-            0 => {
-                let mut pos = self.records[index].position;
-                interpolate_2d(
-                    &mut pos.x,
-                    &mut pos.y,
-                    extra.point1c.x,
-                    extra.point1c.y,
-                    extra.point10.x,
-                    extra.point10.y,
-                    extra.control34.x,
-                    extra.control34.y,
-                    extra.control28.x,
-                    extra.control28.y,
-                    timer as f32,
-                    90.0,
-                );
-                self.records[index].position = pos;
-                if timer > 90 {
-                    extra.state += 1;
-                    self.records[index].position = extra.spawn40;
-                    self.records[index].header_state = opponent;
-                    self.records[index].timer.set_current(0);
-                    self.events.push(ExAttackEvent::ExecutePlayerAnmScript {
-                        side: side as usize,
-                        vm_index: 0,
-                        script: 9,
-                    });
-                    if let Some(vm) = self.records[index].vms.first_mut() {
-                        vm.flags &= !2;
-                    }
-                }
-            }
-            1 => {
-                extra.vertices4c[0].u += extra.drift67c;
-                if extra.vertices4c[0].u < 0.0 {
-                    for vertex in &mut extra.vertices4c {
-                        vertex.u += 1.0;
-                    }
-                }
-                extra.vertices4c[0].v += extra.drift67c;
-                if extra.vertices4c[0].v < 0.0 {
-                    for vertex in &mut extra.vertices4c {
-                        vertex.v += 1.0;
-                    }
-                }
-                let mut angle = -PI;
-                for sample in 0..32usize {
-                    extra.vertices4c[sample + 1].u += extra.drift67c;
-                    if extra.vertices4c[sample + 1].u < 0.0 {
-                        for vertex in &mut extra.vertices4c {
-                            vertex.u += 1.0;
-                        }
-                    }
-                    extra.vertices4c[sample + 1].v += extra.drift67c;
-                    if extra.vertices4c[sample + 1].v < 0.0 {
-                        for vertex in &mut extra.vertices4c {
-                            vertex.v += 1.0;
-                        }
-                    }
-                    extra.magnitudes578[sample] += extra.angular_steps5fc[sample];
-                    let p = crate::core::unsorted::fmath::polar(angle, extra.magnitudes578[sample]);
-                    extra.history3e8[sample + 1] = Float3::new(
-                        p[0] + extra.spawn40.x,
-                        p[1] + extra.spawn40.y,
-                        extra.spawn40.z,
-                    );
-                    angle += 0.202_683_4;
-                }
-                if timer < 300 && timer > 20 {
-                    let opponent_pos = context.players[opponent as usize].position;
-                    let delta = opponent_pos - self.records[index].position;
-                    if delta.x * delta.x + delta.y * delta.y <= 4096.0 {
-                        let player = context.player(opponent);
-                        player.movement.speed_multiplier2 *= 0.4;
-                        player.movement.speed_multiplier3 *= 0.4;
-                    }
-                }
-                let flags = self.records[index]
-                    .vms
-                    .first()
-                    .map_or(0u32, |vm| vm.flags & 0xFF);
-                if flags & 1 == 0 {
-                    finish = true;
-                }
-            }
-            2 if timer > 20 => finish = true,
-            2 => {}
-            _ => {}
-        }
-        self.records[index].extra = Some(ExAttackExtra::Ring(extra));
-        finish
-    }
-
-    fn update_type20(&mut self, index: usize, _context: &mut ExAttackManagerContext<'_>) -> bool {
-        let timer = self.record_timer(index);
-        let opponent = self.records[index].opponent_side;
-        let Some(ExAttackExtra::Type20(mut extra)) = self.records[index].extra.take() else {
-            return false;
-        };
-        let mut finish = false;
-        match extra.state {
-            2 => {
-                if timer > 20 {
-                    finish = true;
-                }
-            }
-            1 => {
-                if timer >= 30 {
-                    finish = true;
-                } else if self.records[index].timer.has_ticked_every(2) {
-                    let descriptor = BulletSpawnDescriptor {
-                        position: self.records[index].position,
-                        color: (extra.counter58 % 3) as i16,
-                        angle: extra.angle50,
-                        speed1: extra.speed4c,
-                        bullet_type: 21,
-                        aim_mode: 5,
-                        count1: 8,
-                        count2: 1,
-                        transform_flags: 0,
-                        ..BulletSpawnDescriptor::default()
-                    };
-                    self.spawn_bullet_event(opponent, descriptor, false);
-                    extra.angle50 += extra.angle_step54;
-                    extra.counter58 = extra.counter58.wrapping_add(1);
-                    extra.speed4c += 0.2;
-                }
-            }
-            _ => {
-                let mut pos = self.records[index].position;
-                interpolate_2d(
-                    &mut pos.x,
-                    &mut pos.y,
-                    extra.point1c.x,
-                    extra.point1c.y,
-                    extra.point10.x,
-                    extra.point10.y,
-                    extra.control34.x,
-                    extra.control34.y,
-                    extra.control28.x,
-                    extra.control28.y,
-                    timer as f32,
-                    90.0,
-                );
-                self.records[index].position = pos;
-                if timer > 90 {
-                    extra.state += 1;
-                    self.records[index].position = extra.spawn40;
-                    self.records[index].header_state = opponent;
-                    self.records[index].timer.set_current(0);
-                    if let Some(vm) = self.records[index].vms.first_mut() {
-                        vm.flags &= !2;
-                    }
-                }
-            }
-        }
-        self.records[index].extra = Some(ExAttackExtra::Type20(extra));
-        finish
-    }
-
-    fn update_type21(&mut self, index: usize, _context: &mut ExAttackManagerContext<'_>) -> bool {
-        let timer = self.record_timer(index);
-        let side = self.records[index].side;
-        let opponent = self.records[index].opponent_side;
-        let Some(ExAttackExtra::Ring(mut extra)) = self.records[index].extra.take() else {
-            return false;
-        };
-        let mut finish = false;
-        match extra.state {
-            0 => {
-                let mut pos = self.records[index].position;
-                interpolate_2d(
-                    &mut pos.x,
-                    &mut pos.y,
-                    extra.point1c.x,
-                    extra.point1c.y,
-                    extra.point10.x,
-                    extra.point10.y,
-                    extra.control34.x,
-                    extra.control34.y,
-                    extra.control28.x,
-                    extra.control28.y,
-                    timer as f32,
-                    90.0,
-                );
-                self.records[index].position = pos;
-                if timer > 90 {
-                    extra.state += 1;
-                    self.records[index].position = extra.spawn40;
-                    self.records[index].header_state = opponent;
-                    self.records[index].timer.set_current(0);
-                    self.events.push(ExAttackEvent::ExecutePlayerAnmScript {
-                        side: side as usize,
-                        vm_index: 0,
-                        script: 11,
-                    });
-                    if let Some(vm) = self.records[index].vms.first_mut() {
-                        vm.flags &= !2;
-                    }
-                }
-            }
-            1 => {
-                let mut uv_angle = extra.angle688;
-                let mut history_angle = -PI;
-                for sample in 0..32usize {
-                    let uv = crate::core::unsorted::fmath::polar(uv_angle, 0.5);
-                    extra.vertices4c[sample + 1].u = uv[0] + 0.5;
-                    extra.vertices4c[sample + 1].v = uv[1] + 0.5;
-                    uv_angle = wrap_add(uv_angle, 0.202_683_4);
-                    extra.magnitudes578[sample] += extra.angular_steps5fc[sample];
-                    let p = crate::core::unsorted::fmath::polar(
-                        history_angle,
-                        extra.magnitudes578[sample],
-                    );
-                    extra.history3e8[sample + 1] = Float3::new(
-                        p[0] + extra.spawn40.x,
-                        p[1] + extra.spawn40.y,
-                        extra.spawn40.z,
-                    );
-                    history_angle += 0.202_683_4;
-                }
-                extra.angle688 = wrap_add(extra.angle688, 0.052_359_88);
-                let position = self.records[index].position;
-                self.events.push(ExAttackEvent::ConvertNearbyBullets {
-                    record_index: index,
-                    side: opponent as usize,
-                    position,
-                    radius_squared: 1024.0,
-                    primary: true,
-                });
-                self.events.push(ExAttackEvent::ConvertNearbyBullets {
-                    record_index: index,
-                    side: opponent as usize,
-                    position,
-                    radius_squared: 1024.0,
-                    primary: false,
-                });
-                let flags = self.records[index]
-                    .vms
-                    .first()
-                    .map_or(0u32, |vm| vm.flags & 0xFF);
-                if flags & 1 == 0 {
-                    finish = true;
-                }
-            }
-            2 if timer > 20 => finish = true,
-            2 => {}
-            _ => {}
-        }
-        self.records[index].extra = Some(ExAttackExtra::Ring(extra));
-        finish
-    }
-
-    fn update_type25_26(
-        &mut self,
-        index: usize,
-        context: &mut ExAttackManagerContext<'_>,
-        variant26: bool,
-    ) -> bool {
-        let timer = self.record_timer(index);
-        let side = self.records[index].side;
-        let opponent = self.records[index].opponent_side;
-        let ticked3 = self.records[index].timer.has_ticked_every(3);
-        let Some(ExAttackExtra::Common(mut extra)) = self.records[index].extra.take() else {
-            return false;
-        };
-        let mut finish = false;
-        match extra.state {
-            2 => {
-                if timer > 20 {
-                    finish = true;
-                }
-            }
-            1 => {
-                if timer > 20 {
-                    if ticked3 {
-                        let position = self.records[index].position;
-                        if variant26 {
-                            let descriptor = BulletSpawnDescriptor {
-                                position,
-                                bullet_type: 19,
-                                aim_mode: 2,
-                                count1: 1,
-                                count2: 1,
-                                color: 2,
-                                angle: 0.0,
-                                speed1: 0.2,
-                                transform_flags: 0x10,
-                                ..BulletSpawnDescriptor::default()
-                            };
-                            self.spawn_bullet_event(opponent, descriptor, true);
-                        } else {
-                            let mut position = position;
-                            position.y += 24.0;
-                            let mut descriptor = BulletSpawnDescriptor {
-                                position,
-                                bullet_type: 19,
-                                aim_mode: 3,
-                                count1: 1,
-                                count2: 1,
-                                color: 1,
-                                angle: FRAC_PI_2,
-                                speed1: 1.2,
-                                transform_flags: 0x20,
-                                ..BulletSpawnDescriptor::default()
-                            };
-                            descriptor.transforms[0] = BulletTransformRecord {
-                                kind: 2,
-                                int0: 0,
-                                int1: 0,
-                                float0: 120.0,
-                                float1: context.rng.f32_signed_in_range(0.015_707_964),
-                                allow_while_active: 10,
-                            };
-                            self.spawn_bullet_event(opponent, descriptor, true);
-                        }
-                    }
-                    if timer > if variant26 { 50 } else { 60 } {
-                        finish = true;
-                    }
-                }
-            }
-            _ => {
-                let mut pos = self.records[index].position;
-                interpolate_2d(
-                    &mut pos.x,
-                    &mut pos.y,
-                    extra.point1c.x,
-                    extra.point1c.y,
-                    extra.point10.x,
-                    extra.point10.y,
-                    extra.point34.x,
-                    extra.point34.y,
-                    extra.point28.x,
-                    extra.point28.y,
-                    timer as f32,
-                    90.0,
-                );
-                self.records[index].position = pos;
-                if timer > 90 {
-                    self.events.push(ExAttackEvent::ExecutePlayerAnmScript {
-                        side: side as usize,
-                        vm_index: 0,
-                        script: 8,
-                    });
-                    extra.state += 1;
-                    self.records[index].position = extra.spawn40;
-                    self.records[index].header_state = opponent;
-                    self.records[index].timer.set_current(0);
-                }
-            }
-        }
-        self.records[index].extra = Some(ExAttackExtra::Common(extra));
-        finish
-    }
-
     /// `ExAttackManager::OnDraw0`/`OnDraw1` draw-callback preparation.
     pub fn on_draw(&mut self, context: &mut ExAttackManagerContext<'_>) {
         for list_index in 0..3 {
@@ -3001,136 +1253,19 @@ impl ExAttackManager {
                     continue;
                 }
                 match self.records[index].type_id {
-                    14 | 22 => self.draw_type14(index, context),
-                    19 | 21 => self.draw_type19_21(index, context),
+                    14 | 22 => crate::core::pl04::draw_ex_attack_types14_and_22(self, index, context),
+                    19 | 21 => crate::core::pl12::draw_ex_attack_types19_and_21(self, index, context),
                     _ => {}
                 }
             }
         }
     }
 
-    fn draw_type14(&mut self, index: usize, context: &mut ExAttackManagerContext<'_>) {
-        let side = self.records[index].side;
-        let position = self.records[index].position;
-        let timer = self.records[index].timer.current;
-        let Some(ExAttackExtra::Fan(mut extra)) = self.records[index].extra.take() else {
-            return;
-        };
-        if extra.state >= 2 {
-            let mut angle = -PI;
-            let alpha: i32 = if extra.state == 2 {
-                0xFF
-            } else {
-                0xFF - timer * 0xFF / 30
-            };
-            extra.center_fan54[0].pos = Float3::new(
-                context.transform_x(side, position.x),
-                context.transform_y(side, position.y),
-                0.0,
-            );
-            extra.center_fan54[0].rhw = 1.0;
-            extra.center_fan54[0].diffuse = (((alpha / 2) as u32) << 24) | 0x00FF_FFFF;
-            for i in 1..33usize {
-                if angle >= PI {
-                    angle -= TWO_PI;
-                }
-                let p = crate::core::unsorted::fmath::polar(angle, extra.value50);
-                extra.center_fan54[i] = ExAttackFanVertex {
-                    pos: Float3::new(
-                        context.transform_x(side, p[0] + position.x),
-                        context.transform_y(side, p[1] + position.y),
-                        0.0,
-                    ),
-                    rhw: 1.0,
-                    diffuse: ((alpha as u32) << 24) | 0x00FF_4040,
-                };
-                angle += 0.202_683_4;
-            }
-            if let Some(vm) = self.records[index].vms.first_mut() {
-                vm.color1 = [255; 4];
-            }
-            self.events.push(ExAttackEvent::DrawTriangleFan {
-                record_index: index,
-                vertex_count: 33,
-            });
-            let group_count = if extra.state == 1 { 1 } else { 4 };
-            for group in 0..group_count {
-                for sample in 0..32usize {
-                    if angle >= PI {
-                        angle -= TWO_PI;
-                    }
-                    let radius = extra.random_d38[group][sample] + extra.value50;
-                    let p = crate::core::unsorted::fmath::polar(angle, radius);
-                    extra.fan_groups2e8[group][sample] = ExAttackFanVertex {
-                        pos: Float3::new(
-                            context.transform_x(side, p[0] + position.x),
-                            context.transform_y(side, p[1] + position.y),
-                            0.0,
-                        ),
-                        rhw: 1.0,
-                        diffuse: ((alpha as u32) << 24) | 0x00FF_FFFF,
-                    };
-                    angle += 0.202_683_4;
-                }
-                self.events.push(ExAttackEvent::DrawLineStrip {
-                    record_index: index,
-                    group,
-                });
-                if extra.state != 1 {
-                    angle += 0.050_670_85;
-                }
-            }
-            extra.draw_pending4c = 0;
-        }
-        self.records[index].extra = Some(ExAttackExtra::Fan(extra));
-    }
 
-
-    fn draw_type19_21(&mut self, index: usize, context: &mut ExAttackManagerContext<'_>) {
-        let side = self.records[index].side;
-        let alpha = self
-            .records[index]
-            .vms
-            .first()
-            .map_or(255u8, |vm| vm.color1[3]);
-        let Some(ExAttackExtra::Ring(mut extra)) = self.records[index].extra.take() else {
-            return;
-        };
-        if extra.state >= 1 {
-            let mut angle = -PI;
-            let first = extra.history3e8[0];
-            extra.vertices4c[0].pos = Float3::new(
-                context.transform_x(side, first.x),
-                context.transform_y(side, first.y),
-                0.0,
-            );
-            extra.vertices4c[0].diffuse = ((alpha as u32) << 24) | 0x00FF_FFFF;
-            for step in 0..31usize {
-                if angle >= PI {
-                    angle -= TWO_PI;
-                }
-                let hist = extra.history3e8[step + 1];
-                extra.vertices4c[step + 1].pos = Float3::new(
-                    context.transform_x(side, hist.x),
-                    context.transform_y(side, hist.y),
-                    0.0,
-                );
-                extra.vertices4c[step + 1].diffuse = 0x0080_80FF;
-                angle += 0.202_683_4;
-            }
-            extra.vertices4c[32] = extra.vertices4c[1];
-            self.events.push(ExAttackEvent::DrawTexturedTriangleFan {
-                record_index: index,
-                vertex_count: 33,
-            });
-        }
-        extra.draw_pending684 = 0;
-        self.records[index].extra = Some(ExAttackExtra::Ring(extra));
-    }
 }
 
 #[allow(clippy::too_many_arguments)]
-fn interpolate_2d(
+pub(crate) fn interpolate_2d(
     out_x: &mut f32,
     out_y: &mut f32,
     end_x: f32,

@@ -144,3 +144,113 @@ pub(crate) fn init_effect_type29(effect: &mut Effect) -> i32 {
     effect.draw_flag = 1;
     0
 }
+
+use crate::core::exattack::{ExAttackEvent, ExAttackExtra, ExAttackManager, ExAttackManagerContext, Type17Extra, interpolate_2d};
+
+
+pub(crate) fn init_ex_attack_type17(manager: &mut ExAttackManager, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
+    manager.spawn_common_effect_vm(index, context);
+    let side = manager.records[index].side;
+    let opponent = manager.records[index].opponent_side;
+    let record_pos = manager.records[index].position;
+    let _ = context.rng.f32_in_range(-PI);
+    let mut extra = Type17Extra::default();
+    manager.records[index].header_state = 2;
+    let a = context.rng.f32_signed_in_range(PI);
+    let m = context.rng.f32_in_range(192.0);
+    let p = crate::core::unsorted::fmath::polar(a, m);
+    extra.control28 = Float3::new(p[0], p[1], 0.0);
+    let a = context.rng.f32_signed_in_range(PI);
+    let m = context.rng.f32_in_range(192.0);
+    let p = crate::core::unsorted::fmath::polar(a, m);
+    extra.control34 = Float3::new(p[0], p[1], 0.0);
+    extra.point10 = Float3::new(
+        context.transform_x(side, record_pos.x),
+        context.transform_y(side, record_pos.y),
+        0.0,
+    );
+    extra.spawn40.x = context
+        .rng
+        .f32_signed_in_range(context.game_manager.playfield_width * 0.5 - 8.0);
+    extra.spawn40.y = context.rng.f32_in_range(128.0);
+    extra.point1c = Float3::new(
+        context.transform_x(opponent, extra.spawn40.x),
+        context.transform_y(opponent, extra.spawn40.y),
+        0.0,
+    );
+    extra.scalar04 = 0.0;
+    extra.scalar0c = 0.0;
+    extra.scalar08 = context.rng.f32_in_range(2.0) + 0.5;
+    manager.records[index].extra = Some(ExAttackExtra::Type17(extra));
+    false
+}
+
+pub(crate) fn update_ex_attack_type17(manager: &mut ExAttackManager, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
+    let timer = manager.record_timer(index);
+    let side = manager.records[index].side;
+    let opponent = manager.records[index].opponent_side;
+    let collision_size = Float3::new(24.0, 24.0, 0.0);
+    let Some(ExAttackExtra::Type17(mut extra)) = manager.records[index].extra.take() else {
+        return false;
+    };
+    let mut finish = false;
+    match extra.state {
+        2 => {
+            if timer > 20 {
+                finish = true;
+            }
+        }
+        1 => {
+            if timer > 20 {
+                let pos = manager.records[index].position;
+                if context.check_hit_areas(opponent, pos, collision_size) == 2 {
+                    extra.state = 2;
+                    manager.records[index].timer.set_current(0);
+                    manager.interrupt_record_vms(index);
+                } else {
+                    let motion = Float3::new(extra.scalar04, extra.scalar08, extra.scalar0c);
+                    manager.records[index].position += motion;
+                    let pos = manager.records[index].position;
+                    let radius = if extra.variant4c < 2 { 28.0 } else { 18.0 };
+                    context.player(opponent).append_circle_record(pos, radius, 0);
+                    if pos.y >= 512.0 {
+                        finish = true;
+                    }
+                }
+            }
+        }
+        _ => {
+            let mut pos = manager.records[index].position;
+            interpolate_2d(
+                &mut pos.x,
+                &mut pos.y,
+                extra.point1c.x,
+                extra.point1c.y,
+                extra.point10.x,
+                extra.point10.y,
+                extra.control34.x,
+                extra.control34.y,
+                extra.control28.x,
+                extra.control28.y,
+                timer as f32,
+                90.0,
+            );
+            manager.records[index].position = pos;
+            if timer > 90 {
+                extra.variant4c = context.rng.u16_mod(4) as i16;
+                manager.events.push(ExAttackEvent::ExecutePlayerAnmScript {
+                    side: side as usize,
+                    vm_index: 0,
+                    script: i32::from(extra.variant4c) + 9,
+                });
+                extra.state += 1;
+                manager.records[index].position = extra.spawn40;
+                manager.records[index].header_state = opponent;
+                manager.records[index].timer.set_current(0);
+            }
+        }
+    }
+    manager.records[index].extra = Some(ExAttackExtra::Type17(extra));
+    finish
+}
+

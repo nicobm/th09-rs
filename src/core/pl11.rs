@@ -108,3 +108,114 @@ pub(crate) fn init_effect_type31(effect: &mut Effect) -> i32 {
     effect.angle = -FRAC_PI_2;
     0
 }
+
+use crate::core::exattack::{ExAttackEvent, ExAttackExtra, ExAttackManager, ExAttackManagerContext, interpolate_2d};
+use std::f32::consts::PI;
+
+
+pub(crate) fn init_ex_attack_type19(manager: &mut ExAttackManager, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
+    manager.init_ring(index, context, false)
+}
+
+pub(crate) fn update_ex_attack_type19(manager: &mut ExAttackManager, index: usize, context: &mut ExAttackManagerContext<'_>) -> bool {
+    let timer = manager.record_timer(index);
+    let side = manager.records[index].side;
+    let opponent = manager.records[index].opponent_side;
+    let Some(ExAttackExtra::Ring(mut extra)) = manager.records[index].extra.take() else {
+        return false;
+    };
+    let mut finish = false;
+    match extra.state {
+        0 => {
+            let mut pos = manager.records[index].position;
+            interpolate_2d(
+                &mut pos.x,
+                &mut pos.y,
+                extra.point1c.x,
+                extra.point1c.y,
+                extra.point10.x,
+                extra.point10.y,
+                extra.control34.x,
+                extra.control34.y,
+                extra.control28.x,
+                extra.control28.y,
+                timer as f32,
+                90.0,
+            );
+            manager.records[index].position = pos;
+            if timer > 90 {
+                extra.state += 1;
+                manager.records[index].position = extra.spawn40;
+                manager.records[index].header_state = opponent;
+                manager.records[index].timer.set_current(0);
+                manager.events.push(ExAttackEvent::ExecutePlayerAnmScript {
+                    side: side as usize,
+                    vm_index: 0,
+                    script: 9,
+                });
+                if let Some(vm) = manager.records[index].vms.first_mut() {
+                    vm.flags &= !2;
+                }
+            }
+        }
+        1 => {
+            extra.vertices4c[0].u += extra.drift67c;
+            if extra.vertices4c[0].u < 0.0 {
+                for vertex in &mut extra.vertices4c {
+                    vertex.u += 1.0;
+                }
+            }
+            extra.vertices4c[0].v += extra.drift67c;
+            if extra.vertices4c[0].v < 0.0 {
+                for vertex in &mut extra.vertices4c {
+                    vertex.v += 1.0;
+                }
+            }
+            let mut angle = -PI;
+            for sample in 0..32usize {
+                extra.vertices4c[sample + 1].u += extra.drift67c;
+                if extra.vertices4c[sample + 1].u < 0.0 {
+                    for vertex in &mut extra.vertices4c {
+                        vertex.u += 1.0;
+                    }
+                }
+                extra.vertices4c[sample + 1].v += extra.drift67c;
+                if extra.vertices4c[sample + 1].v < 0.0 {
+                    for vertex in &mut extra.vertices4c {
+                        vertex.v += 1.0;
+                    }
+                }
+                extra.magnitudes578[sample] += extra.angular_steps5fc[sample];
+                let p = crate::core::unsorted::fmath::polar(angle, extra.magnitudes578[sample]);
+                extra.history3e8[sample + 1] = Float3::new(
+                    p[0] + extra.spawn40.x,
+                    p[1] + extra.spawn40.y,
+                    extra.spawn40.z,
+                );
+                angle += 0.202_683_4;
+            }
+            if timer < 300 && timer > 20 {
+                let opponent_pos = context.players[opponent as usize].position;
+                let delta = opponent_pos - manager.records[index].position;
+                if delta.x * delta.x + delta.y * delta.y <= 4096.0 {
+                    let player = context.player(opponent);
+                    player.movement.speed_multiplier2 *= 0.4;
+                    player.movement.speed_multiplier3 *= 0.4;
+                }
+            }
+            let flags = manager.records[index]
+                .vms
+                .first()
+                .map_or(0u32, |vm| vm.flags & 0xFF);
+            if flags & 1 == 0 {
+                finish = true;
+            }
+        }
+        2 if timer > 20 => finish = true,
+        2 => {}
+        _ => {}
+    }
+    manager.records[index].extra = Some(ExAttackExtra::Ring(extra));
+    finish
+}
+
