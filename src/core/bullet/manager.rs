@@ -3466,7 +3466,7 @@ mod tests {
 
         controller.reset();
         players[0].collision_query.clear();
-        let _ = players[0].create_circle_type1(Float3::new(0.0, 100.0, 0.0), 10.0, 0.0, 10, 0);
+        let _ = players[0].add_hit_circle(Float3::new(0.0, 100.0, 0.0), 10.0, 0.0, 10, 0);
         let slot = controller.fire_pattern(
             &stationary,
             players[0].position,

@@ -742,8 +742,8 @@ impl Gui {
                     out.push(GuiEvent::ClearCardAttackTimer { side: opposite });
                     let point = Float3::new(0.0, 224.0, 0.0);
                     for player in players.iter_mut() {
-                        player.create_circle_type1(point, 500.0, 0.0, 30000, 0);
-                        player.create_circle_type4(point, 500.0, 0.0, 200, 30000, 0);
+                        player.add_hit_circle(point, 500.0, 0.0, 30000, 0);
+                        player.add_kind4_circle(point, 500.0, 0.0, 200, 30000, 0);
                         player.reset_owner_state(gm);
                     }
                 } else if frame == 30 {

@@ -148,7 +148,7 @@ impl PlayerState {
     }
 
     /// `Player::AllocateCollisionRegion`.
-    pub fn allocate_collision_region(
+    pub fn alloc_hit_area(
         &mut self,
         center: Float3,
         lifetime: i32,
@@ -182,7 +182,7 @@ impl PlayerState {
     }
 
     /// `Player::CreateRectType1`.
-    pub fn create_rect_type1(
+    pub fn add_hit_box(
         &mut self,
         center: Float3,
         width: f32,
@@ -190,7 +190,7 @@ impl PlayerState {
         lifetime: i32,
         delay: i32,
     ) -> CollisionRegionId {
-        let id = self.allocate_collision_region(center, lifetime, delay);
+        let id = self.alloc_hit_area(center, lifetime, delay);
         {
             let region = self.region_snapshot_mut(id);
             region.half_width = width * 0.5;
@@ -201,7 +201,7 @@ impl PlayerState {
     }
 
     /// `Player::CreateCircleType1`.
-    pub fn create_circle_type1(
+    pub fn add_hit_circle(
         &mut self,
         center: Float3,
         radius: f32,
@@ -209,7 +209,7 @@ impl PlayerState {
         lifetime: i32,
         delay: i32,
     ) -> CollisionRegionId {
-        let id = self.allocate_collision_region(center, lifetime, delay);
+        let id = self.alloc_hit_area(center, lifetime, delay);
         {
             let region = self.region_snapshot_mut(id);
             region.radius = radius;
@@ -220,7 +220,7 @@ impl PlayerState {
     }
 
     /// `Player::CreateRectType0`.
-    pub fn create_rect_type0(
+    pub fn add_damage_box(
         &mut self,
         center: Float3,
         width: f32,
@@ -229,7 +229,7 @@ impl PlayerState {
         lifetime: i32,
         delay: i32,
     ) -> CollisionRegionId {
-        let id = self.allocate_collision_region(center, lifetime, delay);
+        let id = self.alloc_hit_area(center, lifetime, delay);
         {
             let region = self.region_snapshot_mut(id);
             region.value28 = value;
@@ -241,7 +241,7 @@ impl PlayerState {
     }
 
     /// `Player::CreateCircleType0`.
-    pub fn create_circle_type0(
+    pub fn add_damage_circle(
         &mut self,
         center: Float3,
         radius: f32,
@@ -250,7 +250,7 @@ impl PlayerState {
         lifetime: i32,
         delay: i32,
     ) -> CollisionRegionId {
-        let id = self.allocate_collision_region(center, lifetime, delay);
+        let id = self.alloc_hit_area(center, lifetime, delay);
         {
             let region = self.region_snapshot_mut(id);
             region.radius = radius;
@@ -262,7 +262,7 @@ impl PlayerState {
     }
 
     /// `Player::CreateRectType4`.
-    pub fn create_rect_type4(
+    pub fn add_kind4_box(
         &mut self,
         center: Float3,
         width: f32,
@@ -271,7 +271,7 @@ impl PlayerState {
         lifetime: i32,
         delay: i32,
     ) -> CollisionRegionId {
-        let id = self.allocate_collision_region(center, lifetime, delay);
+        let id = self.alloc_hit_area(center, lifetime, delay);
         {
             let region = self.region_snapshot_mut(id);
             region.value28 = value;
@@ -283,7 +283,7 @@ impl PlayerState {
     }
 
     /// `Player::CreateCircleType4`.
-    pub fn create_circle_type4(
+    pub fn add_kind4_circle(
         &mut self,
         center: Float3,
         radius: f32,
@@ -292,7 +292,7 @@ impl PlayerState {
         lifetime: i32,
         delay: i32,
     ) -> CollisionRegionId {
-        let id = self.allocate_collision_region(center, lifetime, delay);
+        let id = self.alloc_hit_area(center, lifetime, delay);
         {
             let region = self.region_snapshot_mut(id);
             region.radius = radius;
@@ -304,7 +304,7 @@ impl PlayerState {
     }
 
     /// `Player::CreateCircleType2`.
-    pub fn create_circle_type2(
+    pub fn add_kind2_circle(
         &mut self,
         center: Float3,
         radius: f32,
@@ -313,7 +313,7 @@ impl PlayerState {
         lifetime: i32,
         delay: i32,
     ) -> CollisionRegionId {
-        let id = self.allocate_collision_region(center, lifetime, delay);
+        let id = self.alloc_hit_area(center, lifetime, delay);
         {
             let region = self.region_snapshot_mut(id);
             region.radius = radius;
@@ -325,7 +325,7 @@ impl PlayerState {
     }
 
     /// `UpdatePlayerCollisionRegions`.
-    pub fn update_collision_regions(&mut self) {
+    pub fn update_hit_areas(&mut self) {
         let mut index = 0usize;
         while index < self.active_regions.len() {
             let id = self.active_regions[index];
@@ -670,7 +670,7 @@ impl PlayerState {
                         slot_index: 6,
                         color: u32::MAX,
                     });
-                    self.create_circle_type0(effect_position, 0.0, 1.6, 6, 70, 0);
+                    self.add_damage_circle(effect_position, 0.0, 1.6, 6, 70, 0);
                     self.events.push(PlayerEvent::PlaySound {
                         id: SOUND_LASER_0,
                         pan: self.side_pan(),

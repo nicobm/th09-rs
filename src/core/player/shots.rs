@@ -335,7 +335,7 @@ impl PlayerState {
                     if let Some(point) = shot.trail_vectors.get(point_index).copied()
                         && point.x >= -900.0
                     {
-                        self.create_rect_type4(point, 4.0, 448.0, 1, 1, 0);
+                        self.add_kind4_box(point, 4.0, 448.0, 1, 1, 0);
                     }
                 }
                 shot.trail_vectors[0] = shot.position;
@@ -381,8 +381,8 @@ impl PlayerState {
                     let mut center = shot.position;
                     center.y -= 16.0;
                     center.x -= (width - 96.0) * 0.5;
-                    self.create_rect_type0(center, width, 40.0, 15, 0, 0);
-                    self.create_rect_type1(center, width, 30.0, 0, 0);
+                    self.add_damage_box(center, width, 40.0, 15, 0, 0);
+                    self.add_hit_box(center, width, 30.0, 0, 0);
                 }
                 false
             }

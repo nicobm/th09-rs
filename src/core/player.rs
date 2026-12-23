@@ -821,8 +821,8 @@ impl PlayerState {
             2 => (4.0, 0x40, PLAYER_STATE3_EFFECT_TIER2),
             _ => (3.5, 0x80, PLAYER_STATE3_EFFECT_TIER3),
         };
-        self.create_circle_type1(self.position, 0.0, growth, lifetime, 0);
-        self.create_circle_type4(self.position, 0.0, growth, 2, lifetime, 0);
+        self.add_hit_circle(self.position, 0.0, growth, lifetime, 0);
+        self.add_kind4_circle(self.position, 0.0, growth, 2, lifetime, 0);
         self.set_update_state(3);
         self.timer303c8.set_current(lifetime);
         self.state_effect_active = true;
@@ -1781,28 +1781,28 @@ mod tests {
     fn collision_regions_grow_expire_recycle_and_queries_find_hits() {
         let (mut player, _sht, _gm, _rng, _cfg) = setup_player();
         let center = Float3::new(5.0, 6.0, 0.0);
-        let region_id = player.create_circle_type1(center, 1.0, 2.0, 2, 1);
+        let region_id = player.add_hit_circle(center, 1.0, 2.0, 2, 1);
         assert_eq!(player.active_regions, vec![region_id]);
         // Delay consumes one update, then lifetime expires and region recycles.
-        player.update_collision_regions();
+        player.update_hit_areas();
         assert_eq!(player.active_regions.len(), 1);
         assert_eq!(player.collision_regions[511].collision_delay40, 0);
-        player.update_collision_regions();
+        player.update_hit_areas();
         assert_eq!(player.active_regions.len(), 1);
         assert!((player.collision_regions[511].radius - 3.0).abs() < 1e-6);
         assert_eq!(player.collision_regions[511].lifetime, 1);
-        player.update_collision_regions();
+        player.update_hit_areas();
         assert!(player.active_regions.is_empty());
         assert_eq!(player.released_regions.len(), PLAYER_COLLISION_REGION_COUNT);
         assert_eq!(player.collision_regions[511].active3c, 0);
 
         // Sentinel is used when only one released region remains.
         player.released_regions.truncate(1);
-        let sentinel_id = player.create_rect_type4(center, 10.0, 20.0, 2, 3, 0);
+        let sentinel_id = player.add_kind4_box(center, 10.0, 20.0, 2, 3, 0);
         assert_eq!(sentinel_id, CollisionRegionId::Sentinel);
         assert_eq!(player.collision_region_sentinel.active3c, 1);
         assert!(player.active_regions.is_empty());
-        player.update_collision_regions();
+        player.update_hit_areas();
         assert!(player.sentinel_linked);
         assert!(player.active_regions.is_empty());
 
@@ -1858,8 +1858,8 @@ mod tests {
         player.shots[1].shot_type = 4;
         player.shots[1].collision_callback = 0;
         player.shots[1].animation_index = 2;
-        player.create_circle_type4(Float3::new(0.0, 0.0, 0.0), 5.0, 0.0, 2, 0, 0);
-        player.create_rect_type4(Float3::new(50.0, 50.0, 0.0), 10.0, 10.0, 5, 0, 0);
+        player.add_kind4_circle(Float3::new(0.0, 0.0, 0.0), 5.0, 0.0, 2, 0, 0);
+        player.add_kind4_box(Float3::new(50.0, 50.0, 0.0), 10.0, 10.0, 5, 0, 0);
         let mut secondary = 0;
         let damage = player.calc_damage(
             Float3::new(0.0, 0.0, 0.0),
@@ -2075,7 +2075,7 @@ mod tests {
         player.position = Float3::new(0.0, 0.0, 0.0);
         player.graze_bounds_min = Float3::new(-8.0, -8.0, 0.0);
         player.graze_bounds_max = Float3::new(8.0, 8.0, 0.0);
-        let region_id = player.create_circle_type2(Float3::new(0.0, 0.0, 0.0), 10.0, 0.0, 0, 10, 0);
+        let region_id = player.add_kind2_circle(Float3::new(0.0, 0.0, 0.0), 10.0, 0.0, 0, 10, 0);
         let bullet = BulletCollisionInfo {
             bullet_type: 0,
             color: 2,

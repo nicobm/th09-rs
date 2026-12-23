@@ -150,8 +150,8 @@ impl PlayerState {
         self.add_unknown30388(respawn_value);
         self.set_update_state(3);
         self.timer303c8.set_current(60);
-        self.create_circle_type1(self.position, 16.0, 20.0, 8, 0);
-        self.create_circle_type4(self.position, 16.0, 20.0, 10, 8, 0);
+        self.add_hit_circle(self.position, 16.0, 20.0, 8, 0);
+        self.add_kind4_circle(self.position, 16.0, 20.0, 10, 8, 0);
         0
     }
 
@@ -538,7 +538,7 @@ impl PlayerState {
             self.transition_special(inputs.framerate_multiplier, inputs.volatile_flags);
         }
         self.update_common(inputs.framerate_multiplier, inputs.volatile_flags);
-        self.update_collision_regions();
+        self.update_hit_areas();
         if !inputs.front_blocked {
             self.update_bomb_state(input, inputs);
         }
