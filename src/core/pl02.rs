@@ -46,3 +46,62 @@ pub fn update_focused_enemy(
     enemy.value_2da0 = 0;
     enemy.special_attack_timer.tick(framerate_multiplier);
 }
+
+use crate::core::effect::{Effect, EffectEvent, set_polar2d};
+use crate::core::gamemanager::GameManager;
+use crate::core::player::PlayerRenderOrigin;
+use crate::core::unsorted::types::PI;
+
+pub(crate) fn draw_effect_type16(
+    effect: &mut Effect,
+    effect_index: usize,
+    game_manager: &GameManager,
+    render_origin: PlayerRenderOrigin,
+    events: &mut Vec<EffectEvent>,
+) {
+    if effect.draw_flag != 0 {
+        let Some(vertices) = effect.vertices.flat_mut() else {
+            return;
+        };
+        let segments = effect.segments;
+        if segments <= 1 {
+            return;
+        }
+        let angle_step = PI / (segments - 1) as f32;
+        let mut angle = 0.0;
+        let origin = effect.position;
+        if let Some(center) = vertices.get_mut(0) {
+            let center_y = origin.y - 432.0;
+            center.pos = Float3::new(
+                game_manager.transform_popup_x(render_origin.x, origin.x),
+                game_manager.transform_popup_y(render_origin.y, center_y),
+                origin.z,
+            );
+            center.rhw = 1.0;
+            center.diffuse = 0x3060_0040;
+        }
+        for vertex_index in 1..=segments as usize {
+            if let Some(vertex) = vertices.get_mut(vertex_index) {
+                let mut pos = Float3::new(0.0, 0.0, 0.0);
+                set_polar2d(&mut pos, angle, 448.0);
+                pos.x *= effect.aperture_or_scale;
+                pos += origin;
+                let vertex_y = pos.y - 432.0;
+                vertex.pos = Float3::new(
+                    game_manager.transform_popup_x(render_origin.x, pos.x),
+                    game_manager.transform_popup_y(render_origin.y, vertex_y),
+                    pos.z,
+                );
+                vertex.rhw = 1.0;
+                vertex.diffuse = 0x5060_0040;
+            }
+            angle += angle_step;
+        }
+    }
+    events.push(EffectEvent::DrawTriangleFan {
+        effect_index,
+        vertex_offset: 0,
+        vertex_count: (effect.segments + 1) as u32,
+    });
+}
+

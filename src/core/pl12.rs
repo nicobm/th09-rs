@@ -20,3 +20,55 @@ pub const PROFILE: CharacterProfile = CharacterProfile {
     enemy_special_shot_count: 3,
     special_attack_threshold: 160,
 };
+
+use crate::core::effect::{Effect, EffectEvent, set_polar2d, transform_vertex};
+use crate::core::gamemanager::GameManager;
+use crate::core::player::PlayerRenderOrigin;
+use crate::core::unsorted::types::{Float3, PI, TWO_PI};
+
+pub(crate) fn draw_effect_type32(
+    effect: &mut Effect,
+    effect_index: usize,
+    game_manager: &GameManager,
+    render_origin: PlayerRenderOrigin,
+    events: &mut Vec<EffectEvent>,
+) {
+    if effect.draw_flag == 0 {
+        return;
+    }
+    let Some(vertices) = effect.vertices.flat_mut() else {
+        return;
+    };
+    let segments = effect.segments;
+    if segments <= 1 {
+        return;
+    }
+    let angle_step = TWO_PI / (segments - 1) as f32;
+    let mut angle = -PI;
+    let origin = effect.position;
+    if let Some(center) = vertices.get_mut(0) {
+        center.pos = transform_vertex(origin, game_manager, render_origin);
+        center.rhw = 1.0;
+        center.diffuse = 0x4060_0040;
+    }
+    for vertex_index in 1..=segments as usize {
+        if angle >= PI {
+            angle -= TWO_PI;
+        }
+        if let Some(vertex) = vertices.get_mut(vertex_index) {
+            let mut pos = Float3::new(0.0, 0.0, 0.0);
+            set_polar2d(&mut pos, angle, effect.radius);
+            pos += origin;
+            vertex.pos = transform_vertex(pos, game_manager, render_origin);
+            vertex.rhw = 1.0;
+            vertex.diffuse = 0x7060_0040;
+        }
+        angle += angle_step;
+    }
+    events.push(EffectEvent::DrawTriangleFan {
+        effect_index,
+        vertex_offset: 0,
+        vertex_count: (segments + 1) as u32,
+    });
+}
+

@@ -218,7 +218,7 @@ pub enum EffectVertices {
 }
 
 impl EffectVertices {
-    fn flat_mut(&mut self) -> Option<&mut Vec<EffectVertex>> {
+    pub(crate) fn flat_mut(&mut self) -> Option<&mut Vec<EffectVertex>> {
         match self {
             Self::Flat(vertices) => Some(vertices),
             _ => None,
@@ -232,7 +232,7 @@ impl EffectVertices {
         }
     }
 
-    fn type34_mut(&mut self) -> Option<&mut EffectType34Vertices> {
+    pub(crate) fn type34_mut(&mut self) -> Option<&mut EffectType34Vertices> {
         match self {
             Self::Type34(vertices) => Some(vertices),
             _ => None,
@@ -947,7 +947,7 @@ fn player_velocity_x(players: &[PlayerState; 2], side: usize) -> f32 {
         .map_or(0.0, |player| player.movement.velocity.x)
 }
 
-fn set_polar2d(target: &mut Float3, angle: f32, magnitude: f32) {
+pub(crate) fn set_polar2d(target: &mut Float3, angle: f32, magnitude: f32) {
     let p = polar(angle, magnitude);
     target.x = p[0];
     target.y = p[1];
@@ -1493,7 +1493,7 @@ fn run_update_callback(
             effect.position = player_position(context.players, side_index);
             1
         }
-        EffectUpdateCallback::Type34 => update_type34(effect, context),
+        EffectUpdateCallback::Type34 => crate::core::pl04::update_effect_type34(effect, context),
         EffectUpdateCallback::Type35 => {
             if let Some(player) = context.players.get_mut(side_index) {
                 player.fire_shots(effect.timer.current, 2);
@@ -1674,36 +1674,6 @@ fn update_type3_type4(
     0
 }
 
-fn update_type34(effect: &mut Effect, context: &mut EffectUpdateContext<'_>) -> i32 {
-    let Some(vertices) = effect.vertices.type34_mut() else {
-        return 1;
-    };
-    if vertices.state00 == 0 {
-        let remaining = 1.0 - effect.timer.sub_frame * 0.02;
-        vertices.width50 = (1.0 - remaining * remaining) * 64.0;
-        if effect.timer.current >= 50 {
-            vertices.state00 = 1;
-            effect.timer.set_current(0);
-        }
-    } else {
-        for layer in 0..4usize {
-            for index in 0..32usize {
-                let value = context
-                    .rng
-                    .f32_signed_in_range(effect.timer.sub_frame);
-                if let Some(row) = vertices.jitter_ce8.get_mut(layer)
-                    && let Some(slot) = row.get_mut(index)
-                {
-                    *slot = value;
-                }
-            }
-        }
-        if effect.timer.current >= 30 {
-            return 0;
-        }
-    }
-    1
-}
 
 fn run_draw_callback(
     callback: EffectDrawCallback,
@@ -1722,23 +1692,23 @@ fn run_draw_callback(
         | EffectDrawCallback::Type33 => {
             draw_radial_full_fan(effect, effect_index, game_manager, render_origin, events);
         }
-        EffectDrawCallback::Type16 => draw_type16(effect, effect_index, game_manager, render_origin, events),
+        EffectDrawCallback::Type16 => crate::core::pl02::draw_effect_type16(effect, effect_index, game_manager, render_origin, events),
         EffectDrawCallback::Type17 | EffectDrawCallback::Type30 => {
             draw_fan_aperture(effect, effect_index, game_manager, render_origin, events);
         }
         EffectDrawCallback::Type26 => draw_double_fan(effect, effect_index, game_manager, render_origin, events, false),
         EffectDrawCallback::Type28 => draw_double_fan(effect, effect_index, game_manager, render_origin, events, true),
-        EffectDrawCallback::Type27 => draw_strip27(effect, effect_index, game_manager, render_origin, events),
-        EffectDrawCallback::Type36 => draw_strip36(effect, effect_index, game_manager, render_origin, events),
-        EffectDrawCallback::Type29 => draw_type29(effect, effect_index, game_manager, render_origin, events),
-        EffectDrawCallback::Type31 => draw_type31(effect, effect_index, game_manager, render_origin, events),
-        EffectDrawCallback::Type32 => draw_type32(effect, effect_index, game_manager, render_origin, events),
-        EffectDrawCallback::Type34 => draw_type34(effect, effect_index, game_manager, render_origin, events),
-        EffectDrawCallback::Type37 => draw_type37(effect, effect_index, game_manager, render_origin, events),
+        EffectDrawCallback::Type27 => crate::core::pl06::draw_effect_type27(effect, effect_index, game_manager, render_origin, events),
+        EffectDrawCallback::Type36 => crate::core::pl14::draw_effect_type36(effect, effect_index, game_manager, render_origin, events),
+        EffectDrawCallback::Type29 => crate::core::pl09::draw_effect_type29(effect, effect_index, game_manager, render_origin, events),
+        EffectDrawCallback::Type31 => crate::core::pl11::draw_effect_type31(effect, effect_index, game_manager, render_origin, events),
+        EffectDrawCallback::Type32 => crate::core::pl12::draw_effect_type32(effect, effect_index, game_manager, render_origin, events),
+        EffectDrawCallback::Type34 => crate::core::pl04::draw_effect_type34(effect, effect_index, game_manager, render_origin, events),
+        EffectDrawCallback::Type37 => crate::core::pl15::draw_effect_type37(effect, effect_index, game_manager, render_origin, events),
     }
 }
 
-fn transform_vertex(
+pub(crate) fn transform_vertex(
     pos: Float3,
     game_manager: &GameManager,
     render_origin: PlayerRenderOrigin,
@@ -1840,105 +1810,6 @@ fn draw_fan_aperture(
     });
 }
 
-fn draw_type32(
-    effect: &mut Effect,
-    effect_index: usize,
-    game_manager: &GameManager,
-    render_origin: PlayerRenderOrigin,
-    events: &mut Vec<EffectEvent>,
-) {
-    if effect.draw_flag == 0 {
-        return;
-    }
-    let Some(vertices) = effect.vertices.flat_mut() else {
-        return;
-    };
-    let segments = effect.segments;
-    if segments <= 1 {
-        return;
-    }
-    let angle_step = TWO_PI / (segments - 1) as f32;
-    let mut angle = -PI;
-    let origin = effect.position;
-    if let Some(center) = vertices.get_mut(0) {
-        center.pos = transform_vertex(origin, game_manager, render_origin);
-        center.rhw = 1.0;
-        center.diffuse = 0x4060_0040;
-    }
-    for vertex_index in 1..=segments as usize {
-        if angle >= PI {
-            angle -= TWO_PI;
-        }
-        if let Some(vertex) = vertices.get_mut(vertex_index) {
-            let mut pos = Float3::new(0.0, 0.0, 0.0);
-            set_polar2d(&mut pos, angle, effect.radius);
-            pos += origin;
-            vertex.pos = transform_vertex(pos, game_manager, render_origin);
-            vertex.rhw = 1.0;
-            vertex.diffuse = 0x7060_0040;
-        }
-        angle += angle_step;
-    }
-    events.push(EffectEvent::DrawTriangleFan {
-        effect_index,
-        vertex_offset: 0,
-        vertex_count: (segments + 1) as u32,
-    });
-}
-
-fn draw_type16(
-    effect: &mut Effect,
-    effect_index: usize,
-    game_manager: &GameManager,
-    render_origin: PlayerRenderOrigin,
-    events: &mut Vec<EffectEvent>,
-) {
-    if effect.draw_flag != 0 {
-        let Some(vertices) = effect.vertices.flat_mut() else {
-            return;
-        };
-        let segments = effect.segments;
-        if segments <= 1 {
-            return;
-        }
-        let angle_step = PI / (segments - 1) as f32;
-        let mut angle = 0.0;
-        let origin = effect.position;
-        if let Some(center) = vertices.get_mut(0) {
-            let center_y = origin.y - 432.0;
-            center.pos = Float3::new(
-                game_manager.transform_popup_x(render_origin.x, origin.x),
-                game_manager.transform_popup_y(render_origin.y, center_y),
-                origin.z,
-            );
-            center.rhw = 1.0;
-            center.diffuse = 0x3060_0040;
-        }
-        for vertex_index in 1..=segments as usize {
-            if let Some(vertex) = vertices.get_mut(vertex_index) {
-                let mut pos = Float3::new(0.0, 0.0, 0.0);
-                set_polar2d(&mut pos, angle, 448.0);
-                pos.x *= effect.aperture_or_scale;
-                pos += origin;
-                let vertex_y = pos.y - 432.0;
-                vertex.pos = Float3::new(
-                    game_manager.transform_popup_x(render_origin.x, pos.x),
-                    game_manager.transform_popup_y(render_origin.y, vertex_y),
-                    pos.z,
-                );
-                vertex.rhw = 1.0;
-                vertex.diffuse = 0x5060_0040;
-            }
-            angle += angle_step;
-        }
-    }
-    events.push(EffectEvent::DrawTriangleFan {
-        effect_index,
-        vertex_offset: 0,
-        vertex_count: (effect.segments + 1) as u32,
-    });
-}
-
 fn draw_double_fan(
     effect: &mut Effect,
     effect_index: usize,
@@ -2023,146 +1894,6 @@ fn draw_double_fan(
         vertex_offset: 0,
         vertex_count: (effect.segments + 1) as u32,
     });
-}
-
-fn draw_type31(
-    effect: &mut Effect,
-    effect_index: usize,
-    game_manager: &GameManager,
-    render_origin: PlayerRenderOrigin,
-    events: &mut Vec<EffectEvent>,
-) {
-    if effect.draw_flag != 0 {
-        let Some(vertices) = effect.vertices.flat_mut() else {
-            return;
-        };
-        let mut points = [Float3::default(); 10];
-        let mut angle = effect.angle;
-        set_polar2d(&mut points[0], angle, effect.radius);
-        for point_index in [2usize, 4, 6, 8] {
-            angle = wrap_add(angle, 1.256_637_1);
-            set_polar2d(&mut points[point_index], angle, effect.radius);
-        }
-        points[1] = (points[0] - points[4]) / 1.618 + points[4];
-        points[3] = (points[2] - points[6]) / 1.618 + points[6];
-        points[5] = (points[4] - points[8]) / 1.618 + points[8];
-        points[7] = (points[6] - points[0]) / 1.618 + points[0];
-        points[9] = (points[8] - points[2]) / 1.618 + points[2];
-        for point in &mut points {
-            point.z = 0.0;
-        }
-        let origin = effect.position;
-        if let Some(center) = vertices.get_mut(0) {
-            center.pos = transform_vertex(origin, game_manager, render_origin);
-            center.rhw = 1.0;
-            center.diffuse = 0x2060_0040;
-        }
-        for (point_index, point) in points.iter().enumerate() {
-            if let Some(vertex) = vertices.get_mut(point_index + 1) {
-                vertex.pos = transform_vertex(*point + origin, game_manager, render_origin);
-                vertex.rhw = 1.0;
-                vertex.diffuse = 0x7060_0040;
-            }
-        }
-        if let Some(vertex) = vertices.get_mut(11) {
-            vertex.pos = transform_vertex(points[0] + origin, game_manager, render_origin);
-            vertex.rhw = 1.0;
-            vertex.diffuse = 0x7060_0040;
-        }
-    }
-    events.push(EffectEvent::DrawTriangleFan {
-        effect_index,
-        vertex_offset: 0,
-        vertex_count: 12,
-    });
-}
-
-fn draw_type29(
-    effect: &mut Effect,
-    effect_index: usize,
-    game_manager: &GameManager,
-    render_origin: PlayerRenderOrigin,
-    events: &mut Vec<EffectEvent>,
-) {
-    if effect.draw_flag == 0 {
-        return;
-    }
-    let segments = effect.segments;
-    if segments <= 1 {
-        return;
-    }
-    let radius = effect.radius;
-    let origin = effect.position;
-    let center_angle = effect.angle;
-    let Some(vertices) = effect.vertices.flat_mut() else {
-        return;
-    };
-    let step = TWO_PI / (segments - 1) as f32;
-    let mut angle = -PI;
-    if let Some(center) = vertices.get_mut(0) {
-        center.pos = transform_vertex(origin, game_manager, render_origin);
-        center.rhw = 1.0;
-        center.diffuse = 0x4060_0040;
-    }
-    for vertex_index in 1..=segments as usize {
-        if angle >= PI {
-            angle -= TWO_PI;
-        }
-        if let Some(vertex) = vertices.get_mut(vertex_index) {
-            let mut pos = Float3::new(0.0, 0.0, 0.0);
-            set_polar2d(&mut pos, angle, radius);
-            pos += origin;
-            vertex.pos = transform_vertex(pos, game_manager, render_origin);
-            vertex.rhw = 1.0;
-            vertex.diffuse = 0x7060_0040;
-        }
-        angle += step;
-    }
-    events.push(EffectEvent::DrawTriangleFan {
-        effect_index,
-        vertex_offset: 0,
-        vertex_count: (segments + 1) as u32,
-    });
-    let small_segments = segments / 2;
-    if small_segments <= 1 {
-        return;
-    }
-    let small_step = TWO_PI / (small_segments - 1) as f32;
-    let offsets = [0.0, FRAC_PI_3, 2.0 * FRAC_PI_3, PI, 4.0 * FRAC_PI_3, 5.0 * FRAC_PI_3];
-    let mut fan_offset = (segments + 1) as usize;
-    for add_angle in offsets {
-        let angle_base = wrap_add(center_angle, add_angle);
-        let mut fan_angle = angle_base;
-        let mut centre = Float3::new(0.0, 0.0, 0.0);
-        set_polar2d(&mut centre, fan_angle, radius + 24.0);
-        centre += origin;
-        if let Some(vertex) = vertices.get_mut(fan_offset) {
-            vertex.pos = transform_vertex(centre, game_manager, render_origin);
-            vertex.rhw = 1.0;
-            vertex.diffuse = 0x4060_0040;
-        }
-        fan_offset += 1;
-        for _ in 0..small_segments {
-            if fan_angle >= PI {
-                fan_angle -= TWO_PI;
-            }
-            if let Some(vertex) = vertices.get_mut(fan_offset) {
-                let mut pos = Float3::new(0.0, 0.0, 0.0);
-                set_polar2d(&mut pos, fan_angle, 24.0);
-                pos += centre;
-                vertex.pos = transform_vertex(pos, game_manager, render_origin);
-                vertex.rhw = 1.0;
-                vertex.diffuse = 0x7060_0040;
-            }
-            fan_angle += small_step;
-            fan_offset += 1;
-        }
-        events.push(EffectEvent::DrawTriangleFan {
-            effect_index,
-            vertex_offset: fan_offset - (small_segments as usize + 1),
-            vertex_count: (small_segments + 1) as u32,
-        });
-    }
 }
 
 fn draw_ring(
@@ -2286,218 +2017,6 @@ fn draw_ring(
         effect_index,
         vertex_count: (2 * (effect.segments + 1)) as u32,
     });
-}
-
-fn draw_strip27(
-    effect: &mut Effect,
-    effect_index: usize,
-    game_manager: &GameManager,
-    render_origin: PlayerRenderOrigin,
-    events: &mut Vec<EffectEvent>,
-) {
-    if effect.draw_flag != 0 {
-        let Some(vertices) = effect.vertices.flat_mut() else {
-            return;
-        };
-        let origin = effect.position;
-        let radius = effect.radius;
-        let write = |slot: Option<&mut EffectVertex>, x: f32, y: f32, diffuse: u32| {
-            if let Some(vertex) = slot {
-                vertex.pos = Float3::new(
-                    game_manager.transform_popup_x(render_origin.x, x),
-                    game_manager.transform_popup_y(render_origin.y, y),
-                    origin.z,
-                );
-                vertex.rhw = 1.0;
-                vertex.diffuse = diffuse;
-            }
-        };
-        write(vertices.get_mut(0), origin.x - radius, 0.0, 0x7060_0040);
-        write(vertices.get_mut(1), origin.x - radius, 448.0, 0x7060_0040);
-        write(vertices.get_mut(2), origin.x, 0.0, 0x3060_0040);
-        write(vertices.get_mut(3), origin.x, 448.0, 0x3060_0040);
-        write(vertices.get_mut(4), origin.x + radius, 0.0, 0x7060_0040);
-        write(vertices.get_mut(5), origin.x + radius, 448.0, 0x7060_0040);
-    }
-    events.push(EffectEvent::DrawTriangleStrip {
-        effect_index,
-        vertex_offset: 0,
-        vertex_count: 6,
-    });
-}
-
-fn draw_strip36(
-    effect: &mut Effect,
-    effect_index: usize,
-    game_manager: &GameManager,
-    render_origin: PlayerRenderOrigin,
-    events: &mut Vec<EffectEvent>,
-) {
-    if effect.draw_flag != 0 {
-        let Some(vertices) = effect.vertices.flat_mut() else {
-            return;
-        };
-        let origin = effect.position;
-        let radius = effect.radius;
-        let write = |slot: Option<&mut EffectVertex>, x: f32, y: f32, diffuse: u32| {
-            if let Some(vertex) = slot {
-                vertex.pos = Float3::new(
-                    game_manager.transform_popup_x(render_origin.x, x),
-                    game_manager.transform_popup_y(render_origin.y, y),
-                    origin.z,
-                );
-                vertex.rhw = 1.0;
-                vertex.diffuse = diffuse;
-            }
-        };
-        write(vertices.get_mut(0), -144.0, origin.y - radius, 0x7060_0040);
-        write(vertices.get_mut(1), 144.0, origin.y - radius, 0x7060_0040);
-        write(vertices.get_mut(2), -144.0, origin.y, 0x3060_0040);
-        write(vertices.get_mut(3), 144.0, origin.y, 0x3060_0040);
-        write(vertices.get_mut(4), -144.0, origin.y + radius, 0x7060_0040);
-        write(vertices.get_mut(5), 144.0, origin.y + radius, 0x7060_0040);
-    }
-    events.push(EffectEvent::DrawTriangleStrip {
-        effect_index,
-        vertex_offset: 0,
-        vertex_count: 6,
-    });
-}
-
-fn draw_type37(
-    effect: &mut Effect,
-    effect_index: usize,
-    game_manager: &GameManager,
-    render_origin: PlayerRenderOrigin,
-    events: &mut Vec<EffectEvent>,
-) {
-    if effect.draw_flag != 0 {
-        let Some(vertices) = effect.vertices.flat_mut() else {
-            return;
-        };
-        let origin = effect.position;
-        let radius = effect.radius;
-        let write = |slot: Option<&mut EffectVertex>, x: f32, y: f32, diffuse: u32| {
-            if let Some(vertex) = slot {
-                vertex.pos = Float3::new(
-                    game_manager.transform_popup_x(render_origin.x, x),
-                    game_manager.transform_popup_y(render_origin.y, y),
-                    origin.z,
-                );
-                vertex.rhw = 1.0;
-                vertex.diffuse = diffuse;
-            }
-        };
-        write(vertices.get_mut(0), origin.x - radius, 0.0, 0x7060_0040);
-        write(vertices.get_mut(1), origin.x - radius, 448.0, 0x7060_0040);
-        write(vertices.get_mut(2), origin.x, 0.0, 0x3060_0040);
-        write(vertices.get_mut(3), origin.x, 448.0, 0x3060_0040);
-        write(vertices.get_mut(4), origin.x + radius, 0.0, 0x7060_0040);
-        write(vertices.get_mut(5), origin.x + radius, 448.0, 0x7060_0040);
-        write(vertices.get_mut(6), -144.0, origin.y - radius, 0x7060_0040);
-        write(vertices.get_mut(7), 144.0, origin.y - radius, 0x7060_0040);
-        write(vertices.get_mut(8), -144.0, origin.y, 0x3060_0040);
-        write(vertices.get_mut(9), 144.0, origin.y, 0x3060_0040);
-        write(vertices.get_mut(10), -144.0, origin.y + radius, 0x7060_0040);
-        write(vertices.get_mut(11), 144.0, origin.y + radius, 0x7060_0040);
-        events.push(EffectEvent::DrawTriangleStrip {
-            effect_index,
-            vertex_offset: 0,
-            vertex_count: 6,
-        });
-        events.push(EffectEvent::DrawTriangleStrip {
-            effect_index,
-            vertex_offset: 6,
-            vertex_count: 6,
-        });
-    }
-}
-
-fn draw_type34(
-    effect: &mut Effect,
-    effect_index: usize,
-    game_manager: &GameManager,
-    render_origin: PlayerRenderOrigin,
-    events: &mut Vec<EffectEvent>,
-) {
-    let Some(vertices) = effect.vertices.type34_mut() else {
-        return;
-    };
-    let alpha = if vertices.state00 == 0 {
-        255u8
-    } else {
-        (255i32.wrapping_sub(effect.timer.current.wrapping_mul(255) / 50)) as u8
-    };
-    let origin = effect.position;
-    let width50 = vertices.width50;
-    let mut angle = -PI;
-    let _ = wrap_add(angle, -FRAC_PI_2);
-    if let Some(center) = vertices.fan54.get_mut(0) {
-        center.pos = transform_vertex(origin, game_manager, render_origin);
-        center.diffuse = ((alpha as u32) << 22) | 0x00FF_0000;
-        center.rhw = 1.0;
-    }
-    let fan_color = ((alpha as u32) << 24) | 0x00FF_0000;
-    for index in 0..32usize {
-        if angle >= PI {
-            angle -= TWO_PI;
-        }
-        if let Some(vertex) = vertices.fan54.get_mut(index + 1) {
-            let mut pos = Float3::new(0.0, 0.0, 0.0);
-            set_polar2d(&mut pos, angle, width50);
-            pos += origin;
-            vertex.pos = transform_vertex(pos, game_manager, render_origin);
-            vertex.diffuse = fan_color;
-            vertex.rhw = 1.0;
-        }
-        angle += 0.202_683_4;
-    }
-    events.push(EffectEvent::DrawTriangleFan {
-        effect_index,
-        vertex_offset: 0,
-        vertex_count: 33,
-    });
-    events.push(EffectEvent::FlushVertexBuffer { effect_index });
-    let line_color = ((alpha as u32) << 24) | 0x00FF_FFFF;
-    let mut layer = 0usize;
-    loop {
-        for index in 0..32usize {
-            if angle >= PI {
-                angle -= TWO_PI;
-            }
-            let jitter = vertices
-                .jitter_ce8
-                .get(layer)
-                .and_then(|row| row.get(index))
-                .copied()
-                .unwrap_or(0.0);
-            if let Some(row) = vertices.lines2e8.get_mut(layer)
-                && let Some(vertex) = row.get_mut(index)
-            {
-                let mut pos = Float3::new(0.0, 0.0, 0.0);
-                set_polar2d(&mut pos, angle, jitter + width50);
-                pos += origin;
-                vertex.pos = transform_vertex(pos, game_manager, render_origin);
-                vertex.diffuse = line_color;
-                vertex.rhw = 1.0;
-            }
-            angle += 0.202_683_4;
-        }
-        events.push(EffectEvent::DrawLineStrip {
-            effect_index,
-            layer,
-            vertex_count: 32,
-        });
-        if vertices.state00 == 0 {
-            break;
-        }
-        angle += 0.050_670_85;
-        layer += 1;
-        if layer >= 4 {
-            break;
-        }
-    }
-    vertices.unknown4c = 0;
 }
 
 #[cfg(test)]

@@ -32,3 +32,61 @@ pub fn check_focus_area(
 ) -> bool {
     pentagon_focus_area(player, other, source)
 }
+
+use crate::core::effect::{Effect, EffectEvent, set_polar2d, transform_vertex};
+use crate::core::gamemanager::GameManager;
+use crate::core::player::PlayerRenderOrigin;
+use crate::core::unsorted::types::wrap_add;
+
+pub(crate) fn draw_effect_type31(
+    effect: &mut Effect,
+    effect_index: usize,
+    game_manager: &GameManager,
+    render_origin: PlayerRenderOrigin,
+    events: &mut Vec<EffectEvent>,
+) {
+    if effect.draw_flag != 0 {
+        let Some(vertices) = effect.vertices.flat_mut() else {
+            return;
+        };
+        let mut points = [Float3::default(); 10];
+        let mut angle = effect.angle;
+        set_polar2d(&mut points[0], angle, effect.radius);
+        for point_index in [2usize, 4, 6, 8] {
+            angle = wrap_add(angle, 1.256_637_1);
+            set_polar2d(&mut points[point_index], angle, effect.radius);
+        }
+        points[1] = (points[0] - points[4]) / 1.618 + points[4];
+        points[3] = (points[2] - points[6]) / 1.618 + points[6];
+        points[5] = (points[4] - points[8]) / 1.618 + points[8];
+        points[7] = (points[6] - points[0]) / 1.618 + points[0];
+        points[9] = (points[8] - points[2]) / 1.618 + points[2];
+        for point in &mut points {
+            point.z = 0.0;
+        }
+        let origin = effect.position;
+        if let Some(center) = vertices.get_mut(0) {
+            center.pos = transform_vertex(origin, game_manager, render_origin);
+            center.rhw = 1.0;
+            center.diffuse = 0x2060_0040;
+        }
+        for (point_index, point) in points.iter().enumerate() {
+            if let Some(vertex) = vertices.get_mut(point_index + 1) {
+                vertex.pos = transform_vertex(*point + origin, game_manager, render_origin);
+                vertex.rhw = 1.0;
+                vertex.diffuse = 0x7060_0040;
+            }
+        }
+        if let Some(vertex) = vertices.get_mut(11) {
+            vertex.pos = transform_vertex(points[0] + origin, game_manager, render_origin);
+            vertex.rhw = 1.0;
+            vertex.diffuse = 0x7060_0040;
+        }
+    }
+    events.push(EffectEvent::DrawTriangleFan {
+        effect_index,
+        vertex_offset: 0,
+        vertex_count: 12,
+    });
+}
+
