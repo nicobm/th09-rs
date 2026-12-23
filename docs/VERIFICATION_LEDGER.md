@@ -126,12 +126,12 @@ diagnostic; do not copy its output by hand into these tables.
 | Metric | Covered | Required | Coverage |
 | :--- | ---: | ---: | ---: |
 | Golden format / pipeline checks | 76 | 76 | 100.00% |
-| Headless scenarios | 43 | 43 | 100.00% |
+| Headless scenarios | 44 | 44 | 100.00% |
 | Live-asset scenarios | 8 | 8 | 100.00% |
-| All required scenarios | 51 | 51 | 100.00% |
+| All required scenarios | 52 | 52 | 100.00% |
 | Engineering guardrails | 3 | 3 | 100.00% |
 
-Detected Rust `#[test]` functions: 346.
+Detected Rust `#[test]` functions: 347.
 
 ### Engineering guardrails
 
@@ -264,6 +264,7 @@ Guardrails passing: 3 / 3 (100.00%).
 | ending_runtime | headless | `test:src/core/ending.rs::update_handles_text_wait_skip_and_staff_switch` | covered | Ending script text wait, skip and staff ANM switch |
 | replay_runtime_playback | headless | `test:src/core/replay.rs::playback_restores_header_side_state_rng_and_input_streams` | covered | Replay runtime playback input/FPS restoration |
 | replay_runtime_recording | headless | `test:src/core/gamemanager/gameplay.rs::gameplay_update_records_replay_and_exposes_save_snapshot` | covered | Gameplay frame-sync recording, save snapshot and T9RP replay encoding |
+| replay_input_sync_idempotent | headless | `test:src/core/replay.rs::record_on_update2_preserves_precaptured_pressed_edges` | covered | Replay frame-sync preserves caller-captured pressed edges for menu/dialogue input |
 | replay_multistage_recording | headless | `test:src/core/replay.rs::recording_two_stages_keeps_independent_stage_buffers` | covered | Shared ReplayManager records distinct per-stage stream buffers and encodes both |
 | stage_progression_carry | headless | `test:src/core/gamemanager/gameplay.rs::next_stage_manager_advances_stage_and_preserves_stage_state` | covered | Next-stage GameManager carry increments stage, clears round flags and preserves score/characters |
 | stage_fresh_restart | headless | `test:src/core/gamemanager/gameplay.rs::fresh_stage_manager_resets_round_runtime_and_used_characters` | covered | Fresh-stage GameManager carry clears round score/phase, flags and used-character bookkeeping |

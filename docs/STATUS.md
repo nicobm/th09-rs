@@ -411,7 +411,7 @@ Milestone M0/M1/M2/M3 foundation — title menus/selection and a playable first-
       captures, plus real-archive dialogue, HUD/death result transition, demo
       replay playback, all 14 ending scripts and live PulseAudio/BGM/SE
       playback — with visual and state assertions. Verification ledger now
-      reports 76/76 formats, 43/43 headless, 8/8 live-asset and 51/51 all
+      reports 76/76 formats, 44/44 headless, 8/8 live-asset and 52/52 all
       scenarios (100.00% each), 3/3 guardrails.
 - [x] Headless/fast verification mode: `TH09_HEADLESS=1` creates the Wayland
       window hidden without fullscreen, and `TH09_FAST_FRAMES=1` advances 60 Hz
@@ -420,8 +420,8 @@ Milestone M0/M1/M2/M3 foundation — title menus/selection and a playable first-
       the 640×480 `COPY_SRC` frame texture. These hooks are only for automated
       `verify_gameplay` runs; normal launches keep the fullscreen visible
       Wayland path unchanged.
-- [x] 322 unit tests + 5 port-ledger + 5 verify-ledger + 14 CLI integration
-      tests = 346 passing; clippy clean.
+- [x] 323 unit tests + 5 port-ledger + 5 verify-ledger + 14 CLI integration
+      tests = 347 passing; clippy clean.
 - [x] Pure-Rust dependency audit: replaced `chrono` with `src/datetime.rs`
       (Gregorian civil conversion + TZif v1/v2/v3 local-offset parser),
       `directories` with `src/xdg.rs`, `env_logger` with `src/logging.rs` and
@@ -456,10 +456,10 @@ Milestone M0/M1/M2/M3 foundation — title menus/selection and a playable first-
 - The playable flow now covers title/menus, Story/Extra multi-stage
   progression, fresh-stage retry commands, round/result transitions, ending
   handoff, replay recording/playback/save and score publication.
-- The headless verification ledger covers 43 scenarios, 76 formats and 3
+- The headless verification ledger covers 44 scenarios, 76 formats and 3
   guardrails from Rust tests; the eight live-asset `verify_gameplay` cases
-  require user-supplied Japanese v1.50a assets and are not runnable in a
-  data-free checkout.
+  require user-supplied Japanese v1.50a assets and were validated against a
+  local zip with the two expected archive checksums.
 - Remaining work is validation against user-supplied real assets and any
   upstream behavioral corrections discovered there; no network or bundled game
   data is planned.

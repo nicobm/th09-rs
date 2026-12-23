@@ -82,9 +82,9 @@ required runtime scenario rows and repository guardrails.
 | Metric | Covered | Required | Coverage |
 | :--- | ---: | ---: | ---: |
 | Golden format / pipeline checks | 76 | 76 | 100.00% |
-| Headless scenarios | 43 | 43 | 100.00% |
+| Headless scenarios | 44 | 44 | 100.00% |
 | Live-asset scenarios | 8 | 8 | 100.00% |
-| All required scenarios | 51 | 51 | 100.00% |
+| All required scenarios | 52 | 52 | 100.00% |
 | Engineering guardrails | 3 | 3 | 100.00% |
 <!-- VERIFY-LEDGER:END -->
 

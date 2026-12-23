@@ -35,6 +35,7 @@ game_manager_ex_gauge_reward	headless	test:src/core/gamemanager/gameplay.rs::ex_
 ending_runtime	headless	test:src/core/ending.rs::update_handles_text_wait_skip_and_staff_switch	Ending script text wait, skip and staff ANM switch
 replay_runtime_playback	headless	test:src/core/replay.rs::playback_restores_header_side_state_rng_and_input_streams	Replay runtime playback input/FPS restoration
 replay_runtime_recording	headless	test:src/core/gamemanager/gameplay.rs::gameplay_update_records_replay_and_exposes_save_snapshot	Gameplay frame-sync recording, save snapshot and T9RP replay encoding
+replay_input_sync_idempotent	headless	test:src/core/replay.rs::record_on_update2_preserves_precaptured_pressed_edges	Replay frame-sync preserves caller-captured pressed edges for menu/dialogue input
 replay_multistage_recording	headless	test:src/core/replay.rs::recording_two_stages_keeps_independent_stage_buffers	Shared ReplayManager records distinct per-stage stream buffers and encodes both
 stage_progression_carry	headless	test:src/core/gamemanager/gameplay.rs::next_stage_manager_advances_stage_and_preserves_stage_state	Next-stage GameManager carry increments stage, clears round flags and preserves score/characters
 stage_fresh_restart	headless	test:src/core/gamemanager/gameplay.rs::fresh_stage_manager_resets_round_runtime_and_used_characters	Fresh-stage GameManager carry clears round score/phase, flags and used-character bookkeeping

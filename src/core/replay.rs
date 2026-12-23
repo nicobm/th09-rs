@@ -422,7 +422,9 @@ impl ReplayManager {
         rng.reset_generation_count();
         for state in &mut inputs.states {
             let current = state.current_input;
-            state.set_history_current(current);
+            if state.history_current != current {
+                state.set_history_current(current);
+            }
             state.update_history();
         }
         gm.replay_pause_recorded = 0;
@@ -891,6 +893,25 @@ mod tests {
             manager.record_on_update2(&mut inputs, &mut gm, &mut rng, &config);
         }
         assert_eq!(inputs.states[0].auxiliary_2a, 8);
+    }
+
+    #[test]
+    fn record_on_update2_preserves_precaptured_pressed_edges() {
+        let mut manager = ReplayManager::new();
+        let mut inputs = InputStates::new();
+        inputs.states[0].update_live(1);
+        inputs.capture_all_history_from_live();
+        assert_eq!(inputs.states[0].history_pressed, 1);
+        let mut gm = GameManager::default();
+        let mut rng = Rng::new(1);
+        let config = GameConfig::initialize();
+        assert_eq!(
+            manager.record_on_update2(&mut inputs, &mut gm, &mut rng, &config),
+            1
+        );
+        assert_eq!(inputs.states[0].history_current, 1);
+        assert_eq!(inputs.states[0].history_previous, 0);
+        assert_eq!(inputs.states[0].history_pressed, 1);
     }
 
     #[test]
