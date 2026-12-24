@@ -76,6 +76,15 @@ fn joydev_button_map_from_key_bits(key_bits: &[u16]) -> Vec<u16> {
     out
 }
 
+/// True when the device exposes buttons in the Linux gamepad range
+/// (`BTN_JOYSTICK` 0x120 .. `BTN_THUMBR` 0x13e). Pointer/tablet joydev nodes
+/// expose only mouse/touch codes and must not drive game input.
+fn has_gamepad_buttons(codes: &[u16]) -> bool {
+    codes
+        .iter()
+        .any(|&code| (BTN_JOYSTICK..=BTN_THUMBR).contains(&code))
+}
+
 fn canonical_button(code: u16) -> Option<usize> {
     match code {
         BTN_A => Some(0),
@@ -125,13 +134,8 @@ impl LinuxJsDevice {
         .map(|s| joydev_button_map_from_key_bits(&parse_linux_bitmask(&s)))
         .unwrap_or_default();
         let semantic_gamepad = button_map.contains(&BTN_A);
-        // Skip pointer/tablet joydev nodes (e.g. SPICE vdagent tablet) that
-        // expose only BTN_MISC mouse buttons and no joystick/gamepad buttons.
-        if !button_map.is_empty()
-            && !button_map
-                .iter()
-                .any(|&code| (BTN_JOYSTICK..=KEY_MAX).contains(&code))
-        {
+        if !has_gamepad_buttons(&button_map) {
+            log::info!("ignoring non-gamepad js device: {name} ({path})");
             return None;
         }
         log::info!("gamepad connected: {name} ({path})");
@@ -317,6 +321,19 @@ mod tests {
     #[test]
     fn select_button_index_matches_xbox_layout() {
         assert_eq!(SELECT_BUTTON, 8);
+    }
+
+    #[test]
+    fn non_gamepad_pointer_devices_are_rejected() {
+        const BTN_LEFT: u16 = 0x110;
+        const BTN_EXTRA: u16 = 0x114;
+        const BTN_TOUCH: u16 = 0x14a;
+        let pointer_codes: Vec<u16> = (BTN_LEFT..=BTN_EXTRA).chain([BTN_TOUCH]).collect();
+        assert!(!has_gamepad_buttons(&pointer_codes));
+        assert!(!has_gamepad_buttons(&[]));
+        assert!(has_gamepad_buttons(&[BTN_LEFT, BTN_A]));
+        assert!(has_gamepad_buttons(&[BTN_JOYSTICK]));
+        assert!(has_gamepad_buttons(&[BTN_THUMBR]));
     }
 
     #[test]

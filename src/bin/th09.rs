@@ -2,7 +2,6 @@
 //! data / cwd, or run the headless `verify` and rootless `install` commands.
 
 #![forbid(unsafe_code)]
-#![allow(clippy::unwrap_used, clippy::panic)]
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;

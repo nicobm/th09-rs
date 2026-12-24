@@ -18,5 +18,5 @@
     { "label": "GitHub", "url": "https://github.com/nicobm/th09-rs" }
   ],
   "tags": ["rust", "touhou", "linux", "wayland", "vulkan", "source-port"],
-  "notes": "Pure safe Rust (Edition 2024) port of Touhou 09 v1.50a. Users must supply their own game files (th09.dat, thbgm.dat); the repository includes no assets. Initial milestone: Wayland/Vulkan/oxisound-pulse platform, rootless installer/CLI, formats (PBGZ/LZSS/cipher, ANM, ECL, STD, FrontMessage, replay, score.dat, cfg, thbgm), input/replay-state core, 90-opcode ANM VM, 35-opcode STD background script/camera interpreter, and boot diagnostic screen. Gameplay translation in progress."
+  "notes": "Pure safe Rust (Edition 2024) port of Touhou 09 v1.50a. Users must supply their own game files (th09.dat, thbgm.dat); the repository includes no assets. Title/menus, options, music room, replay browser and recording/playback, result screens, endings, multi-stage Story/Extra progression and playable dual-side stages work with real assets; network play is intentionally excluded. See README.md and the generated ledgers for current coverage."
 }

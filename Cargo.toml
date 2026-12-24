@@ -34,18 +34,14 @@ path = "tools/verify_gameplay.rs"
 name = "cli"
 path = "tools/cli.rs"
 
-[features]
-default = ["vulkan"]
-# Wayland-only window/input + Vulkan renderer. No X11, no SDL, no native toolchain: winit
-# uses libwayland via dlopen and wgpu loads libvulkan at runtime.
-vulkan = ["dep:winit", "dep:wgpu", "dep:pollster"]
-
+# Wayland-only window/input + Vulkan renderer. No X11, no SDL, no native
+# toolchain: winit uses libwayland via dlopen and wgpu loads libvulkan at runtime.
 [dependencies]
 anyhow = "1.0.104"
 log = { version = "0.4.34", features = ["std"] }
-pollster = { version = "1.0.1", optional = true }
-wgpu = { version = "30", default-features = false, features = ["std", "parking_lot", "vulkan", "wgsl"], optional = true }
-winit = { version = "0.30", default-features = false, features = ["wayland", "wayland-dlopen", "wayland-csd-adwaita", "rwh_06"], optional = true }
+pollster = "1.0.1"
+wgpu = { version = "30", default-features = false, features = ["std", "parking_lot", "vulkan", "wgsl"] }
+winit = { version = "0.30", default-features = false, features = ["wayland", "wayland-dlopen", "wayland-csd-adwaita", "rwh_06"] }
 
 # Pure-Rust image/text/archive/audio stack. No C/C++ libraries are linked by the crate.
 ab_glyph = "0.2"

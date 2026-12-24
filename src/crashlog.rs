@@ -201,7 +201,9 @@ mod tests {
             &["w1".into()],
         );
         assert!(
-            t.contains("version: ") && t.contains("backtrace:\n  0: main") && t.ends_with("w1\n")
+            t.contains(&format!("version: {}", crate::version::label()))
+                && t.contains("backtrace:\n  0: main")
+                && t.ends_with("w1\n")
         );
         assert_eq!(headline(&t), "th09.dat: not found\nsecond line");
         let t = report_text("panic", "boom", None, &[]);

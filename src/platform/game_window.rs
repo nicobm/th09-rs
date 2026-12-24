@@ -266,7 +266,6 @@ pub struct PresentEffects {
 
 /// `ActivateGameWindow`: Wayland compositor activation request replacing the
 /// Win32 foreground-thread attach/timeout dance.
-#[cfg(feature = "vulkan")]
 pub fn activate_game_window(window: &winit::window::Window) {
     window.focus_window();
     log::debug!("activated game window through compositor focus request");
