@@ -8,7 +8,7 @@ Pure safe Rust 2024 translation of **東方花映塚　～ Phantasmagoria of Flo
 
 ## Install
 
-Dependencies: Rust 1.98+, a C linker, a Wayland session, a Vulkan GPU driver, and PipeWire/PulseAudio. No C/C++ development libraries are required.
+Dependencies: Rust 1.98+, a C linker, a Wayland session, Vulkan (or OpenGL/Mesa Zink fallback), and PipeWire/PulseAudio. No C/C++ development libraries are required.
 
 ```bash
 cargo build --release
@@ -33,7 +33,7 @@ th09
 th09 --assets "/path/to/TH09_folder"
 ```
 
-Controls: `WASD` move, `J` shoot/confirm, `K` bomb/cancel, `L` focus, `I` skip, `Esc` pause/menu, `F11` fullscreen; arrows/`Z`/`X`/`Shift` also work. Up to two gamepads are read from `/dev/input/js*`.
+Controls: `WASD` move, `J` shoot/confirm, `K` bomb/cancel, `L` focus, `I` skip, `Enter` accept, `Esc` pause/back, `F11` fullscreen; arrows/`Z`/`X`/`Shift` also work. Use `TH09_BACKEND=gl` to force OpenGL/Zink. Up to two plug-and-play Xbox-layout gamepads are read from `/dev/input/js*`.
 
 ## Required Game Files
 
@@ -49,7 +49,7 @@ No game data is included. Supply both archives from your Japanese v1.50a copy:
 ## Technologies
 
 - Rust 2024, `#![forbid(unsafe_code)]`, `clippy::unwrap_used` and `clippy::panic` denied.
-- `winit` (Wayland-only) and `wgpu` (Vulkan only); `oxisound-pulse` native audio.
+- `winit` (Wayland-only) and `wgpu` (Vulkan with OpenGL/Zink fallback); `oxisound-pulse` native audio.
 - Pure-Rust archive, image, text, audio, and on-disk format codecs; no SDL, X11, or C/C++ libraries.
 - Rust-only repository: all code, tests, tools, generators and automation are Rust; no Python, shell scripts or other programming languages are used.
 

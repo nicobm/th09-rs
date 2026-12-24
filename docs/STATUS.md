@@ -16,7 +16,7 @@ Milestone M0/M1/M2/M3 foundation — title menus/selection and a playable first-
       `clippy::unwrap_used`/`clippy::panic` denied, clean clippy.
 - [x] Pure-Rust dependency set; no C/C++ libraries linked.
 - [x] Wayland-only winit 0.30 window + CJK CSD title font selection.
-- [x] Vulkan-only wgpu 30 renderer (640×480 logical target, scaled blit,
+- [x] Vulkan + OpenGL/Zink fallback wgpu 30 renderer (640×480 logical target, scaled blit,
       texture upload/copy/capture, self-copy scratch, device-loss reupload,
       CPU text rasterizer).
 - [x] Rootless XDG installer and headless CLI (`verify`, `install`,

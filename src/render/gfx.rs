@@ -623,6 +623,18 @@ impl Gpu {
     }
 }
 
+fn forces_gl_backend(value: Option<&str>) -> bool {
+    value.is_some_and(|v| matches!(v.to_ascii_lowercase().as_str(), "gl" | "zink"))
+}
+
+fn backend_order(force_gl: bool) -> [wgpu::Backends; 2] {
+    if force_gl {
+        [wgpu::Backends::GL, wgpu::Backends::VULKAN]
+    } else {
+        [wgpu::Backends::VULKAN, wgpu::Backends::GL]
+    }
+}
+
 impl Gfx {
     // The display handle backs the Wayland surface; logic pacing is separate (app.rs).
     pub async fn new(
@@ -630,16 +642,40 @@ impl Gfx {
         display: winit::event_loop::OwnedDisplayHandle,
     ) -> anyhow::Result<Self> {
         let size = window.inner_size();
-        let mut desc = wgpu::InstanceDescriptor::new_with_display_handle(Box::new(display));
-        desc.backends = wgpu::Backends::VULKAN;
-        let instance = wgpu::Instance::new(desc);
-        let surface = instance.create_surface(window.clone())?;
-        let adapter = instance
-            .request_adapter(&wgpu::RequestAdapterOptions {
-                compatible_surface: Some(&surface),
-                ..Default::default()
-            })
-            .await?;
+        let force_gl = forces_gl_backend(std::env::var("TH09_BACKEND").ok().as_deref());
+        let mut chosen = None;
+        let mut errors = Vec::new();
+        for backend in backend_order(force_gl) {
+            let mut desc =
+                wgpu::InstanceDescriptor::new_with_display_handle(Box::new(display.clone()));
+            desc.backends = backend;
+            let instance = wgpu::Instance::new(desc);
+            let surface = match instance.create_surface(window.clone()) {
+                Ok(surface) => surface,
+                Err(e) => {
+                    errors.push(format!("{backend:?} surface: {e}"));
+                    continue;
+                }
+            };
+            let adapter = match instance
+                .request_adapter(&wgpu::RequestAdapterOptions {
+                    compatible_surface: Some(&surface),
+                    ..Default::default()
+                })
+                .await
+            {
+                Ok(adapter) => adapter,
+                Err(e) => {
+                    errors.push(format!("{backend:?} adapter: {e}"));
+                    continue;
+                }
+            };
+            chosen = Some((instance, surface, adapter));
+            break;
+        }
+        let (instance, surface, adapter) = chosen.ok_or_else(|| {
+            anyhow::anyhow!("no usable GPU backend: {}", errors.join("; "))
+        })?;
         let info = adapter.get_info();
         log::info!(
             "adapter: {} ({:?}, {:?})",
@@ -670,12 +706,27 @@ impl Gfx {
 
     // Offscreen device for tests and tools: renders only into the 640x480 frame.
     pub async fn headless() -> anyhow::Result<Self> {
-        let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
-        desc.backends = wgpu::Backends::VULKAN;
-        let instance = wgpu::Instance::new(desc);
-        let adapter = instance
-            .request_adapter(&wgpu::RequestAdapterOptions::default())
-            .await?;
+        let force_gl = forces_gl_backend(std::env::var("TH09_BACKEND").ok().as_deref());
+        let mut chosen = None;
+        let mut errors = Vec::new();
+        for backend in backend_order(force_gl) {
+            let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
+            desc.backends = backend;
+            let instance = wgpu::Instance::new(desc);
+            match instance
+                .request_adapter(&wgpu::RequestAdapterOptions::default())
+                .await
+            {
+                Ok(adapter) => {
+                    chosen = Some((instance, adapter));
+                    break;
+                }
+                Err(e) => errors.push(format!("{backend:?} adapter: {e}")),
+            }
+        }
+        let (instance, adapter) = chosen.ok_or_else(|| {
+            anyhow::anyhow!("no usable GPU backend: {}", errors.join("; "))
+        })?;
         let (device, queue) = request_device(&adapter).await?;
         let config = wgpu::SurfaceConfiguration {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
@@ -1984,6 +2035,22 @@ fn copy_region(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn backend_order_prefers_vulkan_and_honors_gl_override() {
+        assert!(forces_gl_backend(Some("gl")));
+        assert!(forces_gl_backend(Some("ZINK")));
+        assert!(!forces_gl_backend(Some("vulkan")));
+        assert!(!forces_gl_backend(None));
+        assert_eq!(
+            backend_order(false),
+            [wgpu::Backends::VULKAN, wgpu::Backends::GL]
+        );
+        assert_eq!(
+            backend_order(true),
+            [wgpu::Backends::GL, wgpu::Backends::VULKAN]
+        );
+    }
 
     // One headless device at a time: parallel Vulkan device creation can deadlock in the driver.
     fn gpu_lock() -> std::sync::MutexGuard<'static, ()> {

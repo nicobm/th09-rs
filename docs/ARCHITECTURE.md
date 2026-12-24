@@ -17,7 +17,7 @@ formats ──► core ──► app (winit Wayland + wgpu + oxisound-pulse)
 | `src/formats` | Pure parsers/writers: PBGZ archive, cipher table, LZSS, `th09.cfg`, replay `T9RP`, `score.dat`, `thbgm.fmt`, ANM, ECL (corrected timeline/subroutine table order), STD, FrontMessage, SHT player shot descriptors, Shift-JIS, PNG/JPEG header dims | filesystem, GPU, audio, `unsafe` |
 | `src/core` | Platform-free logic: input/replay state, RNG, ZunTimer, priority chain, vectors/colors/angles, pinned math, `.std` background script/camera/fog, ANM VM, `SpriteEngine` draw/text runtime, `AsciiText` screen text, `MainMenu` state machine, `GameManager` (runtime fields, coordinate bounds, opponent-selection tables/logic), `core::player` (movement/options, SHT shot spawn/update callbacks, charge attack, collision regions/queries and damage helpers), session state | window, GPU, audio device, filesystem |
 | `src/out` | `Recorder`, `DrawCmd`, `ResCmd` command lists and texture handles | game state |
-| `src/render` | `Gfx` (wgpu Vulkan only, 640×480 frame, scaled blit, device-loss reupload) and CPU text rasterizer | game state |
+| `src/render` | `Gfx` (wgpu Vulkan with OpenGL/Zink fallback, 640×480 frame, scaled blit, device-loss reupload) and CPU text rasterizer | game state |
 | `src/audio` | `Audio` on `oxisound-core`/`oxisound-pulse`, WAV parsing, streaming BGM ring, 54 SFX slots | game state |
 | app modules | winit Wayland event loop, direct startup, rootless installer, XDG storage, settings, input mux, Linux gamepad, boot status screen | game rules |
 | `src/bin/th09.rs` | `--assets`, `verify`, `install`, `--help` | — |
@@ -33,7 +33,7 @@ needed for the Wayland CSD title, installs `th09.log`/panic hooks, then starts
 The loader opens `th09.dat` into a PBGZ `Archive`, reads/validates `th09.cfg`
 (or initializes defaults and probes `thbgm.dat` for WAV/MIDI mode), parses
 `score.dat` (or builds canonical defaults), initializes `oxisound-pulse` audio,
-loads SE WAVs and `bgm/thbgm.fmt`, and creates the wgpu Vulkan surface.
+loads SE WAVs and `bgm/thbgm.fmt`, and creates the wgpu surface (Vulkan, falling back to OpenGL/Zink).
 
 ## Input and replay state
 
@@ -195,7 +195,7 @@ modelled after the original DirectSound streaming ring with loop points from
 
 ## Rendering
 
-`render::gfx::Gfx` is a wgpu 30 Vulkan-only renderer using a 640×480 logical
+`render::gfx::Gfx` is a wgpu 30 renderer (Vulkan with OpenGL/Zink fallback) using a 640×480 logical
 frame, hardware texture sampling/alpha blending/additive blending, depth state,
 viewport scissor, texture copy/readback, software text rasterization uploaded
 via `ResCmd::Text`, and full rebuild of pipelines/textures after device loss.
