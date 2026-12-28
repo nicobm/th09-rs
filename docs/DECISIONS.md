@@ -14,10 +14,13 @@ Technical choices and why they were made.
   titles use a small `FONTCONFIG_FILE` override pointed at a system font that
   covers the Japanese title (works on GNOME/Mutter as well as server-side
   decorators).
-- **Vulkan with OpenGL/Zink fallback (wgpu 30).** Matches `th08-rs` and the
-  other sibling ports; `wgpu` is built with only `vulkan`, `gles` and `wgsl`.
-  Backend selection tries `Backends::VULKAN`, then `Backends::GL`, and honors
-  `TH09_BACKEND=gl|zink` to force the fallback.
+- **Pure Vulkan default with mutually exclusive pure OpenGL/EGL build (wgpu 30).**
+  Matches the sibling ports; `wgpu` is built with `default-features = false`
+  and only `std`, `parking_lot` and `wgsl` in the base. The default `vulkan`
+  feature adds `wgpu/vulkan`; `--no-default-features --features gl` adds
+  `wgpu/gles` instead. Both features trigger a `compile_error!` together, and
+  there is no runtime `TH09_BACKEND` fallback. `build.rs` only warns when the
+  Vulkan-only build is missing a loader or ICD.
   The logical frame is 640×480, rooted in a render target texture so text
   uploads and future ANM surfaces compose before the scaled present.
 - **Pure-Rust `oxisound-core` + `oxisound-pulse`.** No `alsa-lib`, `libpulse`,

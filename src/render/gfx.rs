@@ -623,16 +623,14 @@ impl Gpu {
     }
 }
 
-fn forces_gl_backend(value: Option<&str>) -> bool {
-    value.is_some_and(|v| matches!(v.to_ascii_lowercase().as_str(), "gl" | "zink"))
+#[cfg(all(feature = "vulkan", not(feature = "gl")))]
+fn backend_order() -> [wgpu::Backends; 1] {
+    [wgpu::Backends::VULKAN]
 }
 
-fn backend_order(force_gl: bool) -> [wgpu::Backends; 2] {
-    if force_gl {
-        [wgpu::Backends::GL, wgpu::Backends::VULKAN]
-    } else {
-        [wgpu::Backends::VULKAN, wgpu::Backends::GL]
-    }
+#[cfg(all(feature = "gl", not(feature = "vulkan")))]
+fn backend_order() -> [wgpu::Backends; 1] {
+    [wgpu::Backends::GL]
 }
 
 impl Gfx {
@@ -642,10 +640,9 @@ impl Gfx {
         display: winit::event_loop::OwnedDisplayHandle,
     ) -> anyhow::Result<Self> {
         let size = window.inner_size();
-        let force_gl = forces_gl_backend(std::env::var("TH09_BACKEND").ok().as_deref());
         let mut chosen = None;
         let mut errors = Vec::new();
-        for backend in backend_order(force_gl) {
+        for backend in backend_order() {
             let mut desc =
                 wgpu::InstanceDescriptor::new_with_display_handle(Box::new(display.clone()));
             desc.backends = backend;
@@ -706,10 +703,9 @@ impl Gfx {
 
     // Offscreen device for tests and tools: renders only into the 640x480 frame.
     pub async fn headless() -> anyhow::Result<Self> {
-        let force_gl = forces_gl_backend(std::env::var("TH09_BACKEND").ok().as_deref());
         let mut chosen = None;
         let mut errors = Vec::new();
-        for backend in backend_order(force_gl) {
+        for backend in backend_order() {
             let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
             desc.backends = backend;
             let instance = wgpu::Instance::new(desc);
@@ -2037,19 +2033,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn backend_order_prefers_vulkan_and_honors_gl_override() {
-        assert!(forces_gl_backend(Some("gl")));
-        assert!(forces_gl_backend(Some("ZINK")));
-        assert!(!forces_gl_backend(Some("vulkan")));
-        assert!(!forces_gl_backend(None));
-        assert_eq!(
-            backend_order(false),
-            [wgpu::Backends::VULKAN, wgpu::Backends::GL]
-        );
-        assert_eq!(
-            backend_order(true),
-            [wgpu::Backends::GL, wgpu::Backends::VULKAN]
-        );
+    fn backend_order_matches_compiled_feature() {
+        #[cfg(all(feature = "vulkan", not(feature = "gl")))]
+        assert_eq!(backend_order(), [wgpu::Backends::VULKAN]);
+        #[cfg(all(feature = "gl", not(feature = "vulkan")))]
+        assert_eq!(backend_order(), [wgpu::Backends::GL]);
     }
 
     // One headless device at a time: parallel Vulkan device creation can deadlock in the driver.

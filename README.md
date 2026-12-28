@@ -8,15 +8,20 @@ Pure safe Rust 2024 translation of **東方花映塚　～ Phantasmagoria of Flo
 
 ## Install
 
-Dependencies: Rust 1.98+, a C linker, a Wayland session, Vulkan (or OpenGL/Mesa Zink fallback), and PipeWire/PulseAudio. No C/C++ development libraries are required.
+Dependencies: Rust 1.98+, a C linker, a Wayland session, PipeWire/PulseAudio, and a graphics runtime: the default Vulkan build needs the Vulkan loader + ICD, while the optional pure OpenGL/EGL build needs EGL/GLESv2 instead. No C/C++ development libraries are required.
 
 ```bash
+# Pure Vulkan (default):
 cargo build --release
+
+# Pure OpenGL/EGL without Vulkan:
+cargo build --release --no-default-features --features gl
+
 cargo run --release -- install "/path/to/TH09_folder_or_archive.zip"
 th09
 ```
 
-`--release` is recommended for playable performance.
+`--release` is recommended for playable performance. The two builds are mutually exclusive: `vulkan` is enabled by default, so `cargo build --release --features gl` fails with a compile error instead of producing a dual-backend binary. Cargo resolves features before running `build.rs`, so `build.rs` cannot switch backends automatically; for a Vulkan-only default build it only detects a missing Vulkan loader/ICD and prints the exact `--no-default-features --features gl` fallback command.
 
 ```bash
 th09 --version    # th09 v1.0.0 (commit <short-hash>)
@@ -33,7 +38,7 @@ th09
 th09 --assets "/path/to/TH09_folder"
 ```
 
-Controls: `WASD` move, `J` shoot/confirm, `K` bomb/cancel, `L` focus, `I` skip, `Enter` accept, `Esc` pause/back, `F11` fullscreen; arrows/`Z`/`X`/`Shift` also work. Use `TH09_BACKEND=gl` to force OpenGL/Zink. Up to two plug-and-play Xbox-layout gamepads are read from `/dev/input/js*`.
+Controls: `WASD` move, `J` shoot/confirm, `K` bomb/cancel, `L` focus, `I` skip, `Enter` accept, `Esc` pause/back, `F11` fullscreen; arrows/`Z`/`X`/`Shift` also work. Up to two plug-and-play Xbox-layout gamepads are read from `/dev/input/js*`.
 
 ## Required Game Files
 
@@ -49,7 +54,8 @@ No game data is included. Supply both archives from your Japanese v1.50a copy:
 ## Technologies
 
 - Rust 2024, `#![forbid(unsafe_code)]`, `clippy::unwrap_used` and `clippy::panic` denied.
-- `winit` (Wayland-only) and `wgpu` (Vulkan with OpenGL/Zink fallback); `oxisound-pulse` native audio.
+- `winit` (Wayland-only) and `wgpu` with a selectable compile-time backend: the default `vulkan` build is pure Vulkan (no `glow`/`khronos-egl` crates), while `--no-default-features --features gl` is pure OpenGL/EGL (no Vulkan backend crate); the two features are mutually exclusive. `oxisound-pulse` provides native audio.
+- Runtime native libraries are limited to Wayland (`libwayland-client`), audio, and the selected graphics stack: `libvulkan` for the default build or `libEGL`/`libGLESv2` for the `gl` build (plus `libxkbcommon` if applicable).
 - Pure-Rust archive, image, text, audio, and on-disk format codecs; no SDL, X11, or C/C++ libraries.
 - Rust-only repository: all code, tests, tools, generators and automation are Rust; no Python, shell scripts or other programming languages are used.
 

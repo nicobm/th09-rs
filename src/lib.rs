@@ -5,6 +5,18 @@
 #![forbid(unsafe_code)]
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::panic))]
 
+#[cfg(all(
+    feature = "platform",
+    not(any(feature = "vulkan", feature = "gl"))
+))]
+compile_error!("the `platform` feature requires either `vulkan` or `gl`");
+
+#[cfg(all(feature = "vulkan", feature = "gl"))]
+compile_error!(
+    "the `vulkan` and `gl` features are mutually exclusive; use \
+     `--no-default-features --features gl` for the pure OpenGL/EGL build"
+);
+
 pub mod app;
 pub mod audio;
 pub mod core;
