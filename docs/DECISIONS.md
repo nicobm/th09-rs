@@ -10,30 +10,38 @@ Technical choices and why they were made.
   Ruby or other programming languages are allowed, including small helper
   scripts; Markdown/TOML/CSV/TSV/JSON/SVG are docs, config and data only.
 - **Linux-only, Wayland-only.** `winit` 0.30 with only `wayland`,
-  `wayland-dlopen`, `wayland-csd-adwaita`, `rwh_06`. No X11, no SDL. CJK window
-  titles use a small `FONTCONFIG_FILE` override pointed at a system font that
-  covers the Japanese title (works on GNOME/Mutter as well as server-side
-  decorators).
+  `wayland-dlopen`, `rwh_06`. No X11, no SDL. Client-side fallback decorations
+  use `sctk`'s pure-Rust `fallback_frame`; `sctk-adwaita`, fontconfig /
+  `FONTCONFIG_FILE`, `fc-match`/`fc-list`, `gsettings` and `dbus-send` are not
+  used. Text/glyph font discovery walks XDG and standard system font
+  directories in pure Rust with `ab_glyph`.
 - **Pure Vulkan default with mutually exclusive pure OpenGL/EGL build (wgpu 30).**
   Matches the sibling ports; `wgpu` is built with `default-features = false`
   and only `std`, `parking_lot` and `wgsl` in the base. The default `vulkan`
   feature adds `wgpu/vulkan`; `--no-default-features --features gl` adds
   `wgpu/gles` instead. Both features trigger a `compile_error!` together, and
-  there is no runtime `TH09_BACKEND` fallback. `build.rs` only warns when the
-  Vulkan-only build is missing a loader or ICD.
+  there is no runtime `TH09_BACKEND` fallback. `build.rs` is pure Rust: it
+  only warns when the Vulkan-only build is missing a loader or ICD, detecting
+  loader/ICD paths with `std::fs` (no `ldconfig` subprocess).
   The logical frame is 640×480, rooted in a render target texture so text
   uploads and future ANM surfaces compose before the scaled present.
 - **Pure-Rust `oxisound-core` + `oxisound-pulse`.** No `alsa-lib`, `libpulse`,
   `cpal`, or C audio stack. A dedicated producer thread writes mixed stereo f32
-  chunks over the native PulseAudio/PipeWire socket protocol and retries/rebuilds
-  if the stream is lost.
+  chunks over the native PulseAudio/PipeWire Unix-socket protocol and
+  retries/rebuilds if the stream is lost.
 - **Minimal pure-Rust dependencies.** `image` (PNG/JPEG), `ab_glyph` (system
   CJK font), `encoding_rs` (Shift-JIS/CP932), `zip`, `sha2`, `libm` pinned
   `=0.2.16`, `bytemuck`, `thiserror`, `anyhow`, `log`. Local modules replace
   `chrono` (`datetime.rs`), `directories` (`xdg.rs`), `env_logger` (`logging.rs`)
-  and `hound` (RIFF/WAVE PCM parser). Wayland/Vulkan `-sys` bindings are Rust
-  crates that dynamically load system libraries through `dlopen`; no C compiler
-  is invoked and no native library is linked by the build.
+  and `hound` (RIFF/WAVE PCM parser). Build identity uses the pure-Rust `gix`
+  build-dependency (no `git` subprocess), and font discovery is a pure-Rust
+  directory walk (no `fc-list`/`fc-match`). No crates are vendored. Wayland,
+  XKB, Vulkan and EGL/GLES bindings are Rust crates that dynamically load
+  system libraries through `dlopen`; no C compiler is invoked and no native
+  library is linked by the build. `ldd` resolves only the standard Rust/Linux
+  runtime (`libc`, `libm`, `libgcc_s`, `ld-linux`). See
+  [NATIVE_AUDIT.md](NATIVE_AUDIT.md) for the precise runtime-library inventory
+  and the high-effort zero-C-runtime plan.
 - **Primary translation source: N0zoM1z0/th09.** More complete exactness and
   runtime replay parity plus semantic subsystem documentation; Cirno-Labs/th09
   is an independent cross-check oracle. See [SOURCE_CHOICE.md](SOURCE_CHOICE.md).

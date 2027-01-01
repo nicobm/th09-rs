@@ -54,7 +54,7 @@ anyhow = "1.0.104"
 log = { version = "0.4.34", features = ["std"] }
 pollster = { version = "1.0.1", optional = true }
 wgpu = { version = "30", optional = true, default-features = false, features = ["std", "parking_lot", "wgsl"] }
-winit = { version = "0.30", optional = true, default-features = false, features = ["wayland", "wayland-dlopen", "wayland-csd-adwaita", "rwh_06"] }
+winit = { version = "0.30", optional = true, default-features = false, features = ["wayland", "wayland-dlopen", "rwh_06"] }
 
 # Pure-Rust image/text/archive/audio stack. No C/C++ libraries are linked by the crate.
 ab_glyph = "0.2"
@@ -69,6 +69,10 @@ rustysynth = "1.3.8"
 sha2 = "0.10"
 thiserror = "2"
 zip = { version = "9", default-features = false, features = ["deflate"] }
+
+[build-dependencies]
+# Pure-Rust git implementation used by `build.rs` for `--version` identity.
+gix = { version = "0.90.0", default-features = false, features = ["status", "sha1"] }
 
 [lints.rust]
 unsafe_code = "forbid"

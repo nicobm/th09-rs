@@ -85,35 +85,159 @@ fn font_file_parses(path: &str) -> bool {
     })
 }
 
+const FONT_EXTENSIONS: &[&str] = &["ttf", "ttc", "otf", "otc"];
+const CJK_FONT_INDICATORS: &[&str] = &[
+    "cjk",
+    "droidsansfallback",
+    "wqy",
+    "japan",
+    "ipa",
+    "gothic",
+    "han",
+    "mplus",
+    "vlgothic",
+];
+
+fn push_unique_root(roots: &mut Vec<std::path::PathBuf>, path: std::path::PathBuf) {
+    if path.is_absolute() && !roots.contains(&path) {
+        roots.push(path);
+    }
+}
+
+// Pure-Rust replacement for fc-list/fc-match: the same standard font
+// directories fontconfig scans, plus XDG data directories and ~/.fonts.
+fn font_search_roots() -> Vec<std::path::PathBuf> {
+    let mut roots = Vec::new();
+    push_unique_root(&mut roots, std::path::PathBuf::from("/usr/share/fonts"));
+    push_unique_root(
+        &mut roots,
+        std::path::PathBuf::from("/usr/local/share/fonts"),
+    );
+    if let Some(xdg) = std::env::var_os("XDG_DATA_HOME") {
+        let xdg = std::path::PathBuf::from(xdg);
+        if xdg.is_absolute() {
+            push_unique_root(&mut roots, xdg.join("fonts"));
+        }
+    }
+    if let Some(home) = std::env::var_os("HOME") {
+        let home = std::path::PathBuf::from(home);
+        if home.is_absolute() {
+            push_unique_root(&mut roots, home.join(".local/share/fonts"));
+            push_unique_root(&mut roots, home.join(".fonts"));
+        }
+    }
+    if let Some(dirs) = std::env::var_os("XDG_DATA_DIRS") {
+        for dir in std::env::split_paths(&dirs) {
+            if dir.is_absolute() {
+                push_unique_root(&mut roots, dir.join("fonts"));
+            }
+        }
+    } else {
+        for dir in ["/usr/local/share", "/usr/share"] {
+            push_unique_root(&mut roots, std::path::PathBuf::from(dir).join("fonts"));
+        }
+    }
+    roots
+}
+
+fn collect_font_files(dir: &std::path::Path, out: &mut Vec<String>, depth: usize) {
+    if depth > 6 {
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Ok(kind) = entry.file_type() else {
+            continue;
+        };
+        if kind.is_dir() {
+            collect_font_files(&path, out, depth + 1);
+            continue;
+        }
+        // Follow font-file symlinks, but skip directory symlinks so a cyclic
+        // font directory cannot recurse forever.
+        if kind.is_symlink() && path.is_dir() {
+            continue;
+        }
+        if !path.is_file() {
+            continue;
+        }
+        let Some(ext) = path.extension().and_then(|ext| ext.to_str()) else {
+            continue;
+        };
+        if !FONT_EXTENSIONS
+            .iter()
+            .any(|known| ext.eq_ignore_ascii_case(known))
+        {
+            continue;
+        }
+        if let Some(path) = path.to_str() {
+            out.push(path.to_owned());
+        }
+    }
+}
+
+fn font_sort_key(path: &str) -> (u8, u8, u8, String) {
+    let lower = path.to_ascii_lowercase();
+    let cjk = if CJK_FONT_INDICATORS
+        .iter()
+        .any(|indicator| lower.contains(indicator))
+    {
+        0
+    } else {
+        1
+    };
+    let style = if lower.contains("regular") || lower.contains("medium") {
+        0
+    } else if lower.contains("bold")
+        || lower.contains("black")
+        || lower.contains("italic")
+        || lower.contains("oblique")
+        || lower.contains("thin")
+        || lower.contains("light")
+    {
+        2
+    } else {
+        1
+    };
+    let family = if lower.contains("sans") && !lower.contains("mono") {
+        0
+    } else if lower.contains("gothic")
+        || lower.contains("wqy")
+        || lower.contains("droidsansfallback")
+    {
+        1
+    } else if !lower.contains("serif") && !lower.contains("mono") {
+        2
+    } else if lower.contains("serif") {
+        3
+    } else {
+        4
+    };
+    (cjk, style, family, lower)
+}
+
 fn system_font_paths() -> Vec<String> {
     let mut paths = Vec::new();
-    if let Ok(output) = std::process::Command::new("fc-list")
-        .args([":lang=ja", "-f", "%{file}\n"])
-        .output()
-        && output.status.success()
-    {
-        paths.extend(
-            String::from_utf8_lossy(&output.stdout)
-                .lines()
-                .map(str::trim)
-                .filter(|line| !line.is_empty())
-                .map(str::to_owned),
-        );
+    for root in font_search_roots() {
+        collect_font_files(&root, &mut paths, 0);
     }
-    if let Ok(output) = std::process::Command::new("fc-match")
-        .args(["-f", "%{file}\n", "sans-serif"])
-        .output()
-        && output.status.success()
-    {
-        paths.extend(
-            String::from_utf8_lossy(&output.stdout)
-                .lines()
-                .map(str::trim)
-                .filter(|line| !line.is_empty())
-                .map(str::to_owned),
-        );
-    }
+    paths.sort_by_key(|path| font_sort_key(path));
+    paths.dedup();
     paths
+}
+
+fn font_covers_any(path: &str, missing: &[char]) -> bool {
+    use ab_glyph::Font;
+    let Ok(bytes) = std::fs::read(path) else {
+        return false;
+    };
+    let Ok(font) = ab_glyph::FontRef::try_from_slice_and_index(&bytes, 0) else {
+        return false;
+    };
+    missing.iter().any(|&c| font.glyph_id(c).0 != 0)
 }
 
 fn probe_covered(fonts: &[Face]) -> bool {
@@ -156,11 +280,23 @@ pub fn system_fonts(font: Option<&str>) -> Vec<Face> {
             return fonts;
         }
     }
+    use ab_glyph::Font;
     for path in system_font_paths() {
-        push_system_font(&mut fonts, &mut seen, &path);
         if probe_covered(&fonts) {
             return fonts;
         }
+        if seen.iter().any(|seen_path| seen_path == &path) {
+            continue;
+        }
+        let missing: Vec<char> = COVERAGE_PROBE
+            .chars()
+            .filter(|c| !c.is_whitespace() && !c.is_control())
+            .filter(|&c| !fonts.iter().any(|f| f.glyph_id(c).0 != 0))
+            .collect();
+        if missing.is_empty() || !font_covers_any(&path, &missing) {
+            continue;
+        }
+        push_system_font(&mut fonts, &mut seen, &path);
     }
     for &path in LATIN_FONT_PATHS {
         push_system_font(&mut fonts, &mut seen, path);
@@ -1384,6 +1520,33 @@ mod font_tests {
         if let Some(a) = super::system_font(None) {
             assert!(std::ptr::eq(a, super::system_font(None).unwrap()));
         }
+    }
+
+    #[test]
+    fn font_candidate_scan_walks_directories_without_external_tools() {
+        let root = std::env::temp_dir().join(format!("th09-fontscan-{}", std::process::id()));
+        let nested = root.join("nested");
+        std::fs::create_dir_all(&nested).expect("create font temp dir");
+        std::fs::write(root.join("regular.ttf"), b"not a font").expect("write regular.ttf");
+        std::fs::write(nested.join("cjk.OTF"), b"x").expect("write cjk.OTF");
+        std::fs::write(nested.join("README.txt"), b"x").expect("write README.txt");
+        let mut paths = Vec::new();
+        super::collect_font_files(&root, &mut paths, 0);
+        paths.sort();
+        assert_eq!(paths.len(), 2);
+        assert!(paths.iter().any(|p| p.ends_with("regular.ttf")));
+        assert!(paths.iter().any(|p| p.ends_with("cjk.OTF")));
+        let cjk = paths
+            .iter()
+            .find(|p| p.ends_with("cjk.OTF"))
+            .expect("cjk path");
+        let regular = paths
+            .iter()
+            .find(|p| p.ends_with("regular.ttf"))
+            .expect("regular path");
+        assert!(super::font_sort_key(cjk) < super::font_sort_key(regular));
+        assert!(!super::font_covers_any(regular, &['A']));
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

@@ -1,7 +1,6 @@
 //! Platform services: Wayland keyboard state, Linux joystick polling, save
 //! storage, clocks and atomic writes.
 
-pub mod csd_font;
 pub mod game_window;
 pub mod keymap;
 pub mod padmap;

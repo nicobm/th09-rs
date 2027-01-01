@@ -8,7 +8,7 @@ Pure safe Rust 2024 translation of **東方花映塚　～ Phantasmagoria of Flo
 
 ## Install
 
-Dependencies: Rust 1.98+, a C linker, a Wayland session, PipeWire/PulseAudio, and a graphics runtime: the default Vulkan build needs the Vulkan loader + ICD, while the optional pure OpenGL/EGL build needs EGL/GLESv2 instead. No C/C++ development libraries are required.
+Dependencies: Rust 1.98+ and the system linker used by `rustc`, a Wayland session, PipeWire/PulseAudio, and a graphics runtime: the default Vulkan build needs the Vulkan loader + ICD, while the optional pure OpenGL/EGL build needs EGL/GLESv2 instead. No crate build script compiles C/C++ or links a C library, and the build/startup path does not run `git`, `ldconfig`, `fc-list`/`fc-match`, `gsettings` or `dbus-send`; no vendored crates and no C/C++ development libraries are required.
 
 ```bash
 # Pure Vulkan (default):
@@ -54,10 +54,10 @@ No game data is included. Supply both archives from your Japanese v1.50a copy:
 ## Technologies
 
 - Rust 2024, `#![forbid(unsafe_code)]`, `clippy::unwrap_used` and `clippy::panic` denied.
-- `winit` (Wayland-only) and `wgpu` with a selectable compile-time backend: the default `vulkan` build is pure Vulkan (no `glow`/`khronos-egl` crates), while `--no-default-features --features gl` is pure OpenGL/EGL (no Vulkan backend crate); the two features are mutually exclusive. `oxisound-pulse` provides native audio.
-- Runtime native libraries are limited to Wayland (`libwayland-client`), audio, and the selected graphics stack: `libvulkan` for the default build or `libEGL`/`libGLESv2` for the `gl` build (plus `libxkbcommon` if applicable).
-- Pure-Rust archive, image, text, audio, and on-disk format codecs; no SDL, X11, or C/C++ libraries.
-- Rust-only repository: all code, tests, tools, generators and automation are Rust; no Python, shell scripts or other programming languages are used.
+- `winit` (Wayland-only, no `sctk-adwaita`/fontconfig; sctk's pure-Rust fallback frame is used) and `wgpu` with a selectable compile-time backend: the default `vulkan` build is pure Vulkan (no `glow`/`khronos-egl` crates), while `--no-default-features --features gl` is pure OpenGL/EGL (no Vulkan backend crate); the two features are mutually exclusive. `oxisound-pulse` provides native audio over the PulseAudio/PipeWire socket protocol.
+- Runtime system libraries dynamically loaded via Rust `dlopen` bindings: Wayland (`libwayland-client`), keyboard layout (`libxkbcommon`), and the selected graphics stack (`libvulkan` for the default build or `libEGL`/`libGLESv2` for the `gl` build). Audio has no native library dependency. `ldd` links only the standard Rust/Linux runtime (`libc`, `libm`, `libgcc_s`, `ld-linux`).
+- Pure-Rust archive, image, text, audio, font-discovery and on-disk format codecs; system font discovery scans XDG/system directories in Rust instead of running `fc-list`/`fc-match`; build identity uses pure-Rust `gix` (no `git` subprocess). No SDL, X11, or C/C++ libraries.
+- Rust-only repository: all code, tests, tools, generators and automation are Rust; no Python, shell scripts or other programming languages are used. No vendored crates. See [docs/NATIVE_AUDIT.md](docs/NATIVE_AUDIT.md) for the native dependency audit and the high-effort zero-C-runtime plan.
 
 ## Translation Ledger
 
@@ -87,7 +87,7 @@ required runtime scenario rows and repository guardrails.
 <!-- VERIFY-LEDGER:START -->
 | Metric | Covered | Required | Coverage |
 | :--- | ---: | ---: | ---: |
-| Golden format / pipeline checks | 76 | 76 | 100.00% |
+| Golden format / pipeline checks | 77 | 77 | 100.00% |
 | Headless scenarios | 44 | 44 | 100.00% |
 | Live-asset scenarios | 8 | 8 | 100.00% |
 | All required scenarios | 52 | 52 | 100.00% |

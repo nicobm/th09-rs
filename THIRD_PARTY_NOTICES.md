@@ -69,4 +69,7 @@ and the combined port is distributed under GPL-3.0-only.
 
 All Rust dependencies are listed in `Cargo.toml` / `Cargo.lock` and are
 distributed under their respective MIT / Apache-2.0 / BSD / Unicode / Zlib
-licenses. The crate links no C/C++ libraries.
+licenses. The crate links no C/C++ libraries; runtime Wayland, XKB and
+graphics system libraries are loaded dynamically by Rust binding crates (see
+`docs/NATIVE_AUDIT.md`). Build-time git identity uses the pure-Rust `gix`
+build-dependency; no crates are vendored.

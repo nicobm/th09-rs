@@ -26,9 +26,10 @@ formats ──► core ──► app (winit Wayland + wgpu + oxisound-pulse)
 
 `th09 --help`, `verify` and `install` are completely headless. A normal launch
 resolves the game folder (`--assets` → `TH09_ASSETS_DIR` → installed XDG data
-dir → cwd), re-execs itself with `FONTCONFIG_FILE` when a CJK system font is
-needed for the Wayland CSD title, installs `th09.log`/panic hooks, then starts
-`app::run`.
+dir → cwd), installs `th09.log`/panic hooks, then starts `app::run`. There is
+no `FONTCONFIG_FILE` re-exec or fontconfig lookup: Wayland window decorations
+use `sctk`'s pure-Rust fallback frame, and the CPU text rasterizer discovers
+system fonts by scanning XDG/system font directories in Rust.
 
 The loader opens `th09.dat` into a PBGZ `Archive`, reads/validates `th09.cfg`
 (or initializes defaults and probes `thbgm.dat` for WAV/MIDI mode), parses

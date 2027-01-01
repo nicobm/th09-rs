@@ -15,7 +15,9 @@ Milestone M0/M1/M2/M3 foundation — title menus/selection and a playable first-
 - [x] Cargo package `th09`, Edition 2024, `unsafe_code = "forbid"`,
       `clippy::unwrap_used`/`clippy::panic` denied, clean clippy.
 - [x] Pure-Rust dependency set; no C/C++ libraries linked.
-- [x] Wayland-only winit 0.30 window + CJK CSD title font selection.
+- [x] Wayland-only winit 0.30 window with `sctk`'s pure-Rust fallback frame
+      (no `sctk-adwaita`/fontconfig/`fc-match`/`gsettings`/`dbus-send`) and a
+      pure-Rust CJK/Latin font directory scan.
 - [x] Pure Vulkan (default) or pure OpenGL/EGL (`--no-default-features --features gl`) wgpu 30 renderer (640×480 logical target, scaled blit,
       texture upload/copy/capture, self-copy scratch, device-loss reupload,
       CPU text rasterizer).
@@ -420,17 +422,25 @@ Milestone M0/M1/M2/M3 foundation — title menus/selection and a playable first-
       the 640×480 `COPY_SRC` frame texture. These hooks are only for automated
       `verify_gameplay` runs; normal launches keep the fullscreen visible
       Wayland path unchanged.
-- [x] 323 unit tests + 5 port-ledger + 5 verify-ledger + 14 CLI integration
-      tests = 347 passing; clippy clean.
+- [x] 324 unit tests + 5 port-ledger + 5 verify-ledger + 14 CLI integration
+      tests = 348 passing; clippy clean.
 - [x] Pure-Rust dependency audit: replaced `chrono` with `src/datetime.rs`
       (Gregorian civil conversion + TZif v1/v2/v3 local-offset parser),
       `directories` with `src/xdg.rs`, `env_logger` with `src/logging.rs` and
-      `hound` with an in-file RIFF/WAVE PCM parser; removed their transitive
-      crates (161 crates resolved on Linux, down from 178). Verified
+      `hound` with an in-file RIFF/WAVE PCM parser. Verified
       `oxisound-pulse`/`pulseaudio` are pure native-protocol Rust, `ldd` links
       only libc/libm/libgcc_s, `wayland-sys`/`wayland-backend` use dynamic
       loading with no active C shim and no C compiler invocation, and
       image/text/archive/audio crates are pure Rust.
+- [x] External-process removal: build identity is read with pure-Rust `gix`
+      (no `git` subprocess), Vulkan loader/ICD detection uses `std::fs` (no
+      `ldconfig`), font discovery is a pure-Rust directory scan (no
+      `fc-list`/`fc-match`), and the CSD fontconfig re-exec/`FONTCONFIG_FILE`
+      path plus `sctk-adwaita` (and its `gsettings`/`dbus-send`/`fc-match`
+      calls) is removed. Runtime system libraries are still dynamically loaded
+      by `winit`/`wgpu` (`libwayland-client`, `libxkbcommon`, `libvulkan` or
+      `libEGL`/`libGLESv2`); audio is pure-Rust PulseAudio socket protocol.
+      See [NATIVE_AUDIT.md](NATIVE_AUDIT.md).
 - [x] Real-asset pause-menu smoke: scripted title -> Story -> first-stage
       gameplay, then Esc at frame 120; `TH09_SHOT=190` captured the rendered
       640×480 frame with the real `ascii.anm` PauseMenu sprites visible over

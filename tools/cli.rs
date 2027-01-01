@@ -25,7 +25,6 @@ struct Sandbox {
     bin: PathBuf,
     runtime: PathBuf,
     cwd: PathBuf,
-    fontconfig: PathBuf,
 }
 
 impl Sandbox {
@@ -47,7 +46,6 @@ impl Sandbox {
             bin: root.join("bin"),
             runtime: root.join("runtime"),
             cwd: root.join("cwd"),
-            fontconfig: root.join("fontconfig-off.conf"),
             root,
         };
         for dir in [&sandbox.home, &sandbox.cwd] {
@@ -67,7 +65,6 @@ impl Sandbox {
             .env("XDG_DATA_HOME", &self.data)
             .env("XDG_BIN_HOME", &self.bin)
             .env("XDG_RUNTIME_DIR", &self.runtime)
-            .env("FONTCONFIG_FILE", &self.fontconfig)
             .env("PATH", "/usr/bin:/bin")
             .current_dir(&self.cwd);
         command

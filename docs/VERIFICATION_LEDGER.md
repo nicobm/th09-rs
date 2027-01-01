@@ -125,13 +125,13 @@ diagnostic; do not copy its output by hand into these tables.
 
 | Metric | Covered | Required | Coverage |
 | :--- | ---: | ---: | ---: |
-| Golden format / pipeline checks | 76 | 76 | 100.00% |
+| Golden format / pipeline checks | 77 | 77 | 100.00% |
 | Headless scenarios | 44 | 44 | 100.00% |
 | Live-asset scenarios | 8 | 8 | 100.00% |
 | All required scenarios | 52 | 52 | 100.00% |
 | Engineering guardrails | 3 | 3 | 100.00% |
 
-Detected Rust `#[test]` functions: 349.
+Detected Rust `#[test]` functions: 348.
 
 ### Engineering guardrails
 
@@ -194,12 +194,13 @@ Guardrails passing: 3 / 3 (100.00%).
 | SoundManager volume and fade state | audio | `test:src/audio/audio.rs::streaming_fade_state_machine_matches_native_steps` | covered | BGM/SFX volume curves and 60 Hz streaming fade state transitions |
 | Audio output graceful shutdown | audio | `test:src/audio/audio.rs::audio_shutdown_stops_mixer_and_output_stream` | covered | Mixer/output stream shutdown stops playback and joins the producer before exit |
 | Installer binary overwrite | cli | `test:tools/cli.rs::reinstall_overwrites_stale_installed_binary` | covered | Reinstall replaces a stale installed th09 binary with the freshly built executable |
-| CLI version identity | cli | `test:tools/cli.rs::version_reports_package_and_commit_without_assets` | covered | --version/-V/version report SemVer + v prefix and embedded git commit without assets |
+| CLI version identity | cli | `test:tools/cli.rs::version_reports_package_and_commit_without_assets` | covered | --version/-V/version report SemVer + v prefix and embedded git commit without assets (build-time identity read via pure-Rust gix, no git subprocess) |
 | Wave/PCM streaming ring | audio | `test:src/audio/bgm.rs::pcm_writer_stops_on_callback_and_reports_underrun` | covered | PCM block publication, callback stop and underrun reporting |
 | Player input polling | input | `test:src/core/gamemanager/session.rs::sample_player_input_gates_keyboard_and_polls_controllers` | covered | Local window-active keyboard gating, per-side controller polling and live edges |
 | TextHelper buffer and alpha inversion | ui | `test:src/render/text.rs::text_helper_invert_alpha_formats_and_gentle_falloff` | covered | Format masks, buffer allocation/fallback/copy and alpha inversion variants |
 | TextHelper texture render and destructor | ui | `test:src/render/text.rs::text_helper_destructor_and_texture_render_paths` | covered | Destructor release, RenderTextToTexture(Bold) dest-rect copy, clipping and invalid extents |
-| CJK/Latin font fallback stack | ui | `test:src/render/text.rs::system_font_stack_covers_japanese_and_latin_fallbacks` | covered | Japanese font plus Latin fallback covers ASCII and Japanese glyphs across minimal font sets |
+| CJK/Latin font fallback stack | ui | `test:src/render/text.rs::system_font_stack_covers_japanese_and_latin_fallbacks` | covered | Japanese font plus Latin fallback covers ASCII and Japanese glyphs across minimal font sets; pure-Rust directory scan replaces fc-list/fc-match |
+| Pure-Rust font directory scan | ui | `test:src/render/text.rs::font_candidate_scan_walks_directories_without_external_tools` | covered | Recursively collects TTF/TTC/OTF/OTC font candidates, filters by extension, sorts CJK/regular sans faces first and returns no matches for invalid font bytes |
 | Live input repeat ordering | input | `test:src/core/gamemanager/session.rs::live_repeat_survives_begin_frame_and_is_cleared_by_capture_history` | covered | Live repeat bits remain visible to title/menu updates and clear at history capture |
 | Music Room navigation and playback | ui | `test:src/core/mainmenu.rs::music_room_opened_from_start_menu_navigates_and_plays` | covered | Start-menu entry, Up/Down wrap and confirm PlayAudio event |
 | Music Room hold repeat | ui | `test:src/core/mainmenu.rs::music_room_held_down_repeats_selection` | covered | 26-frame held-down repeat advances the track selection |
