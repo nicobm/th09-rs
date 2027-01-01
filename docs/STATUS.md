@@ -18,7 +18,7 @@ Milestone M0/M1/M2/M3 foundation — title menus/selection and a playable first-
 - [x] Wayland-only winit 0.30 window with `sctk`'s pure-Rust fallback frame
       (no `sctk-adwaita`/fontconfig/`fc-match`/`gsettings`/`dbus-send`) and a
       pure-Rust CJK/Latin font directory scan.
-- [x] Pure Vulkan (default) or pure OpenGL/EGL (`--no-default-features --features gl`) wgpu 30 renderer (640×480 logical target, scaled blit,
+- [x] Pure Vulkan wgpu 30 renderer (640×480 logical target, scaled blit,
       texture upload/copy/capture, self-copy scratch, device-loss reupload,
       CPU text rasterizer).
 - [x] Rootless XDG installer and headless CLI (`verify`, `install`,
@@ -438,8 +438,8 @@ Milestone M0/M1/M2/M3 foundation — title menus/selection and a playable first-
       `fc-list`/`fc-match`), and the CSD fontconfig re-exec/`FONTCONFIG_FILE`
       path plus `sctk-adwaita` (and its `gsettings`/`dbus-send`/`fc-match`
       calls) is removed. Runtime system libraries are still dynamically loaded
-      by `winit`/`wgpu` (`libwayland-client`, `libxkbcommon`, `libvulkan` or
-      `libEGL`/`libGLESv2`); audio is pure-Rust PulseAudio socket protocol.
+      by `winit`/`wgpu` (`libwayland-client`, `libxkbcommon`, `libvulkan`);
+      audio is pure-Rust PulseAudio socket protocol.
       See [NATIVE_AUDIT.md](NATIVE_AUDIT.md).
 - [x] Real-asset pause-menu smoke: scripted title -> Story -> first-stage
       gameplay, then Esc at frame 120; `TH09_SHOT=190` captured the rendered

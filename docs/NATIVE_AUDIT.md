@@ -29,8 +29,7 @@ are used.
 | `pkg-config` crate in build dependency graph | `wayland-sys` build-dependency | Present; build.rs returns before probing when feature `dlopen` is enabled | Still present in `Cargo.lock`/build graph, not invoked (`dlopen` active; no link to `libwayland-client`). Removing requires replacing winit/wayland-stack | High |
 | `libwayland-client.so.0` (runtime `dlopen`) | `wayland-sys` ← `wayland-backend` ← `winit` | Dynamically loaded by Rust `dlib` | Remains; runtime system graphics/windowing library | High |
 | `libxkbcommon.so.0` (runtime `dlopen`) | `xkbcommon-dl` ← `winit` | Dynamically loaded by Rust `dlib` | Remains; keyboard layout translation library | High |
-| `libvulkan.so.1` (runtime `dlopen`) | `ash`/`wgpu-hal` via `libloading` (default `vulkan` build) | Dynamically loaded at renderer init | Remains; GPU driver/loader | High |
-| `libEGL.so.1` / `libGLESv2.so.2` (runtime `dlopen`) | `khronos-egl`/`wgpu-hal` via `libloading` (optional `gl` build) | Dynamically loaded at renderer init | Remains; optional GPU backend | High |
+| `libvulkan.so.1` (runtime `dlopen`) | `ash`/`wgpu-hal` via `libloading` | Dynamically loaded at renderer init | Remains; GPU driver/loader | High |
 | PulseAudio/PipeWire audio | `oxisound-pulse` → pure-Rust `pulseaudio` crate | Native Unix-socket protocol, no `libpulse`/`libasound` | Unchanged; already pure Rust (no C audio library) | None |
 | `libc`, `libm`, `libgcc_s`, `ld-linux` | Rust/Linux runtime | Linked by the standard Rust toolchain | Unchanged; standard runtime, not practically removable | None |
 
@@ -72,15 +71,13 @@ All other system libraries are loaded at runtime with `dlopen` by Rust crates:
 | :--- | :--- | :--- |
 | `libwayland-client.so.0` | `winit` → `wayland-client` → `wayland-backend/client_system` + `dlopen` → `wayland-sys` → `dlib` | Wayland windowing/display transport. Replaceable only by moving off winit to a Wayland client using the pure-Rust `rs` backend (or custom protocol code). High effort. |
 | `libxkbcommon.so.0` | `winit` → `xkbcommon-dl` → `dlib` | Maps scancodes to keysyms/keycodes. Replaceable with direct evdev keycode handling; high effort (input/keymap rewrite). |
-| `libvulkan.so.1` (or unversioned `libvulkan.so`) | `wgpu-hal` → `ash` (`Entry::load_from`) → `libloading` | GPU rendering/presentation for the default `vulkan` build. Replaceable only by removing wgpu/Vulkan (e.g. CPU renderer + `wl_shm`). High effort. |
-| `libEGL.so.1` / `libGLESv2.so.2` | `wgpu-hal` → `khronos-egl`/GL loader → `libloading` (when built with `--features gl`) | Optional OpenGL/EGL GPU backend. High effort, same plan as Vulkan removal. |
+| `libvulkan.so.1` (or unversioned `libvulkan.so`) | `wgpu-hal` → `ash` (`Entry::load_from`) → `libloading` | GPU rendering/presentation for the Vulkan build. Replaceable only by removing wgpu/Vulkan (e.g. CPU renderer + `wl_shm`). High effort. |
 | `librenderdoc` (optional debug hook) | `wgpu-hal` RenderDoc auxiliary via `libloading` | Only used for optional RenderDoc capture integration; not part of normal game rendering. |
 
 Rust crates that are pure Rust but wrap native FFI/`dlopen`: `wayland-sys`,
 `wayland-backend` (system backend path), `dlib`, `xkbcommon-dl`, `ash`,
-`wgpu-hal`, `khronos-egl` (gl build only), `glow` (gl build only),
-`libloading`, `gpu-allocator`. They are not vendored and contain no C/C++ build
-step in this configuration.
+`wgpu-hal`, `libloading`, `gpu-allocator`. They are not vendored and contain
+no C/C++ build step in this configuration.
 
 `oxisound-core` + `oxisound-pulse` + `pulseaudio` are pure-Rust native PulseAudio
 socket-protocol clients; they do not load `libpulse` or `libasound`.
@@ -99,7 +96,7 @@ There are no `Command::new`, `#[link]` or `extern "C"` occurrences in `src/` or
 ## High-effort plan: zero runtime C libraries outside standard Rust/Linux
 
 **Not executed in this change.** The current binary still uses winit, wgpu,
-libwayland-client, libxkbcommon and Vulkan/EGL. Reaching zero non-standard
+libwayland-client, libxkbcommon and Vulkan. Reaching zero non-standard
 runtime libraries requires the following separate effort:
 
 1. **Pure-Rust CPU renderer.** Replace `render::gfx::Gfx` (wgpu 30) with a
@@ -126,9 +123,9 @@ runtime libraries requires the following separate effort:
    handling, plus synthetic-event unit tests. Keep `src/platform/keymap.rs`
    mapping table but feed it Linux evdev keycodes; retain existing gamepad
    `/dev/input/js*` support.
-4. **Feature/dependency removal.** Delete the `vulkan` and `gl` Cargo features
-   and the `wgpu`, `winit`, `pollster`, `ash`, `khronos-egl`, `glow`,
-   `libloading`/`dlib`-based backend crates once the CPU renderer and Wayland
+4. **Feature/dependency removal.** Delete the `vulkan` Cargo feature and the
+   `wgpu`, `winit`, `pollster`, `ash`, `libloading`/`dlib`-based backend
+   crates once the CPU renderer and Wayland
    `wl_shm` presenter reach parity. Keep `oxisound-pulse` (pure socket
    protocol), `ab_glyph`, `image`, `encoding_rs`, `zip`, `sha2`, format codecs
    and pure-Rust build-time `gix`.
@@ -141,9 +138,9 @@ runtime libraries requires the following separate effort:
    presents at least one frame; keep normal visible fullscreen Wayland launch
    as the manual end-to-end check. Acceptance: `ldd` still shows only the
    standard Rust/Linux runtime, `cargo tree -e features -i cc`/`-i pkg-config`
-   no longer lists them, and no source path names a runtime Wayland/XKB/Vulkan/
-   EGL loader dependency.
+   no longer lists them, and no source path names a runtime Wayland/XKB/Vulkan
+   loader dependency.
 
 Until that plan is implemented, this repository must **not** claim a fully
 Rust-only runtime: it is pure-Rust repository code and build-time code with
-Rust-crate-loaded Wayland/XKB/Vulkan-or-EGL system libraries at runtime.
+Rust-crate-loaded Wayland/XKB/Vulkan system libraries at runtime.

@@ -15,14 +15,12 @@ Technical choices and why they were made.
   `FONTCONFIG_FILE`, `fc-match`/`fc-list`, `gsettings` and `dbus-send` are not
   used. Text/glyph font discovery walks XDG and standard system font
   directories in pure Rust with `ab_glyph`.
-- **Pure Vulkan default with mutually exclusive pure OpenGL/EGL build (wgpu 30).**
+- **Pure Vulkan renderer (wgpu 30).**
   Matches the sibling ports; `wgpu` is built with `default-features = false`
-  and only `std`, `parking_lot` and `wgsl` in the base. The default `vulkan`
-  feature adds `wgpu/vulkan`; `--no-default-features --features gl` adds
-  `wgpu/gles` instead. Both features trigger a `compile_error!` together, and
-  there is no runtime `TH09_BACKEND` fallback. `build.rs` is pure Rust: it
-  only warns when the Vulkan-only build is missing a loader or ICD, detecting
-  loader/ICD paths with `std::fs` (no `ldconfig` subprocess).
+  and only `std`, `parking_lot`, `wgsl` and `vulkan` in the feature set.
+  `build.rs` is pure Rust: it only warns when the Vulkan build is missing a
+  loader or ICD, detecting loader/ICD paths with `std::fs` (no `ldconfig`
+  subprocess).
   The logical frame is 640×480, rooted in a render target texture so text
   uploads and future ANM surfaces compose before the scaled present.
 - **Pure-Rust `oxisound-core` + `oxisound-pulse`.** No `alsa-lib`, `libpulse`,
@@ -36,7 +34,7 @@ Technical choices and why they were made.
   and `hound` (RIFF/WAVE PCM parser). Build identity uses the pure-Rust `gix`
   build-dependency (no `git` subprocess), and font discovery is a pure-Rust
   directory walk (no `fc-list`/`fc-match`). No crates are vendored. Wayland,
-  XKB, Vulkan and EGL/GLES bindings are Rust crates that dynamically load
+  XKB and Vulkan bindings are Rust crates that dynamically load
   system libraries through `dlopen`; no C compiler is invoked and no native
   library is linked by the build. `ldd` resolves only the standard Rust/Linux
   runtime (`libc`, `libm`, `libgcc_s`, `ld-linux`). See

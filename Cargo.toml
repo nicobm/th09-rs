@@ -40,15 +40,11 @@ default = ["vulkan"]
 # Shared native platform (winit + wgpu + backend runtime).
 platform = ["dep:winit", "dep:wgpu", "dep:pollster"]
 
-# Pure Vulkan renderer (default): does not compile glow or khronos-egl.
+# Pure Vulkan renderer: this port only supports Vulkan.
 vulkan = ["platform", "wgpu/vulkan"]
 
-# Pure OpenGL/EGL fallback: does not compile wgpu's Vulkan backend.
-gl = ["platform", "wgpu/gles"]
-
 # Wayland-only window/input + wgpu renderer. No X11, no SDL, no native
-# toolchain: winit uses libwayland via dlopen and wgpu loads the selected
-# graphics API (libvulkan or libEGL/libGLESv2) at runtime.
+# toolchain: winit uses libwayland via dlopen and wgpu loads Vulkan at runtime.
 [dependencies]
 anyhow = "1.0.104"
 log = { version = "0.4.34", features = ["std"] }

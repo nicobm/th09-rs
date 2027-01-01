@@ -126,9 +126,7 @@ fn main() {
     }
     println!("cargo:rustc-env=TH09_GIT_COMMIT={commit}");
 
-    let vulkan_only =
-        env::var_os("CARGO_FEATURE_VULKAN").is_some() && env::var_os("CARGO_FEATURE_GL").is_none();
-    if vulkan_only {
+    if env::var_os("CARGO_FEATURE_VULKAN").is_some() {
         let loader = has_vulkan_loader();
         let icd = has_vulkan_icd();
         if !loader || !icd {
@@ -140,14 +138,8 @@ fn main() {
                 missing.push("Vulkan ICD JSON (e.g. /usr/share/vulkan/icd.d/*.json)");
             }
             println!(
-                "cargo:warning=the default build is Vulkan-only, but this host is missing: {}",
+                "cargo:warning=this port requires Vulkan, but this host is missing: {}",
                 missing.join(" and ")
-            );
-            println!(
-                "cargo:warning=Cargo resolves features before build.rs runs, so this cannot switch backends automatically"
-            );
-            println!(
-                "cargo:warning=for the pure OpenGL/EGL build run: cargo build --release --no-default-features --features gl"
             );
         }
     }

@@ -623,27 +623,12 @@ impl Gpu {
     }
 }
 
-#[cfg(all(feature = "vulkan", not(feature = "gl")))]
 fn backend_order() -> [wgpu::Backends; 1] {
     [wgpu::Backends::VULKAN]
 }
 
-#[cfg(all(feature = "gl", not(feature = "vulkan")))]
-fn backend_order() -> [wgpu::Backends; 1] {
-    [wgpu::Backends::GL]
-}
-
-/// Human-readable graphics backend selected at compile time.
-#[cfg(all(feature = "vulkan", not(feature = "gl")))]
+/// Human-readable graphics backend.
 pub const VIDEO_BACKEND_NAME: &str = "Vulkan (wgpu)";
-
-/// Human-readable graphics backend selected at compile time.
-#[cfg(all(feature = "gl", not(feature = "vulkan")))]
-pub const VIDEO_BACKEND_NAME: &str = "OpenGL/EGL (wgpu)";
-
-/// Human-readable graphics backend selected at compile time.
-#[cfg(not(any(feature = "vulkan", feature = "gl")))]
-pub const VIDEO_BACKEND_NAME: &str = "none";
 
 static VIDEO_ADAPTER_INFO: OnceLock<String> = OnceLock::new();
 static VIDEO_INIT_ERROR: OnceLock<String> = OnceLock::new();
@@ -2075,11 +2060,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn backend_order_matches_compiled_feature() {
-        #[cfg(all(feature = "vulkan", not(feature = "gl")))]
+    fn backend_order_is_vulkan_only() {
         assert_eq!(backend_order(), [wgpu::Backends::VULKAN]);
-        #[cfg(all(feature = "gl", not(feature = "vulkan")))]
-        assert_eq!(backend_order(), [wgpu::Backends::GL]);
     }
 
     // One headless device at a time: parallel Vulkan device creation can deadlock in the driver.
