@@ -282,6 +282,12 @@ impl Joystick {
         self.next_scan = Some(Instant::now() + JS_SCAN_INTERVAL);
     }
 
+    /// Number of verified gamepads currently opened by the hotplug monitor.
+    #[must_use]
+    pub fn connected_count(&self) -> usize {
+        self.devs.len()
+    }
+
     pub fn pump(&mut self) {
         if disabled() {
             return;

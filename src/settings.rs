@@ -113,6 +113,10 @@ impl Settings {
     pub fn storage(&self) -> crate::platform::Storage {
         crate::platform::Storage::new(self.save_dir.clone())
     }
+
+    pub fn is_tool_run(&self) -> bool {
+        self.shot.is_some()
+    }
 }
 
 #[cfg(test)]

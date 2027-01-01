@@ -2,8 +2,8 @@
 #![allow(clippy::disallowed_methods)]
 
 use std::borrow::Cow;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
 use wgpu::util::DeviceExt;
 
 pub use crate::out::drawlist::{
@@ -633,6 +633,41 @@ fn backend_order() -> [wgpu::Backends; 1] {
     [wgpu::Backends::GL]
 }
 
+/// Human-readable graphics backend selected at compile time.
+#[cfg(all(feature = "vulkan", not(feature = "gl")))]
+pub const VIDEO_BACKEND_NAME: &str = "Vulkan (wgpu)";
+
+/// Human-readable graphics backend selected at compile time.
+#[cfg(all(feature = "gl", not(feature = "vulkan")))]
+pub const VIDEO_BACKEND_NAME: &str = "OpenGL/EGL (wgpu)";
+
+/// Human-readable graphics backend selected at compile time.
+#[cfg(not(any(feature = "vulkan", feature = "gl")))]
+pub const VIDEO_BACKEND_NAME: &str = "none";
+
+static VIDEO_ADAPTER_INFO: OnceLock<String> = OnceLock::new();
+static VIDEO_INIT_ERROR: OnceLock<String> = OnceLock::new();
+
+/// Adapter details reported by wgpu after the renderer initializes.
+#[must_use]
+pub fn video_adapter_info() -> Option<&'static str> {
+    VIDEO_ADAPTER_INFO.get().map(String::as_str)
+}
+
+/// Renderer initialization error, if wgpu backend selection failed.
+#[must_use]
+pub fn video_init_error() -> Option<&'static str> {
+    VIDEO_INIT_ERROR.get().map(String::as_str)
+}
+
+fn record_adapter_info(adapter: &wgpu::Adapter) {
+    let info = adapter.get_info();
+    let _ = VIDEO_ADAPTER_INFO.set(format!(
+        "{} ({:?}, driver: {})",
+        info.name, info.backend, info.driver
+    ));
+}
+
 impl Gfx {
     // The display handle backs the Wayland surface; logic pacing is separate (app.rs).
     pub async fn new(
@@ -671,9 +706,12 @@ impl Gfx {
             break;
         }
         let (instance, surface, adapter) = chosen.ok_or_else(|| {
-            anyhow::anyhow!("no usable GPU backend: {}", errors.join("; "))
+            let message = format!("no usable GPU backend: {}", errors.join("; "));
+            let _ = VIDEO_INIT_ERROR.set(message.clone());
+            anyhow::anyhow!(message)
         })?;
         let info = adapter.get_info();
+        record_adapter_info(&adapter);
         log::info!(
             "adapter: {} ({:?}, {:?})",
             info.name,
@@ -721,8 +759,11 @@ impl Gfx {
             }
         }
         let (instance, adapter) = chosen.ok_or_else(|| {
-            anyhow::anyhow!("no usable GPU backend: {}", errors.join("; "))
+            let message = format!("no usable GPU backend: {}", errors.join("; "));
+            let _ = VIDEO_INIT_ERROR.set(message.clone());
+            anyhow::anyhow!(message)
         })?;
+        record_adapter_info(&adapter);
         let (device, queue) = request_device(&adapter).await?;
         let config = wgpu::SurfaceConfiguration {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
@@ -831,6 +872,7 @@ impl Gfx {
                 compatible_surface: self.surface.as_ref(),
                 ..Default::default()
             }))?;
+        record_adapter_info(&adapter);
         let (device, queue) = pollster::block_on(request_device(&adapter))?;
         self.lost = watch_loss(&device);
         self.gpu = Gpu::new(&device, self.config.format);
