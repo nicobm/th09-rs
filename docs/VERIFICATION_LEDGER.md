@@ -194,7 +194,7 @@ Guardrails passing: 3 / 3 (100.00%).
 | SoundManager volume and fade state | audio | `test:src/audio/audio.rs::streaming_fade_state_machine_matches_native_steps` | covered | BGM/SFX volume curves and 60 Hz streaming fade state transitions |
 | Audio output graceful shutdown | audio | `test:src/audio/audio.rs::audio_shutdown_stops_mixer_and_output_stream` | covered | Mixer/output stream shutdown stops playback and joins the producer before exit |
 | Installer binary overwrite | cli | `test:tools/cli.rs::reinstall_overwrites_stale_installed_binary` | covered | Reinstall replaces a stale installed th09 binary with the freshly built executable |
-| CLI version identity | cli | `test:tools/cli.rs::version_reports_package_and_commit_without_assets` | covered | --version/-V/version report SemVer + v prefix and embedded git commit without assets (build-time identity read via pure-Rust gix, no git subprocess) |
+| CLI version identity | cli | `test:tools/cli.rs::version_reports_commit_without_assets` | covered | --version/-V/version report embedded git commit without assets (build-time identity read via pure-Rust gix, no git subprocess) |
 | Wave/PCM streaming ring | audio | `test:src/audio/bgm.rs::pcm_writer_stops_on_callback_and_reports_underrun` | covered | PCM block publication, callback stop and underrun reporting |
 | Player input polling | input | `test:src/core/gamemanager/session.rs::sample_player_input_gates_keyboard_and_polls_controllers` | covered | Local window-active keyboard gating, per-side controller polling and live edges |
 | TextHelper buffer and alpha inversion | ui | `test:src/render/text.rs::text_helper_invert_alpha_formats_and_gentle_falloff` | covered | Format masks, buffer allocation/fallback/copy and alpha inversion variants |

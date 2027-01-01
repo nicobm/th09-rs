@@ -24,12 +24,11 @@ th09
 `--release` is recommended for playable performance. The two builds are mutually exclusive: `vulkan` is enabled by default, so `cargo build --release --features gl` fails with a compile error instead of producing a dual-backend binary. Cargo resolves features before running `build.rs`, so `build.rs` cannot switch backends automatically; for a Vulkan-only default build it only detects a missing Vulkan loader/ICD and prints the exact `--no-default-features --features gl` fallback command.
 
 ```bash
-th09 --version    # th09 v1.0.0 (commit <short-hash>)
+th09 --version    # th09 (commit <short-hash>)
 ```
 
-`--version` shows the SemVer package version from `Cargo.toml` with a `v`
-prefix plus the short git commit embedded at build time (`-dirty` when tracked
-files are modified, `unknown` outside a git checkout).
+`--version` shows the short git commit embedded at build time (`-dirty` when
+tracked files are modified, `unknown` outside a git checkout).
 
 ## Usage
 

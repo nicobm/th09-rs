@@ -180,7 +180,7 @@ fn help_runs_without_home_or_display() {
 }
 
 #[test]
-fn version_reports_package_and_commit_without_assets() {
+fn version_reports_commit_without_assets() {
     let sandbox = Sandbox::new();
     for args in [&["--version"][..], &["-V"][..], &["version"][..]] {
         let output = Command::new(env!("CARGO_BIN_EXE_th09"))
@@ -196,7 +196,7 @@ fn version_reports_package_and_commit_without_assets() {
         );
         let text = stdout(&output);
         assert_eq!(text.trim_end(), th09::version::label());
-        assert!(text.contains(th09::version::VERSION));
+        assert!(text.starts_with("th09 (commit "));
         assert!(text.contains(th09::version::GIT_COMMIT));
     }
     sandbox.assert_no_install_writes();

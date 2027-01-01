@@ -783,7 +783,7 @@ pub fn print_cli_help() {
            th09 [--assets <DIR>]              Launch the game\n\
            th09 install <DIR_OR_ZIP>          Verify & install assets + .desktop to ~/.local\n\
            th09 verify <DIR_OR_ZIP>           Verify assets without writing anything\n\
-           th09 --version                     Show version and build commit\n\
+           th09 --version                     Show build commit\n\
            th09 --help                        Show this help message",
         crate::app::WINDOW_TITLE
     );
@@ -1138,10 +1138,9 @@ mod tests {
     }
 
     #[test]
-    fn version_line_reports_package_and_commit() {
+    fn version_line_reports_commit() {
         let line = version_line();
-        assert!(line.starts_with("th09 v"));
-        assert!(line.contains(" (commit "));
+        assert!(line.starts_with("th09 (commit "));
         assert_eq!(line, crate::version::label());
     }
 
